@@ -4,6 +4,21 @@ All notable changes to PixelPlayerOSS will be documented in this file.
 
 ## [Unreleased]
 
+## [1.3.2] - 2026-11-28
+
+### Added
+- Explore language selector replaced with animated PixelMusic-style pill buttons: smooth container/content color animation, animated leading check-icon, `BorderStroke` when unselected, auto-scroll to selected pill on change.
+- Album, artist, and playlist detail sheets now expand to the full screen height (`skipPartiallyExpanded = true` + dynamic `maxH = screenHeight - statusBar - 24dp`) instead of capping at 640dp.
+- Tapping ⋮ on any Explore song now opens the full `SongInfoBottomSheet` (download, share link, play/queue/next, artist & album navigation) instead of a small dropdown menu.
+- Offline mixed-queue skip: when no internet is detected during `onMediaItemTransition`, streaming items are automatically skipped and a Toast is shown. Same check in `onPlayerError` for network I/O failures. Rate-limited to one Toast per 5 seconds.
+
+### Fixed
+- Removed redundant circular play button overlay on album art in `ExploreSongSquareCard` and `ExploreCollectionSquareCard` — tapping the card already triggers playback.
+- Tapping a song from Explore search results now plays only that song (`streamSongs(listOf(song), song, song.title)`) instead of queuing all results.
+
+### Improved
+- **Romanization**: Indic schwa deletion now correctly preserves the vowel before anusvara/chandrabindu postmodifiers (preventing corrupted nasal syllables). Korean HANGUL_ROMAJA_MAP extended with aspirated-final assimilation (`ᇂᄃ→t`, `ᇂᄇ→p`, `ᇂᄌ→ch`) and `ᆼᄅ→ngn` nasal-liquid assimilation. Chinese `POLYPHONE_OVERRIDE` expanded with ~15 high-frequency Mandopop characters. `CONTEXT_PINYIN` extended with common bigram context pairs. Japanese post-ICU macron normalization: `ō→oo`, `ū→uu` for sing-along readability.
+
 ## [1.3.1] - 2026-11-27
 
 ### Fixed

@@ -35,9 +35,11 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.QueueMusic
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.AudioFile
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.CloudDone
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Link
@@ -78,6 +80,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import com.drliki.MusicLi.R
+import com.drliki.MusicLi.data.explore.ExploreDownloadItem
+import com.drliki.MusicLi.data.explore.ExploreDownloadStatus
+import com.drliki.MusicLi.data.explore.ExploreSong
+import com.drliki.MusicLi.data.explore.isExploreStream
 import com.drliki.MusicLi.data.model.Song
 import com.drliki.MusicLi.data.offline.CloudOfflineRepository
 import com.drliki.MusicLi.data.offline.OfflineDownloadStatus
@@ -132,6 +138,10 @@ fun SongInfoBottomSheet(
         customMetadataChanges: CustomMetadataChanges
     ) -> Unit,
     removeFromListTrigger: () -> Unit,
+    showAddToPlaylist: Boolean = true,
+    onNavigateToExploreArtist: ((String) -> Unit)? = null,
+    onDownloadExploreTrack: (() -> Unit)? = null,
+    explicitExploreSong: ExploreSong? = null,
     songInfoViewModel: SongInfoBottomSheetViewModel = hiltViewModel()
 ) {
     val context = LocalContext.current
@@ -144,16 +154,20 @@ fun SongInfoBottomSheet(
     val audioMeta by songInfoViewModel.audioMeta.collectAsStateWithLifecycle()
     val resolvedArtists by songInfoViewModel.resolvedArtists.collectAsStateWithLifecycle()
     val offlineDownload by songInfoViewModel.offlineDownload.collectAsStateWithLifecycle()
+    val exploreDownload by songInfoViewModel.exploreDownload.collectAsStateWithLifecycle()
+    val isExploreDownloaded by songInfoViewModel.isExploreDownloaded.collectAsStateWithLifecycle()
+    val resolvedExploreSong by songInfoViewModel.resolvedExploreSong.collectAsStateWithLifecycle()
     val musicBrainzState by songInfoViewModel.musicBrainzState.collectAsStateWithLifecycle()
     val isCloudSong = remember(song.contentUriString) { CloudOfflineRepository.isCloudSong(song) }
+    val isExploreStream = remember(song.id) { song.isExploreStream }
     val offlineFilePath = offlineDownload?.takeIf {
         it.sourceUri == song.contentUriString && it.status == OfflineDownloadStatus.COMPLETE
     }?.localPath
-    var sourceUrl by remember(song.id, song.path, song.contentUriString, offlineFilePath) {
-        mutableStateOf<String?>(null)
+    var sourceUrl by remember(song.id, song.path, song.contentUriString, offlineFilePath, explicitExploreSong) {
+        mutableStateOf<String?>(explicitExploreSong?.saavnUrl)
     }
-    LaunchedEffect(song.id, song.path, song.contentUriString, offlineFilePath) {
-        sourceUrl = songInfoViewModel.readSourceUrl(song, offlineFilePath)
+    LaunchedEffect(song.id, song.path, song.contentUriString, offlineFilePath, explicitExploreSong) {
+        sourceUrl = explicitExploreSong?.saavnUrl ?: songInfoViewModel.readSourceUrl(song, offlineFilePath)
     }
     val ringtonePermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
@@ -300,7 +314,7 @@ fun SongInfoBottomSheet(
         }
         parts.takeIf { it.isNotEmpty() }?.joinToString(" · ")
     }
-    val songLocationInfo = remember(song.path, song.contentUriString) {
+    val songLocationInfo = remember(song.id, song.path, song.contentUriString) {
         songInfoViewModel.getSongLocationInfo(song)
     }
 
@@ -495,23 +509,45 @@ fun SongInfoBottomSheet(
                                                         .fillMaxHeight(),
                                                     onClick = {
                                                         try {
-                                                            val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                                                                type = "audio/*"
-                                                                putExtra(Intent.EXTRA_STREAM, song.contentUriString.toUri())
-                                                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                                            }
-                                                            context.startActivity(
-                                                                Intent.createChooser(
-                                                                    shareIntent,
-                                                                    context.getString(R.string.song_info_share_chooser_title)
+                                                            if (isExploreStream) {
+                                                                val link = explicitExploreSong?.saavnUrl
+                                                                    ?: resolvedExploreSong?.saavnUrl
+                                                                    ?: sourceUrl
+                                                                    ?: song.contentUriString
+                                                                val shareText = buildString {
+                                                                    append("${song.title} — ${song.displayArtist}")
+                                                                    if (link.isNotBlank()) append("\n$link")
+                                                                }
+                                                                val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                                                    type = "text/plain"
+                                                                    putExtra(Intent.EXTRA_SUBJECT, song.title)
+                                                                    putExtra(Intent.EXTRA_TEXT, shareText)
+                                                                }
+                                                                context.startActivity(
+                                                                    Intent.createChooser(
+                                                                        shareIntent,
+                                                                        context.getString(R.string.song_info_share_chooser_title)
+                                                                    )
                                                                 )
-                                                            )
+                                                            } else {
+                                                                val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                                                    type = "audio/*"
+                                                                    putExtra(Intent.EXTRA_STREAM, song.contentUriString.toUri())
+                                                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                                                }
+                                                                context.startActivity(
+                                                                    Intent.createChooser(
+                                                                        shareIntent,
+                                                                        context.getString(R.string.song_info_share_chooser_title)
+                                                                    )
+                                                                )
+                                                            }
                                                         } catch (e: Exception) {
                                                             Toast.makeText(
-                                                            context,
-                                                            context.getString(R.string.error_share_song_format, e.localizedMessage ?: ""),
-                                                            Toast.LENGTH_LONG
-                                                        ).show()
+                                                                context,
+                                                                context.getString(R.string.error_share_song_format, e.localizedMessage ?: ""),
+                                                                Toast.LENGTH_LONG
+                                                            ).show()
                                                         }
                                                     },
                                                     shape = CircleShape
@@ -573,95 +609,99 @@ fun SongInfoBottomSheet(
                                             }
                                         }
 
-                                        item {
-                                            Row(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .height(IntrinsicSize.Min),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                            ) {
-                                                FilledTonalButton(
+                                        if (!isExploreStream || showAddToPlaylist) {
+                                            item {
+                                                Row(
                                                     modifier = Modifier
-                                                        .weight(0.5f)
-                                                        .heightIn(min = 66.dp),
-                                                    colors = ButtonDefaults.filledTonalButtonColors(
-                                                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer
-                                                    ),
-                                                    shape = CircleShape,
-                                                    onClick = onAddToPlayList
+                                                        .fillMaxWidth()
+                                                        .height(IntrinsicSize.Min),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                                                 ) {
-                                                    Icon(
-                                                        Icons.AutoMirrored.Rounded.PlaylistAdd,
-                                                        contentDescription = stringResource(R.string.cd_add_to_playlist)
-                                                    )
-                                                    Spacer(Modifier.width(8.dp))
-                                                    Text(stringResource(R.string.shortcut_playlist_short))
-                                                }
+                                                    FilledTonalButton(
+                                                        modifier = Modifier
+                                                            .weight(if (isExploreStream) 1f else 0.5f)
+                                                            .heightIn(min = 66.dp),
+                                                        colors = ButtonDefaults.filledTonalButtonColors(
+                                                            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                                                        ),
+                                                        shape = CircleShape,
+                                                        onClick = onAddToPlayList
+                                                    ) {
+                                                        Icon(
+                                                            Icons.AutoMirrored.Rounded.PlaylistAdd,
+                                                            contentDescription = stringResource(R.string.cd_add_to_playlist)
+                                                        )
+                                                        Spacer(Modifier.width(8.dp))
+                                                        Text(stringResource(R.string.shortcut_playlist_short))
+                                                    }
 
-                                                FilledTonalButton(
-                                                    modifier = Modifier
-                                                        .weight(0.5f)
-                                                        .heightIn(min = 66.dp),
-                                                    colors = if (isCloudSong) {
-                                                        ButtonDefaults.filledTonalButtonColors(
-                                                            containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                                                        )
-                                                    } else {
-                                                        ButtonDefaults.filledTonalButtonColors(
-                                                            containerColor = MaterialTheme.colorScheme.errorContainer,
-                                                            contentColor = MaterialTheme.colorScheme.onErrorContainer
-                                                        )
-                                                    },
-                                                    shape = CircleShape,
-                                                    onClick = {
-                                                        if (isCloudSong) {
-                                                            when (offlineDownload?.status) {
-                                                                OfflineDownloadStatus.FAILED ->
-                                                                    songInfoViewModel.retryOfflineDownload(song)
-                                                                else -> songInfoViewModel.toggleOfflineDownload(song)
-                                                            }
-                                                        } else {
-                                                            (context as? Activity)?.let { activity ->
-                                                                onDeleteFromDevice(activity, song) { result ->
-                                                                    if (result) {
-                                                                        removeFromListTrigger()
-                                                                        onDismiss()
+                                                    if (!isExploreStream) {
+                                                        FilledTonalButton(
+                                                            modifier = Modifier
+                                                                .weight(0.5f)
+                                                                .heightIn(min = 66.dp),
+                                                            colors = if (isCloudSong) {
+                                                                ButtonDefaults.filledTonalButtonColors(
+                                                                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                                                )
+                                                            } else {
+                                                                ButtonDefaults.filledTonalButtonColors(
+                                                                    containerColor = MaterialTheme.colorScheme.errorContainer,
+                                                                    contentColor = MaterialTheme.colorScheme.onErrorContainer
+                                                                )
+                                                            },
+                                                            shape = CircleShape,
+                                                            onClick = {
+                                                                if (isCloudSong) {
+                                                                    when (offlineDownload?.status) {
+                                                                        OfflineDownloadStatus.FAILED ->
+                                                                            songInfoViewModel.retryOfflineDownload(song)
+                                                                        else -> songInfoViewModel.toggleOfflineDownload(song)
+                                                                    }
+                                                                } else {
+                                                                    (context as? Activity)?.let { activity ->
+                                                                        onDeleteFromDevice(activity, song) { result ->
+                                                                            if (result) {
+                                                                                removeFromListTrigger()
+                                                                                onDismiss()
+                                                                            }
+                                                                        }
                                                                     }
                                                                 }
                                                             }
+                                                        ) {
+                                                            Icon(
+                                                                when (offlineDownload?.status) {
+                                                                    OfflineDownloadStatus.COMPLETE -> Icons.Rounded.CloudDone
+                                                                    else -> if (isCloudSong) Icons.Rounded.CloudDownload else Icons.Default.DeleteForever
+                                                                },
+                                                                contentDescription = stringResource(
+                                                                    if (isCloudSong) R.string.cloud_download_action else R.string.delete_action
+                                                                )
+                                                            )
+                                                            Spacer(Modifier.width(8.dp))
+                                                            Text(
+                                                                when (offlineDownload?.status) {
+                                                                    OfflineDownloadStatus.QUEUED -> stringResource(R.string.cloud_download_queued)
+                                                                    OfflineDownloadStatus.DOWNLOADING -> offlineDownload?.progress
+                                                                        ?.let { stringResource(R.string.cloud_download_progress, (it * 100).toInt()) }
+                                                                        ?: stringResource(R.string.cloud_downloading)
+                                                                    OfflineDownloadStatus.COMPLETE -> stringResource(R.string.cloud_remove_download)
+                                                                    OfflineDownloadStatus.FAILED -> stringResource(R.string.cloud_download_retry)
+                                                                    null -> if (isCloudSong) {
+                                                                        stringResource(R.string.cloud_download_action)
+                                                                    } else {
+                                                                        stringResource(R.string.delete_action)
+                                                                    }
+                                                                },
+                                                                maxLines = 1,
+                                                                overflow = TextOverflow.Ellipsis
+                                                            )
                                                         }
                                                     }
-                                                ) {
-                                                    Icon(
-                                                        when (offlineDownload?.status) {
-                                                            OfflineDownloadStatus.COMPLETE -> Icons.Rounded.CloudDone
-                                                            else -> if (isCloudSong) Icons.Rounded.CloudDownload else Icons.Default.DeleteForever
-                                                        },
-                                                        contentDescription = stringResource(
-                                                            if (isCloudSong) R.string.cloud_download_action else R.string.delete_action
-                                                        )
-                                                    )
-                                                    Spacer(Modifier.width(8.dp))
-                                                    Text(
-                                                        when (offlineDownload?.status) {
-                                                            OfflineDownloadStatus.QUEUED -> stringResource(R.string.cloud_download_queued)
-                                                            OfflineDownloadStatus.DOWNLOADING -> offlineDownload?.progress
-                                                                ?.let { stringResource(R.string.cloud_download_progress, (it * 100).toInt()) }
-                                                                ?: stringResource(R.string.cloud_downloading)
-                                                            OfflineDownloadStatus.COMPLETE -> stringResource(R.string.cloud_remove_download)
-                                                            OfflineDownloadStatus.FAILED -> stringResource(R.string.cloud_download_retry)
-                                                            null -> if (isCloudSong) {
-                                                                stringResource(R.string.cloud_download_action)
-                                                            } else {
-                                                                stringResource(R.string.delete_action)
-                                                            }
-                                                        },
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis
-                                                    )
                                                 }
                                             }
                                         }
@@ -682,7 +722,21 @@ fun SongInfoBottomSheet(
                                             }
                                         }
 
-                                        if (!isCloudSong) {
+                                        if (isExploreStream) {
+                                            item {
+                                                ExploreDownloadActionButton(
+                                                    downloadItem = exploreDownload,
+                                                    isDownloaded = isExploreDownloaded,
+                                                    onClick = {
+                                                        onDownloadExploreTrack?.invoke()
+                                                            ?: songInfoViewModel.downloadExploreTrack(song, explicitExploreSong)
+                                                    },
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .heightIn(min = 66.dp),
+                                                )
+                                            }
+                                        } else if (!isCloudSong) {
                                             item {
                                                 RingtoneActionButton(
                                                     modifier = Modifier
@@ -694,20 +748,22 @@ fun SongInfoBottomSheet(
                                             }
                                         }
 
-                                        item {
-                                            FilledTonalButton(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .heightIn(min = 66.dp),
-                                                shape = CircleShape,
-                                                onClick = { songInfoViewModel.searchMusicBrainz(song) }
-                                            ) {
-                                                Icon(
-                                                    Icons.Rounded.TravelExplore,
-                                                    contentDescription = stringResource(R.string.musicbrainz_lookup)
-                                                )
-                                                Spacer(Modifier.width(10.dp))
-                                                Text(stringResource(R.string.musicbrainz_lookup))
+                                        if (!isExploreStream) {
+                                            item {
+                                                FilledTonalButton(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .heightIn(min = 66.dp),
+                                                    shape = CircleShape,
+                                                    onClick = { songInfoViewModel.searchMusicBrainz(song) }
+                                                ) {
+                                                    Icon(
+                                                        Icons.Rounded.TravelExplore,
+                                                        contentDescription = stringResource(R.string.musicbrainz_lookup)
+                                                    )
+                                                    Spacer(Modifier.width(10.dp))
+                                                    Text(stringResource(R.string.musicbrainz_lookup))
+                                                }
                                             }
                                         }
 
@@ -745,7 +801,7 @@ fun SongInfoBottomSheet(
                                                         icon = Icons.Rounded.MusicNote,
                                                         iconDescription = stringResource(R.string.cd_genre_icon),
                                                         shape = infoSegmentItemShape,
-                                                        onClick = onNavigateToGenre,
+                                                        onClick = if (isExploreStream) null else onNavigateToGenre,
                                                     )
                                                 }
 
@@ -767,6 +823,9 @@ fun SongInfoBottomSheet(
                                                     onClick = {
                                                         if (song.artists.size > 1) {
                                                             showArtistPicker = true
+                                                        } else if (isExploreStream && onNavigateToExploreArtist != null) {
+                                                            onDismiss()
+                                                            onNavigateToExploreArtist(song.displayArtist)
                                                         } else {
                                                             onNavigateToArtist()
                                                         }
@@ -1005,7 +1064,12 @@ fun SongInfoBottomSheet(
             onDismiss = { showArtistPicker = false },
             onArtistClick = { artist ->
                 showArtistPicker = false
-                onNavigateToArtistById(artist.id)
+                if (isExploreStream && onNavigateToExploreArtist != null) {
+                    onDismiss()
+                    onNavigateToExploreArtist(artist.name)
+                } else {
+                    onNavigateToArtistById(artist.id)
+                }
             }
         )
     }
@@ -1201,6 +1265,65 @@ private fun ToneDialogIcon(
                 tint = MaterialTheme.colorScheme.onSecondaryContainer,
             )
         }
+    }
+}
+
+@Composable
+private fun ExploreDownloadActionButton(
+    downloadItem: ExploreDownloadItem?,
+    isDownloaded: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val active = downloadItem?.status == ExploreDownloadStatus.QUEUED ||
+        downloadItem?.status == ExploreDownloadStatus.DOWNLOADING
+    val failed = downloadItem?.status == ExploreDownloadStatus.FAILED
+    val completed = isDownloaded || downloadItem?.status == ExploreDownloadStatus.COMPLETED
+    val colors = ButtonDefaults.filledTonalButtonColors(
+        containerColor = when {
+            completed -> MaterialTheme.colorScheme.primaryContainer
+            failed -> MaterialTheme.colorScheme.errorContainer
+            else -> MaterialTheme.colorScheme.secondaryContainer
+        },
+        contentColor = when {
+            completed -> MaterialTheme.colorScheme.onPrimaryContainer
+            failed -> MaterialTheme.colorScheme.onErrorContainer
+            else -> MaterialTheme.colorScheme.onSecondaryContainer
+        },
+    )
+    val label = when {
+        downloadItem?.status == ExploreDownloadStatus.QUEUED -> stringResource(R.string.cloud_download_queued)
+        downloadItem?.status == ExploreDownloadStatus.DOWNLOADING -> stringResource(
+            R.string.cloud_download_progress,
+            (downloadItem.progress * 100).toInt().coerceIn(0, 100)
+        )
+        completed -> stringResource(R.string.explore_downloaded)
+        failed -> stringResource(R.string.cloud_download_retry)
+        else -> stringResource(R.string.explore_download_song)
+    }
+
+    FilledTonalButton(
+        modifier = modifier,
+        colors = colors,
+        shape = CircleShape,
+        enabled = !completed && !active,
+        onClick = onClick,
+    ) {
+        if (active) {
+            CircularProgressIndicator(
+                progress = { (downloadItem?.progress ?: 0.1f).coerceIn(0.1f, 1f) },
+                strokeWidth = 2.5.dp,
+                modifier = Modifier.size(20.dp),
+            )
+        } else {
+            Icon(
+                imageVector = if (completed) Icons.Rounded.CheckCircle else Icons.Rounded.Download,
+                contentDescription = label,
+                modifier = Modifier.size(22.dp),
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        Text(text = label, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

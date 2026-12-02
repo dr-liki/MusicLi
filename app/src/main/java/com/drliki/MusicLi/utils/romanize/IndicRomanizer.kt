@@ -19,6 +19,47 @@ object IndicRomanizer {
 
     private enum class PostModifier { ANUSVARA, CHANDRABINDU, VISARGA }
 
+    /** Curated high-frequency Hindi & Punjabi lyric exceptions mapped to (SING_ALONG, COMPACT). */
+    private val LYRIC_EXCEPTIONS: Map<String, Pair<String, String>> = mapOf(
+        "इंतज़ार" to ("intezaar" to "intezar"),
+        "इंतजार" to ("intezaar" to "intezar"),
+        "ज़िंदगी" to ("zindagi" to "zindagi"),
+        "ज़िन्दगी" to ("zindagi" to "zindagi"),
+        "जिंदगी" to ("zindagi" to "zindagi"),
+        "मोहब्बत" to ("mohabbat" to "mohabbat"),
+        "मुहब्बत" to ("muhabbat" to "muhabbat"),
+        "वक़्त" to ("waqt" to "waqt"),
+        "वक्त" to ("waqt" to "waqt"),
+        "क़सम" to ("qasam" to "qasam"),
+        "ख़्वाब" to ("khwaab" to "khwab"),
+        "ख्वाब" to ("khwaab" to "khwab"),
+        "आँखें" to ("aankhein" to "aankhen"),
+        "आँखों" to ("aankhon" to "aankhon"),
+        "आंखें" to ("aankhein" to "aankhen"),
+        "साँसें" to ("saansein" to "saansen"),
+        "यादें" to ("yaadein" to "yaaden"),
+        "रातें" to ("raatein" to "raaten"),
+        "बातें" to ("baatein" to "baaten"),
+        "मुश्किल" to ("mushkil" to "mushkil"),
+        "चाहिए" to ("chahiye" to "chahiye"),
+        "दुनिया" to ("duniya" to "duniya"),
+        "नहीं" to ("nahin" to "nahin"),
+        "वफ़ा" to ("wafa" to "wafa"),
+        "बेवफ़ा" to ("bewafa" to "bewafa"),
+        "ज़्यादा" to ("zyaada" to "zyada"),
+        "तुम्हें" to ("tumhein" to "tumhen"),
+        "तुम्हारा" to ("tumhaara" to "tumhara"),
+        "तुम्हारी" to ("tumhaari" to "tumhari"),
+        "तुम्हारे" to ("tumhaare" to "tumhare"),
+        "हमारा" to ("hamaara" to "hamara"),
+        "हमारी" to ("hamaari" to "hamari"),
+        "हमारे" to ("hamaare" to "hamare"),
+        "ਤੁਹਾਨੂੰ" to ("tuhaanu" to "tuhanu"),
+        "ਸੋਹਣਾ" to ("sohnaa" to "sohna"),
+        "ਸੋਹਣੀ" to ("sohnee" to "sohni"),
+        "ਇਸ਼ਕ" to ("ishq" to "ishq"),
+    )
+
     fun containsIndicScript(text: String): Boolean = IndicScript.containsAny(text)
 
     fun romanize(text: String, style: RomanizationStyle = RomanizationStyle.SING_ALONG): String {
@@ -58,6 +99,9 @@ object IndicRomanizer {
     ): String {
         if (script == IndicScript.URDU) {
             return UrduRomanizer.romanizeWord(token, style)
+        }
+        LYRIC_EXCEPTIONS[token]?.let { (singAlong, compact) ->
+            return if (style == RomanizationStyle.SING_ALONG) singAlong else compact
         }
         val table = tables[script] ?: return token
         val isMarathiHint = script == IndicScript.DEVANAGARI && lineHasMarathiChars
@@ -170,6 +214,23 @@ object IndicRomanizer {
                 continue
             }
 
+            // Special 4-char Tamil Grantha ligature (ஶ்ரீ / ஸ்ரீ -> shree)
+            if (script == IndicScript.TAMIL && i + 3 < token.length &&
+                (token.startsWith("\u0BB6\u0BCD\u0BB0\u0BC0", i) || token.startsWith("\u0BB8\u0BCD\u0BB0\u0BC0", i))
+            ) {
+                units.add(
+                    WordSyllable(
+                        stem = "shr",
+                        vowel = formatVowel("ee", style),
+                        explicitVowel = true,
+                        hasVirama = false,
+                        implicitSchwa = false
+                    )
+                )
+                i += 4
+                continue
+            }
+
             // Special 3-char conjunct ligatures in Devanagari (क्ष, त्र, ज्ञ, श्र)
             if (script == IndicScript.DEVANAGARI && i + 2 < token.length && token[i + 1] == '\u094D') {
                 val trigram = token.substring(i, i + 3)
@@ -227,6 +288,13 @@ object IndicRomanizer {
 
             if (baseStem != null) {
                 i += step
+                // Gurmukhi subscript pairin haa (੍ + ਹ) adds aspiration to baseStem rather than acting as a separate syllable
+                if (script == IndicScript.GURMUKHI && i + 1 < token.length &&
+                    token[i] == table.virama && token[i + 1] == '\u0A39'
+                ) {
+                    if (!baseStem.endsWith("h")) baseStem += "h"
+                    i += 2
+                }
                 // Malayalam Samvruthokaram: ു (u) + ് (virama) remains short "u"
                 var vowel = ""
                 var explicitVowel = false
@@ -377,6 +445,11 @@ object IndicRomanizer {
             if (cur.postmodifiers.isNotEmpty()) continue
             val prev = units[idx - 1]
             val next = units[idx + 1]
+
+            // Do not delete schwa right after a nasalized (anusvara/chandrabindu) syllable — keeps e.g. "zindagi", "intezaar".
+            if (prev.postmodifiers.any {
+                    it == PostModifier.ANUSVARA || it == PostModifier.CHANDRABINDU
+                }) continue
 
             // Do not create triple clusters if previous or next already lacks a vowel.
             if (prev.vowel.isEmpty() || next.vowel.isEmpty()) continue

@@ -504,6 +504,17 @@ Backslash (\) can be used to escape character delimiters.</string>
         <item>Backup, restore, and setup events can no longer be lost during screen rotation.</item>
         <item>Spring cleaning: dead code removed, deprecated APIs migrated, and dependencies updated.</item>
     </string-array>
+    <string-array name="presentation_batch_g_changelog_v132_whats_new">
+        <item>Explore language selector now uses animated PixelMusic-style pill buttons with a check icon and smooth color transitions.</item>
+        <item>Album, artist and playlist detail sheets now expand to full screen height instead of stopping at three-quarters.</item>
+        <item>Tapping ⋮ on an Explore song now opens the full Song Info bottom sheet (with download, share, artist navigation) instead of a small dropdown.</item>
+        <item>Offline playback: when internet is unavailable, streaming songs in a mixed queue are automatically skipped with a Toast notification.</item>
+    </string-array>
+    <string-array name="presentation_batch_g_changelog_v132_improvements">
+        <item>Removed the redundant play button overlay on album art in Explore — tapping the card already plays the song.</item>
+        <item>Tapping a song in Explore search results now plays only that song instead of queuing all results.</item>
+        <item>Improved romanization: Indic anusvara/chandrabindu schwa deletion is now preserved, Korean aspirated-final assimilation added, Chinese polyphone coverage expanded, Japanese macron vowels normalized to sing-along doubled form.</item>
+    </string-array>
     <string-array name="presentation_batch_g_changelog_v131_whats_new">
         <item>Added an in-app Explore Connection Test, active endpoint status, and mirror fallback toggle in Explore Options.</item>
         <item>Added support for custom ODSkyler Mumbai (bom1) JioSaavn mirror URLs alongside direct JioSaavn and saavn.dev mirrors.</item>

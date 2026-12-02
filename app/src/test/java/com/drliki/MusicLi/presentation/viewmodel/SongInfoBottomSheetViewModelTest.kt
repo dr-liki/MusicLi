@@ -2,16 +2,24 @@ package com.drliki.MusicLi.presentation.viewmodel
 
 import com.google.common.truth.Truth.assertThat
 import com.drliki.MusicLi.R
+import com.drliki.MusicLi.data.explore.ExploreRepository
+import com.drliki.MusicLi.data.explore.ExploreTrackDownloader
 import com.drliki.MusicLi.data.model.Song
 import io.mockk.mockk
+import io.mockk.verify
 import org.junit.jupiter.api.Test
 
 class SongInfoBottomSheetViewModelTest {
+
+    private val downloader: ExploreTrackDownloader = mockk(relaxed = true)
+    private val exploreRepository: ExploreRepository = mockk(relaxed = true)
 
     private val viewModel = SongInfoBottomSheetViewModel(
         musicDao = mockk(relaxed = true),
         cloudOfflineRepository = mockk(relaxed = true),
         musicBrainzRepository = mockk(relaxed = true),
+        exploreTrackDownloader = downloader,
+        exploreRepository = exploreRepository,
         appContext = mockk(relaxed = true),
     )
 
@@ -42,6 +50,36 @@ class SongInfoBottomSheetViewModelTest {
         assertThat(info.labelRes).isEqualTo(R.string.song_info_label_provider)
         assertThat(info.value).isEqualTo("Jellyfin")
         assertThat(info.isCloud).isTrue()
+    }
+
+    @Test
+    fun `explore stream song shows JioSaavn provider, audio meta, and non-editable`() {
+        val streamSong = song(path = "", contentUri = "https://aac.saavncdn.com/test.mp4")
+            .copy(id = "saavn_abc123", mimeType = "audio/mp4", bitrate = 320, sampleRate = 44100)
+
+        val info = viewModel.getSongLocationInfo(streamSong)
+        assertThat(info.labelRes).isEqualTo(R.string.song_info_label_provider)
+        assertThat(info.value).isEqualTo("JioSaavn (Streaming)")
+        assertThat(info.isCloud).isTrue()
+        assertThat(viewModel.isSongEditable(streamSong)).isFalse()
+
+        viewModel.loadAudioMeta(streamSong)
+        val meta = viewModel.audioMeta.value
+        assertThat(meta?.mimeType).isEqualTo("audio/mp4")
+        assertThat(meta?.bitrate).isEqualTo(320_000)
+        assertThat(meta?.sampleRate).isEqualTo(44100)
+    }
+
+    @Test
+    fun `downloadExploreTrack delegates stream song to ExploreTrackDownloader`() {
+        val streamSong = song(path = "", contentUri = "https://aac.saavncdn.com/track.mp4")
+            .copy(id = "saavn_xyz987")
+
+        viewModel.downloadExploreTrack(streamSong)
+
+        verify(exactly = 1) {
+            downloader.enqueueSongDownload(match { it.id == "xyz987" && it.title == "Song" }, isNull())
+        }
     }
 
     private fun song(path: String, contentUri: String) = Song(

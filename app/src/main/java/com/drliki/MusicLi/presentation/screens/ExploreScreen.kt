@@ -25,12 +25,21 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.Close
@@ -56,8 +65,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledIconButton
@@ -71,6 +78,7 @@ import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
@@ -111,6 +119,7 @@ import com.drliki.MusicLi.data.explore.ExploreDownloadStatus
 import com.drliki.MusicLi.data.explore.ExplorePlaylist
 import com.drliki.MusicLi.data.explore.ExploreSong
 import com.drliki.MusicLi.presentation.components.MiniPlayerHeight
+import com.drliki.MusicLi.presentation.components.SongInfoBottomSheet
 import com.drliki.MusicLi.presentation.components.rememberModalSheetState
 import com.drliki.MusicLi.presentation.viewmodel.ExploreDetailState
 import com.drliki.MusicLi.presentation.viewmodel.ExploreFilterTab
@@ -121,6 +130,86 @@ import kotlinx.coroutines.launch
 import java.util.Locale
 
 private val EXPLORE_LANGUAGES = listOf("All", "Hindi", "English", "Punjabi", "Tamil", "Telugu", "Kannada")
+
+/** PixelMusic-style animated pill for the language selector row. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun ExploreLanguagePill(
+    language: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val motionScheme = remember { MotionScheme.expressive() }
+    val containerColor by animateColorAsState(
+        targetValue = if (selected) MaterialTheme.colorScheme.tertiary
+        else MaterialTheme.colorScheme.surface,
+        animationSpec = motionScheme.defaultEffectsSpec(),
+        label = "LangPillContainer",
+    )
+    val contentColor by animateColorAsState(
+        targetValue = if (selected) MaterialTheme.colorScheme.onTertiary
+        else MaterialTheme.colorScheme.onSurfaceVariant,
+        animationSpec = motionScheme.defaultEffectsSpec(),
+        label = "LangPillContent",
+    )
+    val iconSlotWidth by animateDpAsState(
+        targetValue = if (selected) 22.dp else 0.dp,
+        animationSpec = motionScheme.fastSpatialSpec(),
+        label = "LangPillIconWidth",
+    )
+    val iconProgress by animateFloatAsState(
+        targetValue = if (selected) 1f else 0f,
+        animationSpec = motionScheme.fastEffectsSpec(),
+        label = "LangPillIconProgress",
+    )
+    Surface(
+        onClick = onClick,
+        shape = CircleShape,
+        color = containerColor,
+        border = if (selected) null else BorderStroke(
+            width = 1.dp,
+            color = MaterialTheme.colorScheme.outlineVariant,
+        ),
+        modifier = modifier,
+    ) {
+        Row(
+            modifier = Modifier.padding(
+                start = if (selected) 12.dp else 16.dp,
+                end = 16.dp,
+                top = 8.dp,
+                bottom = 8.dp,
+            ),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (iconSlotWidth > 0.dp) {
+                Box(
+                    modifier = Modifier
+                        .width(iconSlotWidth)
+                        .graphicsLayer {
+                            alpha = iconProgress
+                            scaleX = 0.6f + 0.4f * iconProgress
+                            scaleY = 0.6f + 0.4f * iconProgress
+                        },
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Check,
+                        contentDescription = null,
+                        tint = contentColor,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+            }
+            Text(
+                text = language,
+                color = contentColor,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                style = MaterialTheme.typography.labelLarge,
+            )
+        }
+    }
+}
 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
@@ -188,6 +277,29 @@ fun ExploreScreen(
                     playerViewModel.sendToast(context.getString(R.string.toast_added_to_queue))
                 }
             }
+        }
+    }
+
+    val openArtistFromExplore: (ExploreSong, String?) -> Unit = { song, artistName ->
+        exploreViewModel.openArtistFromStream(
+            saavnSongId = song.id,
+            artistName = artistName?.takeIf { it.isNotBlank() } ?: song.artist,
+        )
+    }
+
+    val openAlbumFromExplore: (ExploreSong) -> Unit = { song ->
+        if (song.albumId.isNotBlank()) {
+            exploreViewModel.openAlbum(
+                ExploreAlbum(
+                    id = song.albumId,
+                    title = song.albumName.ifBlank { song.title },
+                    artist = song.artist,
+                    year = song.year,
+                    language = song.language,
+                    songCount = 0,
+                    artworkUrl = song.artworkUrl ?: song.thumbnailUrl,
+                )
+            )
         }
     }
 
@@ -329,20 +441,27 @@ fun ExploreScreen(
             }
 
             if (uiState.query.isBlank()) {
-                // Language / Mood filter chips
+                // Language / Mood animated pill buttons
                 item {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState())
-                            .padding(horizontal = 16.dp),
+                    val langListState = rememberLazyListState()
+                    val selectedIdx = EXPLORE_LANGUAGES.indexOfFirst { it == uiState.selectedLanguage }.coerceAtLeast(0)
+                    LaunchedEffect(uiState.selectedLanguage) {
+                        if (selectedIdx >= 0) langListState.animateScrollToItem(selectedIdx)
+                    }
+                    val motionScheme = remember { MotionScheme.expressive() }
+                    LazyRow(
+                        state = langListState,
+                        contentPadding = PaddingValues(horizontal = 16.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        EXPLORE_LANGUAGES.forEach { language ->
-                            FilterChip(
+                        items(EXPLORE_LANGUAGES, key = { it }) { language ->
+                            ExploreLanguagePill(
+                                language = language,
                                 selected = uiState.selectedLanguage == language,
                                 onClick = { exploreViewModel.selectLanguage(language) },
-                                label = { Text(language) },
+                                modifier = Modifier.animateItem(
+                                    placementSpec = motionScheme.fastSpatialSpec()
+                                ),
                             )
                         }
                     }
@@ -419,6 +538,8 @@ fun ExploreScreen(
                                         onDownloadClick = { exploreViewModel.downloadSong(song) },
                                         onPlayNextClick = { enqueueSong(song, true) },
                                         onAddToQueueClick = { enqueueSong(song, false) },
+                                        onOpenArtistExplore = { artistName -> openArtistFromExplore(song, artistName) },
+                                        onOpenAlbumExplore = { openAlbumFromExplore(song) },
                                     )
                                 }
                             }
@@ -573,10 +694,12 @@ fun ExploreScreen(
                                 song = song,
                                 downloadItem = downloads.firstOrNull { it.song.id == song.id },
                                 isDownloaded = downloadedIds.contains(song.id),
-                                onPlayClick = { streamSongs(res.songs, song, "Explore: ${uiState.query}") },
+                                onPlayClick = { streamSongs(listOf(song), song, song.title) },
                                 onDownloadClick = { exploreViewModel.downloadSong(song) },
                                 onPlayNextClick = { enqueueSong(song, true) },
                                 onAddToQueueClick = { enqueueSong(song, false) },
+                                onOpenArtistExplore = { artistName -> openArtistFromExplore(song, artistName) },
+                                onOpenAlbumExplore = { openAlbumFromExplore(song) },
                             )
                         }
                     }
@@ -661,7 +784,7 @@ fun ExploreScreen(
     }
 
     if (detailState != ExploreDetailState.Hidden) {
-        val sheetState = rememberModalSheetState()
+        val sheetState = rememberModalSheetState(skipPartiallyExpanded = true)
         ModalBottomSheet(
             onDismissRequest = exploreViewModel::dismissDetail,
             sheetState = sheetState,
@@ -679,6 +802,8 @@ fun ExploreScreen(
                 onOpenAlbum = exploreViewModel::openAlbum,
                 onPlayNextSong = { enqueueSong(it, true) },
                 onAddToQueueSong = { enqueueSong(it, false) },
+                onOpenArtistExplore = openArtistFromExplore,
+                onOpenAlbumExplore = openAlbumFromExplore,
                 onClose = exploreViewModel::dismissDetail,
             )
         }
@@ -970,77 +1095,57 @@ private fun ExploreRecentSearchesSection(
     }
 }
 
+/** Shared Queue-style two-tab Options/Info bottom sheet for Explore streaming tracks. */
 @Composable
-private fun ExploreSongOptionsMenu(
+private fun ExploreSongInfoSheet(
     song: ExploreSong,
-    expanded: Boolean,
-    isDownloaded: Boolean,
-    onDismissRequest: () -> Unit,
+    onDismiss: () -> Unit,
     onPlayClick: () -> Unit,
     onDownloadClick: () -> Unit,
-    onPlayNextClick: (() -> Unit)? = null,
-    onAddToQueueClick: (() -> Unit)? = null,
+    onPlayNextClick: (() -> Unit)?,
+    onAddToQueueClick: (() -> Unit)?,
+    onOpenArtistExplore: ((String) -> Unit)?,
+    onOpenAlbumExplore: (() -> Unit)?,
 ) {
-    val context = LocalContext.current
-    DropdownMenu(
-        expanded = expanded,
-        onDismissRequest = onDismissRequest,
-    ) {
-        DropdownMenuItem(
-            text = { Text("Play now") },
-            leadingIcon = { Icon(Icons.Rounded.PlayArrow, null) },
-            onClick = {
-                onDismissRequest()
-                onPlayClick()
-            },
-        )
-        if (onPlayNextClick != null) {
-            DropdownMenuItem(
-                text = { Text("Play next") },
-                leadingIcon = { Icon(Icons.Rounded.PlaylistAdd, null) },
-                onClick = {
-                    onDismissRequest()
-                    onPlayNextClick()
-                },
-            )
-        }
-        if (onAddToQueueClick != null) {
-            DropdownMenuItem(
-                text = { Text("Add to queue") },
-                leadingIcon = { Icon(Icons.Rounded.QueueMusic, null) },
-                onClick = {
-                    onDismissRequest()
-                    onAddToQueueClick()
-                },
-            )
-        }
-        DropdownMenuItem(
-            text = { Text(if (isDownloaded) "Downloaded" else "Download") },
-            leadingIcon = {
-                Icon(if (isDownloaded) Icons.Rounded.CheckCircle else Icons.Rounded.Download, null)
-            },
-            enabled = !isDownloaded,
-            onClick = {
-                onDismissRequest()
-                onDownloadClick()
-            },
-        )
-        song.saavnUrl?.takeIf { it.isNotBlank() }?.let { shareUrl ->
-            DropdownMenuItem(
-                text = { Text("Share link") },
-                leadingIcon = { Icon(Icons.Rounded.Share, null) },
-                onClick = {
-                    onDismissRequest()
-                    val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
-                        type = "text/plain"
-                        putExtra(android.content.Intent.EXTRA_SUBJECT, song.title)
-                        putExtra(android.content.Intent.EXTRA_TEXT, "${song.title} — ${song.artist}\n$shareUrl")
-                    }
-                    context.startActivity(android.content.Intent.createChooser(intent, song.title))
-                },
-            )
-        }
-    }
+    val playerSong = remember(song) { song.toPlayerSong(320) }
+    SongInfoBottomSheet(
+        song = playerSong,
+        isFavorite = false,
+        onToggleFavorite = {},
+        onDismiss = onDismiss,
+        onPlaySong = {
+            onDismiss()
+            onPlayClick()
+        },
+        onAddToQueue = {
+            onDismiss()
+            onAddToQueueClick?.invoke()
+        },
+        onAddNextToQueue = {
+            onDismiss()
+            onPlayNextClick?.invoke()
+        },
+        onAddToPlayList = {},
+        onDeleteFromDevice = { _, _, _ -> },
+        onNavigateToAlbum = {
+            onDismiss()
+            onOpenAlbumExplore?.invoke()
+        },
+        onNavigateToArtist = {
+            onDismiss()
+            onOpenArtistExplore?.invoke(song.artist)
+        },
+        onNavigateToGenre = {},
+        onEditSong = { _, _, _, _, _, _, _, _, _, _, _, _, _ -> },
+        removeFromListTrigger = {},
+        showAddToPlaylist = false,
+        onNavigateToExploreArtist = { artistName ->
+            onDismiss()
+            onOpenArtistExplore?.invoke(artistName)
+        },
+        onDownloadExploreTrack = onDownloadClick,
+        explicitExploreSong = song,
+    )
 }
 
 @Composable
@@ -1052,8 +1157,10 @@ private fun ExploreSongSquareCard(
     onDownloadClick: () -> Unit,
     onPlayNextClick: (() -> Unit)? = null,
     onAddToQueueClick: (() -> Unit)? = null,
+    onOpenArtistExplore: ((String) -> Unit)? = null,
+    onOpenAlbumExplore: (() -> Unit)? = null,
 ) {
-    var menuExpanded by remember { mutableStateOf(false) }
+    var showSongInfo by remember { mutableStateOf(false) }
     val badgeText = when {
         song.explicitContent -> "E"
         song.year >= 2026 -> "NEW"
@@ -1113,7 +1220,7 @@ private fun ExploreSongSquareCard(
                         .padding(6.dp),
                 ) {
                     Surface(
-                        onClick = { menuExpanded = true },
+                        onClick = { showSongInfo = true },
                         shape = CircleShape,
                         color = Color.Black.copy(alpha = 0.56f),
                         modifier = Modifier.size(30.dp),
@@ -1127,15 +1234,17 @@ private fun ExploreSongSquareCard(
                             )
                         }
                     }
-                    ExploreSongOptionsMenu(
+                }
+                if (showSongInfo) {
+                    ExploreSongInfoSheet(
                         song = song,
-                        expanded = menuExpanded,
-                        isDownloaded = isDownloaded,
-                        onDismissRequest = { menuExpanded = false },
+                        onDismiss = { showSongInfo = false },
                         onPlayClick = onPlayClick,
                         onDownloadClick = onDownloadClick,
                         onPlayNextClick = onPlayNextClick,
                         onAddToQueueClick = onAddToQueueClick,
+                        onOpenArtistExplore = onOpenArtistExplore,
+                        onOpenAlbumExplore = onOpenAlbumExplore,
                     )
                 }
                 ArtworkDownloadBadgeButton(
@@ -1147,26 +1256,6 @@ private fun ExploreSongSquareCard(
                         .align(Alignment.BottomStart)
                         .padding(6.dp),
                 )
-                Surface(
-                    onClick = onPlayClick,
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.primary,
-                    tonalElevation = 4.dp,
-                    shadowElevation = 4.dp,
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(6.dp)
-                        .size(34.dp),
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Rounded.PlayArrow,
-                            contentDescription = "Play ${song.title}",
-                            tint = MaterialTheme.colorScheme.onPrimary,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
-                }
             }
             Column(modifier = Modifier.padding(start = 11.dp, end = 11.dp, top = 2.dp, bottom = 11.dp)) {
                 Text(
@@ -1198,9 +1287,23 @@ private fun ExploreSongRowItem(
     onDownloadClick: () -> Unit,
     onPlayNextClick: (() -> Unit)? = null,
     onAddToQueueClick: (() -> Unit)? = null,
+    onOpenArtistExplore: ((String) -> Unit)? = null,
+    onOpenAlbumExplore: (() -> Unit)? = null,
     subfolder: String? = null,
 ) {
-    var menuExpanded by remember { mutableStateOf(false) }
+    var showSongInfo by remember { mutableStateOf(false) }
+    if (showSongInfo) {
+        ExploreSongInfoSheet(
+            song = song,
+            onDismiss = { showSongInfo = false },
+            onPlayClick = onPlayClick,
+            onDownloadClick = onDownloadClick,
+            onPlayNextClick = onPlayNextClick,
+            onAddToQueueClick = onAddToQueueClick,
+            onOpenArtistExplore = onOpenArtistExplore,
+            onOpenAlbumExplore = onOpenAlbumExplore,
+        )
+    }
     Surface(
         onClick = onPlayClick,
         shape = RoundedCornerShape(16.dp),
@@ -1263,22 +1366,10 @@ private fun ExploreSongRowItem(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            Box {
-                IconButton(onClick = { menuExpanded = true }) {
-                    Icon(
-                        imageVector = Icons.Rounded.MoreVert,
-                        contentDescription = "More options",
-                    )
-                }
-                ExploreSongOptionsMenu(
-                    song = song,
-                    expanded = menuExpanded,
-                    isDownloaded = isDownloaded,
-                    onDismissRequest = { menuExpanded = false },
-                    onPlayClick = onPlayClick,
-                    onDownloadClick = onDownloadClick,
-                    onPlayNextClick = onPlayNextClick,
-                    onAddToQueueClick = onAddToQueueClick,
+            IconButton(onClick = { showSongInfo = true }) {
+                Icon(
+                    imageVector = Icons.Rounded.MoreVert,
+                    contentDescription = "More options",
                 )
             }
         }
@@ -1329,24 +1420,6 @@ private fun ExploreCollectionSquareCard(
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSecondaryContainer,
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                        )
-                    }
-                }
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.90f),
-                    tonalElevation = 4.dp,
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(6.dp)
-                        .size(32.dp),
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Rounded.PlayArrow,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(18.dp),
                         )
                     }
                 }
@@ -1494,12 +1567,17 @@ private fun ExploreDetailSheetContent(
     onOpenAlbum: (ExploreAlbum) -> Unit,
     onPlayNextSong: (ExploreSong) -> Unit,
     onAddToQueueSong: (ExploreSong) -> Unit,
+    onOpenArtistExplore: (ExploreSong, String?) -> Unit,
+    onOpenAlbumExplore: (ExploreSong) -> Unit,
     onClose: () -> Unit,
 ) {
+    val config = LocalConfiguration.current
+    val safeInsets = WindowInsets.safeDrawing.asPaddingValues()
+    val maxSheetH = (config.screenHeightDp.dp - safeInsets.calculateTopPadding() - 24.dp).coerceAtLeast(300.dp)
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 240.dp, max = 640.dp)
+            .heightIn(min = 240.dp, max = maxSheetH)
             .padding(bottom = 24.dp),
     ) {
         when (detailState) {
@@ -1550,6 +1628,8 @@ private fun ExploreDetailSheetContent(
                             onDownloadClick = { onDownloadSong(song, album.title) },
                             onPlayNextClick = { onPlayNextSong(song) },
                             onAddToQueueClick = { onAddToQueueSong(song) },
+                            onOpenArtistExplore = { artistName -> onOpenArtistExplore(song, artistName) },
+                            onOpenAlbumExplore = { onOpenAlbumExplore(song) },
                             subfolder = album.title,
                         )
                     }
@@ -1578,6 +1658,8 @@ private fun ExploreDetailSheetContent(
                             onDownloadClick = { onDownloadSong(song, playlist.title) },
                             onPlayNextClick = { onPlayNextSong(song) },
                             onAddToQueueClick = { onAddToQueueSong(song) },
+                            onOpenArtistExplore = { artistName -> onOpenArtistExplore(song, artistName) },
+                            onOpenAlbumExplore = { onOpenAlbumExplore(song) },
                             subfolder = playlist.title,
                         )
                     }
@@ -1608,6 +1690,8 @@ private fun ExploreDetailSheetContent(
                                 onDownloadClick = { onDownloadSong(song, null) },
                                 onPlayNextClick = { onPlayNextSong(song) },
                                 onAddToQueueClick = { onAddToQueueSong(song) },
+                                onOpenArtistExplore = { artistName -> onOpenArtistExplore(song, artistName) },
+                                onOpenAlbumExplore = { onOpenAlbumExplore(song) },
                             )
                         }
                     }

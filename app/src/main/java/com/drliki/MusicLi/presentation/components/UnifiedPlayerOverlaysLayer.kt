@@ -30,6 +30,8 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import com.drliki.MusicLi.R
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.util.UnstableApi
+import com.drliki.MusicLi.data.explore.isExploreStream
+import com.drliki.MusicLi.data.explore.saavnId
 import com.drliki.MusicLi.data.model.Song
 import com.drliki.MusicLi.presentation.viewmodel.PlayerViewModel
 import com.drliki.MusicLi.presentation.viewmodel.PlaylistViewModel
@@ -229,6 +231,13 @@ internal fun UnifiedPlayerSongInfoLayer(
                 },
                 onNavigateToAlbum = { onNavigateToAlbum(liveSong) },
                 onNavigateToArtist = { onNavigateToArtist(liveSong) },
+                onNavigateToExploreArtist = if (liveSong.isExploreStream) { artistName ->
+                    onDismissSongInfo()
+                    playerViewModel.triggerExploreArtistNavigation(
+                        saavnSongId = liveSong.saavnId,
+                        artistName = artistName
+                    )
+                } else null,
                 onNavigateToGenre = { onNavigateToGenre(liveSong) },
                 onEditSong = { title, artist, album, albumArtist, composer, genre, lyrics, trackNumber, discNumber, replayGainTrackGainDb, replayGainAlbumGainDb, coverArtUpdate, customMetadataChanges ->
                     playerViewModel.editSongMetadata(

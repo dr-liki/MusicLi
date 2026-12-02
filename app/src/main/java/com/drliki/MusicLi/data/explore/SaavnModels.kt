@@ -401,7 +401,7 @@ data class ExploreSong(
             year = year,
             trackNumber = trackNumber,
             mimeType = "audio/mp4",
-            bitrate = preferredBitrateKbps,
+            bitrate = preferredBitrateKbps.takeIf { it > 0 }?.let { it * 1000 },
             sampleRate = 44100,
         )
     }

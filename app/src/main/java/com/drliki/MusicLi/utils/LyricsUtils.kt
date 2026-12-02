@@ -76,7 +76,18 @@ object MultiLangRomanizer {
     private val HANGUL_ROMAJA_MAP = mapOf(
         "cho" to mapOf("ᄀ" to "g", "ᄁ" to "kk", "ᄂ" to "n", "ᄃ" to "d", "ᄄ" to "tt", "ᄅ" to "r", "ᄆ" to "m", "ᄇ" to "b", "ᄈ" to "pp", "ᄉ" to "s", "ᄊ" to "ss", "ᄋ" to "", "ᄌ" to "j", "ᄍ" to "jj", "ᄎ" to "ch", "ᄏ" to "k", "ᄐ" to "t", "ᄑ" to "p", "ᄒ" to "h"),
         "jung" to mapOf("ᅡ" to "a", "ᅢ" to "ae", "ᅣ" to "ya", "ᅤ" to "yae", "ᅥ" to "eo", "ᅦ" to "e", "ᅧ" to "yeo", "ᅨ" to "ye", "ᅩ" to "o", "ᅪ" to "wa", "ᅫ" to "wae", "ᅬ" to "oe", "ᅭ" to "yo", "ᅮ" to "u", "ᅯ" to "wo", "ᅰ" to "we", "ᅱ" to "wi", "ᅲ" to "yu", "ᅳ" to "eu", "ᅴ" to "eui", "ᅵ" to "i"),
-        "jong" to mapOf("ᆨ" to "k", "ᆨᄋ" to "g", "ᆨᄂ" to "ngn", "ᆨᄅ" to "ngn", "ᆨᄆ" to "ngm", "ᆨᄒ" to "kh", "ᆩ" to "kk", "ᆩᄋ" to "kg", "ᆩᄂ" to "ngn", "ᆩᄅ" to "ngn", "ᆩᄆ" to "ngm", "ᆩᄒ" to "kh", "ᆪ" to "k", "ᆪᄋ" to "ks", "ᆪᄂ" to "ngn", "ᆪᄅ" to "ngn", "ᆪᄆ" to "ngm", "ᆪᄒ" to "kch", "ᆫ" to "n", "ᆫᄅ" to "ll", "ᆬ" to "n", "ᆬᄋ" to "nj", "ᆬᄂ" to "nn", "ᆬᄅ" to "nn", "ᆬᄆ" to "nm", "ᆬㅎ" to "nch", "ᆭ" to "n", "ᆭᄋ" to "nh", "ᆭᄅ" to "nn", "ᆮ" to "t", "ᆮᄋ" to "d", "ᆮᄂ" to "nn", "ᆮᄅ" to "nn", "ᆮᄆ" to "nm", "ᆮᄒ" to "th", "ᆯ" to "l", "ᆯᄋ" to "r", "ᆯᄂ" to "ll", "ᆯᄅ" to "ll", "ᆰ" to "k", "ᆰᄋ" to "lg", "ᆰᄂ" to "ngn", "ᆰᄅ" to "ngn", "ᆰᄆ" to "ngm", "ᆰᄒ" to "lkh", "ᆱ" to "m", "ᆱᄋ" to "lm", "ᆱᄂ" to "mn", "ᆱᄅ" to "mn", "ᆱᄆ" to "mm", "ᆱᄒ" to "lmh", "ᆲ" to "p", "ᆲᄋ" to "lb", "ᆲᄂ" to "mn", "ᆲᄅ" to "mn", "ᆲᄆ" to "mm", "ᆲᄒ" to "lph", "ᆳ" to "t", "ᆳᄋ" to "ls", "ᆳᄂ" to "nn", "ᆳᄅ" to "nn", "ᆳᄆ" to "nm", "ᆳᄒ" to "lsh", "ᆴ" to "t", "ᆴᄋ" to "lt", "ᆴᄂ" to "nn", "ᆴᄅ" to "nn", "ᆴᄆ" to "nm", "ᆴᄒ" to "lth", "ᆵ" to "p", "ᆵᄋ" to "lp", "ᆵᄂ" to "mn", "ᆵᄅ" to "mn", "ᆵᄆ" to "mm", "ᆵᄒ" to "lph", "ᆶ" to "l", "ᆶᄋ" to "lh", "ᆶᄂ" to "ll", "ᆶᄅ" to "ll", "ᆶᄆ" to "lm", "ᆶᄒ" to "lh", "ᆷ" to "m", "ᆷᄅ" to "mn", "ᆸ" to "p", "ᆸᄋ" to "b", "ᆸᄂ" to "mn", "ᆸᄅ" to "mn", "ᆸᄆ" to "mm", "ᆸᄒ" to "ph", "ᆹ" to "p", "ᆹᄋ" to "ps", "ᆹᄂ" to "mn", "ᆹᄅ" to "mn", "ᆹᄆ" to "mm", "ᆹᄒ" to "psh", "ᆺ" to "t", "ᆺᄋ" to "s", "ᆺᄂ" to "nn", "ᆺᄅ" to "nn", "ᆺᄆ" to "nm", "ᆺᄒ" to "sh", "ᆻ" to "t", "ᆻᄋ" to "ss", "ᆻᄂ" to "tn", "ᆻᄅ" to "tn", "ᆻᄆ" to "nm", "ᆻᄒ" to "th", "ᆼ" to "ng", "ᆽ" to "t", "ᆽᄋ" to "j", "ᆽᄂ" to "nn", "ᆽᄅ" to "nn", "ᆽᄆ" to "nm", "ᆽᄒ" to "ch", "ᆾ" to "t", "ᆾᄋ" to "ch", "ᆾᄂ" to "nn", "ᆾᄅ" to "nn", "ᆾᄆ" to "nm", "ᆾᄒ" to "ch", "ᆿ" to "k", "ᆿᄋ" to "k", "ᆿᄂ" to "ngn", "ᆿᄅ" to "ngn", "ᆿᄆ" to "ngm", "ᆿᄒ" to "kh", "ᇀ" to "t", "ᇀᄋ" to "t", "ᇀᄂ" to "nn", "ᇀᄅ" to "nn", "ᇀᄆ" to "nm", "ᇀᄒ" to "th", "ᇁ" to "p", "ᇁᄋ" to "p", "ᇁᄂ" to "mn", "ᇁᄅ" to "mn", "ᇁᄆ" to "mm", "ᇁᄒ" to "ph", "ᇂ" to "t", "ᇂᄋ" to "h", "ᇂᄂ" to "nn", "ᇂᄅ" to "nn", "ᇂᄆ" to "mm", "ᇂᄒ" to "t", "ᇂᄀ" to "k")
+        "jong" to mapOf("ᆨ" to "k", "ᆨᄋ" to "g", "ᆨᄂ" to "ngn", "ᆨᄅ" to "ngn", "ᆨᄆ" to "ngm", "ᆨᄒ" to "kh", "ᆩ" to "kk", "ᆩᄋ" to "kg", "ᆩᄂ" to "ngn", "ᆩᄅ" to "ngn", "ᆩᄆ" to "ngm", "ᆩᄒ" to "kh", "ᆪ" to "k", "ᆪᄋ" to "ks", "ᆪᄂ" to "ngn", "ᆪᄅ" to "ngn", "ᆪᄆ" to "ngm", "ᆪᄒ" to "kch", "ᆫ" to "n", "ᆫᄅ" to "ll", "ᆬ" to "n", "ᆬᄋ" to "nj", "ᆬᄂ" to "nn", "ᆬᄅ" to "nn", "ᆬᄆ" to "nm", "ᆬㅎ" to "nch", "ᆭ" to "n", "ᆭᄋ" to "nh", "ᆭᄅ" to "nn", "ᆮ" to "t", "ᆮᄋ" to "d", "ᆮᄂ" to "nn", "ᆮᄅ" to "nn", "ᆮᄆ" to "nm", "ᆮᄒ" to "th", "ᆯ" to "l", "ᆯᄋ" to "r", "ᆯᄂ" to "ll", "ᆯᄅ" to "ll", "ᆰ" to "k", "ᆰᄋ" to "lg", "ᆰᄂ" to "ngn", "ᆰᄅ" to "ngn", "ᆰᄆ" to "ngm", "ᆰᄒ" to "lkh", "ᆱ" to "m", "ᆱᄋ" to "lm", "ᆱᄂ" to "mn", "ᆱᄅ" to "mn", "ᆱᄆ" to "mm", "ᆱᄒ" to "lmh", "ᆲ" to "p", "ᆲᄋ" to "lb", "ᆲᄂ" to "mn", "ᆲᄅ" to "mn", "ᆲᄆ" to "mm", "ᆲᄒ" to "lph", "ᆳ" to "t", "ᆳᄋ" to "ls", "ᆳᄂ" to "nn", "ᆳᄅ" to "nn", "ᆳᄆ" to "nm", "ᆳᄒ" to "lsh", "ᆴ" to "t", "ᆴᄋ" to "lt", "ᆴᄂ" to "nn", "ᆴᄅ" to "nn", "ᆴᄆ" to "nm", "ᆴᄒ" to "lth", "ᆵ" to "p", "ᆵᄋ" to "lp", "ᆵᄂ" to "mn", "ᆵᄅ" to "mn", "ᆵᄆ" to "mm", "ᆵᄒ" to "lph", "ᆶ" to "l", "ᆶᄋ" to "lh", "ᆶᄂ" to "ll", "ᆶᄅ" to "ll", "ᆶᄆ" to "lm", "ᆶᄒ" to "lh", "ᆷ" to "m", "ᆷᄅ" to "mn", "ᆸ" to "p", "ᆸᄋ" to "b", "ᆸᄂ" to "mn", "ᆸᄅ" to "mn", "ᆸᄆ" to "mm", "ᆸᄒ" to "ph", "ᆹ" to "p", "ᆹᄋ" to "ps", "ᆹᄂ" to "mn", "ᆹᄅ" to "mn", "ᆹᄆ" to "mm", "ᆹᄒ" to "psh", "ᆺ" to "t", "ᆺᄋ" to "s", "ᆺᄂ" to "nn", "ᆺᄅ" to "nn", "ᆺᄆ" to "nm", "ᆺᄒ" to "sh", "ᆻ" to "t", "ᆻᄋ" to "ss", "ᆻᄂ" to "tn", "ᆻᄅ" to "tn", "ᆻᄆ" to "nm", "ᆻᄒ" to "th", "ᆼ" to "ng", "ᆼᄅ" to "ngn", "ᆽ" to "t", "ᆽᄋ" to "j", "ᆽᄂ" to "nn", "ᆽᄅ" to "nn", "ᆽᄆ" to "nm", "ᆽᄒ" to "ch", "ᆾ" to "t", "ᆾᄋ" to "ch", "ᆾᄂ" to "nn", "ᆾᄅ" to "nn", "ᆾᄆ" to "nm", "ᆾᄒ" to "ch", "ᆿ" to "k", "ᆿᄋ" to "k", "ᆿᄂ" to "ngn", "ᆿᄅ" to "ngn", "ᆿᄆ" to "ngm", "ᆿᄒ" to "kh", "ᇀ" to "t", "ᇀᄋ" to "t", "ᇀᄂ" to "nn", "ᇀᄅ" to "nn", "ᇀᄆ" to "nm", "ᇀᄒ" to "th", "ᇁ" to "p", "ᇁᄋ" to "p", "ᇁᄂ" to "mn", "ᇁᄅ" to "mn", "ᇁᄆ" to "mm", "ᇁᄒ" to "ph", "ᇂ" to "t", "ᇂᄋ" to "h", "ᇂᄂ" to "nn", "ᇂᄅ" to "nn", "ᇂᄆ" to "mm", "ᇂᄒ" to "t", "ᇂᄀ" to "k",
+            // Aspirated-final assimilation (ᇂ + stop → aspirated stop)
+            "ᇂᄃ" to "t", "ᇂᄇ" to "p", "ᇂᄌ" to "ch")
+    )
+
+    /** Boundary replacements covering both coda and onset (prevFinal + choChar -> combined romaja). */
+    private val HANGUL_BOUNDARY_ASSIMILATION = mapOf(
+        "ᇂᄀ" to "k",
+        "ᇂᄃ" to "t",
+        "ᇂᄇ" to "p",
+        "ᇂᄌ" to "ch",
+        "ᆼᄅ" to "ngn",
     )
 
     private val GENERAL_CYRILLIC_ROMAJI_MAP = mapOf(
@@ -196,6 +207,18 @@ object MultiLangRomanizer {
                     token.surface == "昨日" -> {
                         readings += Triple("キノウ", "名詞", "一般"); i++; continue
                     }
+                    token.surface == "今夜" -> {
+                        readings += Triple("コンヤ", "名詞", "一般"); i++; continue
+                    }
+                    token.surface == "本当" -> {
+                        readings += Triple("ホントウ", "名詞", "一般"); i++; continue
+                    }
+                    token.surface == "大" && next?.surface == "好き" -> {
+                        readings += Triple("ダイスキ", "形容動詞", "一般"); i += 2; continue
+                    }
+                    token.surface == "一" && next?.surface == "緒" -> {
+                        readings += Triple("イッショ", "名詞", "一般"); i += 2; continue
+                    }
                 }
 
                 val pos1    = token.partOfSpeechLevel1 ?: ""
@@ -222,6 +245,9 @@ object MultiLangRomanizer {
                 val prevEndsWithSokuon = prevKata.endsWith("ッ") || prevKata.endsWith("っ")
                 val noSpace = idx == 0
                     || prevEndsWithSokuon
+                    || kata.startsWith("ー")
+                    || kata.startsWith("ッ")
+                    || kata.startsWith("っ")
                     || pos1 == "助動詞"
                     || pos2 == "接尾"
                     || pos1 == "記号"
@@ -242,6 +268,10 @@ object MultiLangRomanizer {
 
             latin
                 .replace(Regex("n(?=[bp])"), "m")
+                // Normalize ICU macron vowels to sing-along doubled form for readability
+                // ō → oo (e.g. "tōkyō" → "tookyo"), ū → uu (e.g. "yūki" → "yuuki")
+                .replace("ō", "oo").replace("Ō", "OO")
+                .replace("ū", "uu").replace("Ū", "UU")
                 .replace(Regex("\\s+"), " ")
                 .trim()
 
@@ -296,7 +326,32 @@ object MultiLangRomanizer {
         '哇' to "wa",
         '咦' to "yi",
         '呀' to "ya",
-        '嘛' to "ma"
+        '嘛' to "ma",
+        // Extended polyphonic overrides for Mandopop lyrics
+        '爱' to "ai",
+        '心' to "xin",
+        '想' to "xiang",
+        '让' to "rang",
+        '说' to "shuo",
+        '知' to "zhi",
+        '道' to "dao",
+        '时' to "shi",
+        '候' to "hou",
+        '来' to "lai",
+        '去' to "qu",
+        '不' to "bu",
+        '是' to "shi",
+        '有' to "you",
+        '在' to "zai",
+        '我' to "wo",
+        '你' to "ni",
+        '他' to "ta",
+        '她' to "ta",
+        '们' to "men",
+        '什' to "shen",
+        '么' to "me",
+        '这' to "zhe",
+        '里' to "li"
     )
 
     private val CONTEXT_PINYIN = mapOf(
@@ -312,7 +367,34 @@ object MultiLangRomanizer {
         '严' to mapOf('重' to "zhong"),
         '地' to mapOf('方' to "di"),
         '大' to mapOf('地' to "di"),
-        '土' to mapOf('地' to "di")
+        '土' to mapOf('地' to "di"),
+        // Extended bigram context for common Mandopop lyric pairs (prevChar -> currentChar)
+        '知' to mapOf('道' to "dao"),
+        '说' to mapOf('道' to "dao"),
+        '觉' to mapOf('得' to "de"),
+        '值' to mapOf('得' to "de"),
+        '什' to mapOf('么' to "me"),
+        '还' to mapOf('是' to "shi"),
+        '时' to mapOf('候' to "hou"),
+        '感' to mapOf('觉' to "jue"),
+        '等' to mapOf('待' to "dai"),
+        '回' to mapOf('忆' to "yi"),
+        '一' to mapOf('起' to "qi", '直' to "zhi"),
+        '行' to mapOf('走' to "xing"),
+        '可' to mapOf('以' to "yi")
+    )
+
+    /** Lookahead context map (currentChar -> nextChar -> pinyin for currentChar). */
+    private val NEXT_CONTEXT_PINYIN = mapOf(
+        '长' to mapOf('大' to "zhang"),
+        '重' to mapOf('复' to "chong", '来' to "chong", '要' to "zhong"),
+        '还' to mapOf('是' to "hai"),
+        '为' to mapOf('什' to "wei"),
+        '什' to mapOf('么' to "shen"),
+        '觉' to mapOf('得' to "jue"),
+        '知' to mapOf('道' to "zhi"),
+        '行' to mapOf('走' to "xing", '业' to "hang"),
+        '好' to mapOf('像' to "hao")
     )
 
     fun romanizeChinese(text: String): String? {
@@ -334,7 +416,7 @@ object MultiLangRomanizer {
                     next == '儿' && idx + 1 < chars.size
                         && c.toString().matches(Regex("[\u4E00-\u9FA5]"))
                         && c != '儿' -> {
-                        val base = getPinyin(c, format, prevChar = chars.getOrNull(idx - 1))
+                        val base = getPinyin(c, format, prevChar = chars.getOrNull(idx - 1), nextChar = next)
                         val erhua = base
                             .replace(Regex("ng$"), "r")
                             .replace(Regex("n$"), "r")
@@ -345,7 +427,7 @@ object MultiLangRomanizer {
                     }
 
                     c.toString().matches(Regex("[\u4E00-\u9FA5]")) -> {
-                        sb.append(getPinyin(c, format, prevChar = chars.getOrNull(idx - 1))).append(" ")
+                        sb.append(getPinyin(c, format, prevChar = chars.getOrNull(idx - 1), nextChar = next)).append(" ")
                         idx++
                         continue
                     }
@@ -367,17 +449,22 @@ object MultiLangRomanizer {
 
     /**
      * Returns the preferred pinyin for [c], consulting in order:
-     *  1. Context map (prevChar → thisChar → pinyin)
-     *  2. Polyphone override table (dominant lyric-usage reading)
-     *  3. Pinyin4j library (fallback)
+     *  1. Prev-char context map (prevChar → thisChar → pinyin)
+     *  2. Lookahead context map (thisChar → nextChar → pinyin)
+     *  3. Polyphone override table (dominant lyric-usage reading)
+     *  4. Pinyin4j library (fallback)
      */
     private fun getPinyin(
         c: Char,
         format: HanyuPinyinOutputFormat,
-        prevChar: Char? = null
+        prevChar: Char? = null,
+        nextChar: Char? = null,
     ): String {
         prevChar?.let { prev ->
             CONTEXT_PINYIN[prev]?.get(c)?.let { return it }
+        }
+        nextChar?.let { next ->
+            NEXT_CONTEXT_PINYIN[c]?.get(next)?.let { return it }
         }
 
         POLYPHONE_OVERRIDE[c]?.let { return it }
@@ -407,15 +494,22 @@ object MultiLangRomanizer {
                 val jungChar = (0x1161 + jungIndex).toChar().toString()
                 val jongChar = if (jongIndex == 0) null else (0x11A7 + jongIndex).toChar().toString()
 
-                if (prevFinal != null) {
-                    val contextKey = prevFinal + choChar
-                    val jong = HANGUL_ROMAJA_MAP["jong"]?.get(contextKey) ?: HANGUL_ROMAJA_MAP["jong"]?.get(prevFinal) ?: prevFinal
-                    romajaBuilder.append(jong)
-                }
+                val boundaryReplacement = prevFinal?.let { HANGUL_BOUNDARY_ASSIMILATION[it + choChar] }
+                if (boundaryReplacement != null) {
+                    romajaBuilder.append(boundaryReplacement)
+                    val jung = HANGUL_ROMAJA_MAP["jung"]?.get(jungChar) ?: jungChar
+                    romajaBuilder.append(jung)
+                } else {
+                    if (prevFinal != null) {
+                        val contextKey = prevFinal + choChar
+                        val jong = HANGUL_ROMAJA_MAP["jong"]?.get(contextKey) ?: HANGUL_ROMAJA_MAP["jong"]?.get(prevFinal) ?: prevFinal
+                        romajaBuilder.append(jong)
+                    }
 
-                val cho = HANGUL_ROMAJA_MAP["cho"]?.get(choChar) ?: choChar
-                val jung = HANGUL_ROMAJA_MAP["jung"]?.get(jungChar) ?: jungChar
-                romajaBuilder.append(cho).append(jung)
+                    val cho = HANGUL_ROMAJA_MAP["cho"]?.get(choChar) ?: choChar
+                    val jung = HANGUL_ROMAJA_MAP["jung"]?.get(jungChar) ?: jungChar
+                    romajaBuilder.append(cho).append(jung)
+                }
                 prevFinal = jongChar
             } else {
                 if (prevFinal != null) {

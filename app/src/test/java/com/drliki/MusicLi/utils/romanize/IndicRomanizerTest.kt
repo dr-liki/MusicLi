@@ -81,4 +81,29 @@ class IndicRomanizerTest {
         assertEquals("phul aur chand", IndicRomanizer.romanize("پھول اور چاند", RomanizationStyle.COMPACT))
         assertEquals("Baby mere saath", IndicRomanizer.romanize("Baby میرے ساتھ"))
     }
+
+    @Test
+    fun `v132 indic and cjk accuracy improvements handle nasal schwa, exceptions, gurmukhi, tamil, korean, chinese`() {
+        // Indic lexicon & anusvara/chandrabindu preservation
+        assertEquals("intezaar", IndicRomanizer.romanize("इंतज़ार"))
+        assertEquals("zindagi", IndicRomanizer.romanize("ज़िंदगी"))
+        assertEquals("mohabbat", IndicRomanizer.romanize("मोहब्बत"))
+        assertEquals("aankhein", IndicRomanizer.romanize("आँखें"))
+
+        // Gurmukhi subscript pairin ha & Tamil Grantha Sri
+        assertEquals("parhnaa", IndicRomanizer.romanize("ਪੜ੍ਹਨਾ"))
+        assertEquals("shree", IndicRomanizer.romanize("ஶ்ரீ"))
+
+        // Korean h-aspiration & nasal assimilation
+        assertEquals("jota", MultiLangRomanizer.romanizeKorean("좋다"))
+        assertEquals("jongno", MultiLangRomanizer.romanizeKorean("종로"))
+
+        // Chinese bidirectional context polyphones
+        val shenme = MultiLangRomanizer.romanizeChinese("什么")
+        assertTrue(shenme?.contains("shen") == true && shenme.contains("me"))
+        val haishi = MultiLangRomanizer.romanizeChinese("还是")
+        assertTrue(haishi?.contains("hai") == true && haishi.contains("shi"))
+        val zhangda = MultiLangRomanizer.romanizeChinese("长大")
+        assertTrue(zhangda?.contains("zhang") == true && zhangda.contains("da"))
+    }
 }

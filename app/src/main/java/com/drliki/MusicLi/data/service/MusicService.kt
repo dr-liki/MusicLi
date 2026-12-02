@@ -11,6 +11,8 @@ import android.graphics.Bitmap
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -1100,6 +1102,60 @@ class MusicService : MediaLibraryService() {
         return getNavidromeId(mediaItem) != null
     }
 
+    /** Returns true when the device has an active, validated internet connection. */
+    private fun hasInternetConnection(): Boolean {
+        val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return false
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            val network = cm.activeNetwork ?: return false
+            val caps = cm.getNetworkCapabilities(network) ?: return false
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        } else {
+            @Suppress("DEPRECATION")
+            cm.activeNetworkInfo?.isConnected == true
+        }
+    }
+
+    /** Rate-limited timestamp for the offline-skip Toast (ms). Avoids repeated toasts per song. */
+    private var lastOfflineToastMs = 0L
+
+    private fun showOfflineSkipToast(mediaItem: MediaItem?) {
+        val nowMs = System.currentTimeMillis()
+        if (nowMs - lastOfflineToastMs <= 5_000L) return
+        lastOfflineToastMs = nowMs
+        val trackTitle = mediaItem?.mediaMetadata?.title?.toString()
+            ?.takeIf(String::isNotBlank) ?: getString(R.string.unknown_song_title)
+        Toast.makeText(
+            this@MusicService,
+            getString(R.string.player_offline_skipping_stream, trackTitle),
+            Toast.LENGTH_SHORT
+        ).show()
+    }
+
+    /**
+     * When offline on a mixed local/streaming queue, shows a rate-limited Toast and jumps to
+     * the next local/offline-playable item in [player] (or pauses cleanly if none exist).
+     * Returns true if a skip/pause was handled.
+     */
+    private fun handleOfflineRemoteItem(player: Player, remoteItem: MediaItem?): Boolean {
+        if (remoteItem == null || !isRemoteMediaItem(remoteItem)) return false
+        showOfflineSkipToast(remoteItem)
+        val count = player.mediaItemCount
+        val items = (0 until count).map { player.getMediaItemAt(it) }
+        val nextOfflineIdx = findNextPlayableOfflineIndex(
+            mediaItems = items,
+            currentIndex = player.currentMediaItemIndex,
+            wrapAround = player.repeatMode == Player.REPEAT_MODE_ALL,
+        )
+        if (nextOfflineIdx != C.INDEX_UNSET && nextOfflineIdx != player.currentMediaItemIndex) {
+            player.seekTo(nextOfflineIdx, 0L)
+            player.prepare()
+        } else {
+            player.pause()
+        }
+        return true
+    }
+
     private fun reportNavidromePlayback(state: String, mediaItem: MediaItem? = engine.masterPlayer.currentMediaItem) {
         val player = engine.masterPlayer
         val targetItem = mediaItem ?: return
@@ -1291,6 +1347,12 @@ class MusicService : MediaLibraryService() {
                 stopNavidromePlaybackReporting()
             }
 
+            // Skip streaming items when offline (mixed local+streaming queue).
+            if (mediaItem != null && isRemoteMediaItem(mediaItem) && !hasInternetConnection()) {
+                handleOfflineRemoteItem(engine.masterPlayer, mediaItem)
+                return
+            }
+
             sleepTimerController.onMediaItemTransition(mediaItem, reason)
             replayGainProcessor.apply(mediaSession?.player?.currentMediaItem)
             val player = engine.masterPlayer
@@ -1340,6 +1402,15 @@ class MusicService : MediaLibraryService() {
                     "code" to error.errorCodeName,
                     "message" to (error.message ?: error.javaClass.simpleName)
                 )
+            }
+            // Skip directly to next local item when a streaming track errors out while offline.
+            val isNetworkError = error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
+                error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS ||
+                error.errorCode == PlaybackException.ERROR_CODE_IO_UNSPECIFIED
+            if (isNetworkError && isRemoteMediaItem(player.currentMediaItem) && !hasInternetConnection()) {
+                if (handleOfflineRemoteItem(player, player.currentMediaItem)) {
+                    return
+                }
             }
             if (player.hasNextMediaItem() && consecutivePlaybackErrors < maxConsecutivePlaybackErrors) {
                 consecutivePlaybackErrors++
@@ -2667,4 +2738,37 @@ class MusicService : MediaLibraryService() {
         }
         return future
     }
+}
+
+/**
+ * Returns `true` when [mediaItem] points to a remote streaming source (`http`, `https`,
+ * `navidrome*`, `jellyfin*`) that requires internet connectivity.
+ */
+internal fun isRemoteMediaItem(mediaItem: MediaItem?): Boolean {
+    val uri = mediaItem?.localConfiguration?.uri ?: return false
+    val scheme = uri.scheme?.lowercase() ?: return false
+    return scheme == "http" || scheme == "https" || scheme.startsWith("navidrome") || scheme.startsWith("jellyfin")
+}
+
+/**
+ * Scans forward from [currentIndex] to find the next index in [mediaItems] that is NOT remote,
+ * wrapping around when [wrapAround] is true. Returns [C.INDEX_UNSET] if none exist.
+ */
+internal fun findNextPlayableOfflineIndex(
+    mediaItems: List<MediaItem>,
+    currentIndex: Int,
+    wrapAround: Boolean,
+): Int {
+    if (mediaItems.isEmpty()) return C.INDEX_UNSET
+    val start = (currentIndex + 1).coerceAtLeast(0)
+    for (idx in start until mediaItems.size) {
+        if (!isRemoteMediaItem(mediaItems[idx])) return idx
+    }
+    if (wrapAround) {
+        val end = currentIndex.coerceIn(0, mediaItems.size)
+        for (idx in 0 until end) {
+            if (!isRemoteMediaItem(mediaItems[idx])) return idx
+        }
+    }
+    return C.INDEX_UNSET
 }

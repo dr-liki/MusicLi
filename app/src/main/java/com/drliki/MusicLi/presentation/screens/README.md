@@ -20,7 +20,7 @@ Top-level Jetpack Compose presentation screens, tab views, onboarding pages, mod
 - `internal rememberRestoredLazyListState(items: LazyPagingItems<*>)`, `internal rememberRestoredLazyGridState(items: LazyPagingItems<*>)` (`[LibraryScrollRestore.kt:rememberRestoredLazyListState]`, `[LibraryScrollRestore.kt:rememberRestoredLazyGridState]`).
 - `internal ResetScrollOnSortChange(sortKey: String, items: LazyPagingItems<*>, scrollToTop: suspend () -> Unit)` (`[LibrarySortScrollReset.kt:ResetScrollOnSortChange]`).
 - `SearchScreen(...)`, `SearchResultSectionHeader(...)`, `SearchHistoryList(...)`, `SearchHistoryListItem(...)`, `EmptySearchResults(...)`, `SearchResultsList(...)`, `SearchResultAlbumItem(...)`, `SearchResultArtistItem(...)`, `SearchResultPlaylistItem(...)`, `SearchFilterChip(...)`, `internal SearchResultsHeader(...)` (`[SearchScreen.kt:SearchScreen]`, `[SearchScreen.kt:SearchResultsList]`, `[SearchScreen.kt:SearchResultsHeader]`).
-- `ExploreScreen(...)` (`[ExploreScreen.kt:ExploreScreen]`).
+- `ExploreScreen(...)`, `ExploreLanguagePill(...)`, `ExploreSongInfoSheet(...)` (`[ExploreScreen.kt:ExploreScreen]`) — animated PixelMusic-style language pills, single-song search playback, full-height `skipPartiallyExpanded = true` detail sheets, and Queue-style `SongInfoBottomSheet` song menus.
 - `ExploreDownloadsScreen(...)` (`[ExploreDownloadsScreen.kt:ExploreDownloadsScreen]`).
 - `CloudDownloadsScreen(...)` (`[CloudDownloadsScreen.kt:CloudDownloadsScreen]`).
 - `TabAnimation(...)` (`[TabAnimation.kt:TabAnimation]`).

@@ -16,6 +16,13 @@ import androidx.lifecycle.viewModelScope
 import com.drliki.MusicLi.R
 import com.drliki.MusicLi.data.database.MusicDao
 import com.drliki.MusicLi.data.database.toArtist
+import com.drliki.MusicLi.data.explore.ExploreDownloadItem
+import com.drliki.MusicLi.data.explore.ExploreDownloadStatus
+import com.drliki.MusicLi.data.explore.ExploreRepository
+import com.drliki.MusicLi.data.explore.ExploreSong
+import com.drliki.MusicLi.data.explore.ExploreTrackDownloader
+import com.drliki.MusicLi.data.explore.isExploreStream
+import com.drliki.MusicLi.data.explore.saavnId
 import com.drliki.MusicLi.data.media.AudioMetadataReader
 import com.drliki.MusicLi.data.model.Artist
 import com.drliki.MusicLi.data.model.Song
@@ -47,6 +54,8 @@ class SongInfoBottomSheetViewModel @Inject constructor(
     private val musicDao: MusicDao,
     private val cloudOfflineRepository: CloudOfflineRepository,
     private val musicBrainzRepository: MusicBrainzRepository,
+    private val exploreTrackDownloader: ExploreTrackDownloader,
+    private val exploreRepository: ExploreRepository,
     @ApplicationContext private val appContext: Context,
 ) : ViewModel() {
 
@@ -79,24 +88,103 @@ class SongInfoBottomSheetViewModel @Inject constructor(
     private val _audioMeta = MutableStateFlow<AudioMeta?>(null)
     private val _resolvedArtists = MutableStateFlow<ImmutableList<Artist>>(persistentListOf())
     private val _offlineDownload = MutableStateFlow<OfflineDownload?>(null)
+    private val _exploreDownload = MutableStateFlow<ExploreDownloadItem?>(null)
+    private val _isExploreDownloaded = MutableStateFlow(false)
+    private val _resolvedExploreSong = MutableStateFlow<ExploreSong?>(null)
     private val _musicBrainzState = MutableStateFlow<MusicBrainzUiState>(MusicBrainzUiState.Idle)
     private var offlineObservationJob: Job? = null
+    private var exploreObservationJob: Job? = null
+    private var exploreResolveJob: Job? = null
     val resolvedArtists: StateFlow<ImmutableList<Artist>> = _resolvedArtists.asStateFlow()
 
     val audioMeta: StateFlow<AudioMeta?> = _audioMeta.asStateFlow()
     val offlineDownload: StateFlow<OfflineDownload?> = _offlineDownload.asStateFlow()
+    val exploreDownload: StateFlow<ExploreDownloadItem?> = _exploreDownload.asStateFlow()
+    val isExploreDownloaded: StateFlow<Boolean> = _isExploreDownloaded.asStateFlow()
+    val resolvedExploreSong: StateFlow<ExploreSong?> = _resolvedExploreSong.asStateFlow()
     val musicBrainzState: StateFlow<MusicBrainzUiState> = _musicBrainzState.asStateFlow()
 
     fun bindSong(song: Song) {
         offlineObservationJob?.cancel()
+        exploreObservationJob?.cancel()
+        exploreResolveJob?.cancel()
         _offlineDownload.value = null
+        _exploreDownload.value = null
+        _isExploreDownloaded.value = false
+        _resolvedExploreSong.value = null
         _musicBrainzState.value = MusicBrainzUiState.Idle
+
+        val saavnSongId = song.saavnId
+        if (saavnSongId != null) {
+            exploreObservationJob = viewModelScope.launch {
+                launch {
+                    exploreTrackDownloader.downloads.collect { items ->
+                        _exploreDownload.value = items.firstOrNull { it.song.id == saavnSongId }
+                    }
+                }
+                launch {
+                    exploreTrackDownloader.downloadedSongIds.collect { ids ->
+                        _isExploreDownloaded.value = ids.contains(saavnSongId) ||
+                            exploreTrackDownloader.isDownloaded(saavnSongId, song.title)
+                    }
+                }
+            }
+            exploreResolveJob = viewModelScope.launch {
+                exploreRepository.resolveSong(saavnSongId, includeLyrics = false).onSuccess { resolved ->
+                    _resolvedExploreSong.value = resolved
+                }
+            }
+            return
+        }
+
         if (!CloudOfflineRepository.isCloudSong(song)) return
         offlineObservationJob = viewModelScope.launch {
             cloudOfflineRepository.observe(song).collect { download ->
                 _offlineDownload.value = download
             }
         }
+    }
+
+    fun downloadExploreTrack(song: Song, explicitExploreSong: ExploreSong? = null) {
+        val saavnSongId = song.saavnId ?: return
+        val existing = _exploreDownload.value
+        if (existing?.status == ExploreDownloadStatus.FAILED) {
+            exploreTrackDownloader.retryDownload(existing.downloadId)
+            return
+        }
+        if (existing?.status == ExploreDownloadStatus.QUEUED ||
+            existing?.status == ExploreDownloadStatus.DOWNLOADING ||
+            _isExploreDownloaded.value
+        ) {
+            return
+        }
+        val target = explicitExploreSong ?: _resolvedExploreSong.value ?: existing?.song ?: run {
+            val streamUrls = song.contentUriString.takeIf { it.startsWith("http", ignoreCase = true) }
+                ?.let { mapOf(320 to it) }
+                ?: emptyMap()
+            ExploreSong(
+                id = saavnSongId,
+                title = song.title,
+                artist = song.displayArtist,
+                albumArtist = song.albumArtist ?: song.displayArtist,
+                albumId = "",
+                albumName = song.album,
+                year = song.year,
+                releaseDate = null,
+                durationSeconds = (song.duration / 1000L).toInt().coerceAtLeast(0),
+                language = song.genre,
+                label = null,
+                copyright = null,
+                hasLyrics = !song.lyrics.isNullOrBlank(),
+                lyricsText = song.lyrics,
+                artworkUrl = song.albumArtUriString,
+                thumbnailUrl = song.albumArtUriString,
+                streamUrlsByQuality = streamUrls,
+                saavnUrl = null,
+                trackNumber = song.trackNumber,
+            )
+        }
+        exploreTrackDownloader.enqueueSongDownload(target)
     }
 
     fun toggleOfflineDownload(song: Song) {
@@ -174,6 +262,19 @@ class SongInfoBottomSheetViewModel @Inject constructor(
     }
 
     suspend fun readSourceUrl(song: Song, offlineFilePath: String?): String? = withContext(Dispatchers.IO) {
+        if (song.isExploreStream) {
+            val saavnId = song.saavnId.orEmpty()
+            return@withContext _resolvedExploreSong.value?.saavnUrl
+                ?: _exploreDownload.value?.song?.saavnUrl
+                ?: if (saavnId.isNotBlank()) {
+                    exploreRepository.resolveSong(saavnId, includeLyrics = false)
+                        .getOrNull()
+                        ?.also { _resolvedExploreSong.value = it }
+                        ?.saavnUrl
+                } else {
+                    null
+                }
+        }
         val isCloudSong = CloudOfflineRepository.isCloudSong(song)
         val path = if (isCloudSong) offlineFilePath else song.path
         path?.takeIf { it.isNotBlank() }?.let(::File)?.takeIf(File::isFile)?.let { file ->
@@ -189,6 +290,15 @@ class SongInfoBottomSheetViewModel @Inject constructor(
     }
 
     fun loadAudioMeta(song: Song) {
+        if (song.isExploreStream) {
+            val normalizedBitrate = song.bitrate?.let { if (it in 1..999) it * 1000 else it } ?: 320_000
+            _audioMeta.value = AudioMeta(
+                mimeType = song.mimeType ?: "audio/mp4",
+                bitrate = normalizedBitrate,
+                sampleRate = song.sampleRate ?: 44100,
+            )
+            return
+        }
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             val meta = AudioMetaUtils.getAudioMetadata(
                 musicDao = musicDao,
@@ -201,6 +311,13 @@ class SongInfoBottomSheetViewModel @Inject constructor(
     }
 
     fun getSongLocationInfo(song: Song): SongLocationInfo {
+        if (song.isExploreStream) {
+            return SongLocationInfo(
+                labelRes = R.string.song_info_label_provider,
+                value = "JioSaavn (Streaming)",
+                isCloud = true,
+            )
+        }
         val provider = getCloudProviderLabel(song.contentUriString)
         return if (provider != null) {
             SongLocationInfo(
@@ -237,7 +354,7 @@ class SongInfoBottomSheetViewModel @Inject constructor(
     }
 
     fun isSongEditable(song: Song): Boolean {
-        if (getCloudProviderLabel(song.contentUriString) != null) return false
+        if (song.isExploreStream || getCloudProviderLabel(song.contentUriString) != null) return false
 
         if (song.path.isNotBlank()) {
             val file = File(song.path)
