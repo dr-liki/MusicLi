@@ -441,6 +441,23 @@ class ExploreViewModel @Inject constructor(
         }
     }
 
+    /**
+     * Opens the JioSaavn album detail sheet for a streaming track by resolving its album ID from
+     * Saavn track metadata or falling back to album search by album and artist name.
+     */
+    fun openAlbumFromStream(saavnSongId: String?, albumName: String, artistName: String = "") {
+        val label = albumName.trim().ifBlank { "Album" }
+        detailJob?.cancel()
+        _detailState.value = ExploreDetailState.Loading(label)
+        detailJob = viewModelScope.launch {
+            exploreRepository.resolveAlbumDetailForStream(saavnSongId, albumName, artistName)
+                .onSuccess { detail -> _detailState.value = ExploreDetailState.AlbumDetail(detail) }
+                .onFailure { err ->
+                    _detailState.value = ExploreDetailState.Error(label, err.message ?: "Failed to load album")
+                }
+        }
+    }
+
     fun dismissDetail() {
         detailJob?.cancel()
         _detailState.value = ExploreDetailState.Hidden

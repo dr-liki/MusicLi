@@ -8,6 +8,8 @@ import android.media.MediaMetadataRetriever
 import kotlinx.coroutines.withContext
 import androidx.compose.animation.core.Animatable
 import androidx.core.content.ContextCompat
+import com.drliki.MusicLi.data.explore.isExploreStream
+import com.drliki.MusicLi.data.explore.saavnId
 import com.drliki.MusicLi.data.model.LibraryTabId
 import androidx.core.net.toUri
 import androidx.datastore.preferences.core.booleanPreferencesKey
@@ -624,6 +626,12 @@ class PlayerViewModel @Inject constructor(
         val artistName: String,
     )
 
+    data class ExploreAlbumNavigationRequest(
+        val saavnSongId: String?,
+        val albumName: String,
+        val artistName: String = "",
+    )
+
     private val _albumNavigationRequests = MutableSharedFlow<Long>(extraBufferCapacity = 1)
     val albumNavigationRequests = _albumNavigationRequests.asSharedFlow()
     private val _artistNavigationRequests = MutableSharedFlow<Long>(extraBufferCapacity = 1)
@@ -631,6 +639,9 @@ class PlayerViewModel @Inject constructor(
     private val _exploreArtistNavigationRequests = MutableStateFlow<ExploreArtistNavigationRequest?>(null)
     val exploreArtistNavigationRequests: StateFlow<ExploreArtistNavigationRequest?> =
         _exploreArtistNavigationRequests.asStateFlow()
+    private val _exploreAlbumNavigationRequests = MutableStateFlow<ExploreAlbumNavigationRequest?>(null)
+    val exploreAlbumNavigationRequests: StateFlow<ExploreAlbumNavigationRequest?> =
+        _exploreAlbumNavigationRequests.asStateFlow()
     private val _searchNavDoubleTapEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     val searchNavDoubleTapEvents = _searchNavDoubleTapEvents.asSharedFlow()
     
@@ -2405,6 +2416,16 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun triggerAlbumNavigationFromPlayer(albumId: Long, songId: String? = null) {
+        val currentSong = playbackStateHolder.stablePlayerState.value.currentSong
+        if (currentSong != null && currentSong.isExploreStream && (songId == null || songId == currentSong.id)) {
+            triggerExploreAlbumNavigation(
+                saavnSongId = currentSong.saavnId,
+                albumName = currentSong.album,
+                artistName = currentSong.displayArtist,
+            )
+            return
+        }
+
         if (albumId == -1L) {
             Timber.tag("AlbumDebug").d("triggerAlbumNavigationFromPlayer ignored invalid albumId=$albumId")
             return
@@ -2494,12 +2515,7 @@ class PlayerViewModel @Inject constructor(
         if (saavnSongId.isNullOrBlank() && cleanName.isBlank()) return
 
         artistNavigationJob?.cancel()
-        artistNavigationJob = viewModelScope.launch {
-            collapsePlayerSheet()
-            withTimeoutOrNull(900) {
-                awaitSheetState(PlayerSheetState.COLLAPSED)
-                awaitPlayerCollapse()
-            }
+        artistNavigationJob = collapseAndEmitAfterPlayerCollapse {
             _exploreArtistNavigationRequests.value = ExploreArtistNavigationRequest(
                 saavnSongId = saavnSongId,
                 artistName = cleanName,
@@ -2510,6 +2526,42 @@ class PlayerViewModel @Inject constructor(
     fun consumeExploreArtistNavigation() {
         _exploreArtistNavigationRequests.value = null
     }
+
+    /**
+     * Collapses the player sheet and opens the matching album page in JioSaavn Explore
+     * when the user taps an album on a streaming track.
+     */
+    fun triggerExploreAlbumNavigation(
+        saavnSongId: String?,
+        albumName: String,
+        artistName: String = "",
+    ) {
+        val cleanAlbum = albumName.trim()
+        if (saavnSongId.isNullOrBlank() && cleanAlbum.isBlank()) return
+
+        albumNavigationJob?.cancel()
+        albumNavigationJob = collapseAndEmitAfterPlayerCollapse {
+            _exploreAlbumNavigationRequests.value = ExploreAlbumNavigationRequest(
+                saavnSongId = saavnSongId,
+                albumName = cleanAlbum,
+                artistName = artistName.trim(),
+            )
+        }
+    }
+
+    fun consumeExploreAlbumNavigation() {
+        _exploreAlbumNavigationRequests.value = null
+    }
+
+    private fun collapseAndEmitAfterPlayerCollapse(emitRequest: () -> Unit): Job =
+        viewModelScope.launch {
+            collapsePlayerSheet()
+            withTimeoutOrNull(900) {
+                awaitSheetState(PlayerSheetState.COLLAPSED)
+                awaitPlayerCollapse()
+            }
+            emitRequest()
+        }
 
     suspend fun awaitSheetState(target: PlayerSheetState) {
         sheetState.first { it == target }

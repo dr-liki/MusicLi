@@ -95,6 +95,7 @@ import com.drliki.MusicLi.presentation.viewmodel.ColorSchemePair
 import com.drliki.MusicLi.utils.ArtworkTransportSanitizer
 import com.drliki.MusicLi.utils.MediaItemBuilder
 import com.drliki.MusicLi.data.navidrome.NavidromeRepository
+import com.drliki.MusicLi.data.stats.PlaybackStatsRepository
 import com.drliki.MusicLi.di.AppScope
 import com.drliki.MusicLi.presentation.viewmodel.ListeningStatsTracker
 import kotlin.math.abs
@@ -395,6 +396,16 @@ class MusicService : MediaLibraryService() {
         val fallbackDurationMs = mediaItem.mediaMetadata.extras
             ?.getLong(MediaItemBuilder.EXTERNAL_EXTRA_DURATION, 0L)
             ?: 0L
+        val streamedSnapshot = if (songId.toLongOrNull() == null) {
+            buildStreamedSongSnapshot(
+                songId = songId,
+                mediaItem = mediaItem,
+                durationMs = durationMs,
+                fallbackDurationMs = fallbackDurationMs,
+            )
+        } else {
+            null
+        }
 
         if (forceNewSession) {
             listeningStatsTracker.onTrackChanged(
@@ -402,7 +413,8 @@ class MusicService : MediaLibraryService() {
                 positionMs = positionMs,
                 durationMs = durationMs,
                 fallbackDurationMs = fallbackDurationMs,
-                isPlaying = player.isPlaying
+                isPlaying = player.isPlaying,
+                streamedMetadata = streamedSnapshot,
             )
         } else {
             listeningStatsTracker.ensureSession(
@@ -410,9 +422,45 @@ class MusicService : MediaLibraryService() {
                 positionMs = positionMs,
                 durationMs = durationMs,
                 fallbackDurationMs = fallbackDurationMs,
-                isPlaying = player.isPlaying
+                isPlaying = player.isPlaying,
+                streamedMetadata = streamedSnapshot,
             )
         }
+    }
+
+    private fun buildStreamedSongSnapshot(
+        songId: String,
+        mediaItem: MediaItem,
+        durationMs: Long,
+        fallbackDurationMs: Long,
+    ): PlaybackStatsRepository.PlayedSongSnapshot? {
+        val meta = mediaItem.mediaMetadata
+        val extras = meta.extras
+        val title = meta.title?.toString()?.trim().orEmpty()
+        if (title.isBlank()) return null
+        val resolvedDuration = when {
+            durationMs > 0L && durationMs != C.TIME_UNSET -> durationMs
+            fallbackDurationMs > 0L && fallbackDurationMs != C.TIME_UNSET -> fallbackDurationMs
+            else -> 0L
+        }
+        return PlaybackStatsRepository.PlayedSongSnapshot(
+            songId = songId,
+            title = title,
+            artist = meta.artist?.toString()?.trim().orEmpty(),
+            album = extras?.getString(MediaItemBuilder.EXTERNAL_EXTRA_ALBUM)?.trim()
+                ?: meta.albumTitle?.toString()?.trim().orEmpty(),
+            albumArtist = meta.albumArtist?.toString()?.trim(),
+            genre = extras?.getString(MediaItemBuilder.EXTERNAL_EXTRA_GENRE)?.trim(),
+            albumArtUriString = extras?.getString(MediaItemBuilder.EXTERNAL_EXTRA_ALBUM_ART)
+                ?: meta.artworkUri?.toString(),
+            contentUriString = extras?.getString(MediaItemBuilder.EXTERNAL_EXTRA_CONTENT_URI)
+                ?: mediaItem.localConfiguration?.uri?.toString().orEmpty(),
+            durationMs = resolvedDuration,
+            year = extras?.getInt(MediaItemBuilder.EXTERNAL_EXTRA_YEAR) ?: 0,
+            mimeType = extras?.getString(MediaItemBuilder.EXTERNAL_EXTRA_MIME_TYPE),
+            bitrate = extras?.getInt(MediaItemBuilder.EXTERNAL_EXTRA_BITRATE)?.takeIf { it > 0 },
+            sampleRate = extras?.getInt(MediaItemBuilder.EXTERNAL_EXTRA_SAMPLE_RATE)?.takeIf { it > 0 },
+        )
     }
 
     override fun onCreate() {

@@ -3,8 +3,13 @@ package com.drliki.MusicLi.data.repository
 import android.content.Context
 import androidx.room.InvalidationTracker
 import com.drliki.MusicLi.data.database.GenreSongCountRow
+import com.drliki.MusicLi.data.database.JellyfinDao
+import com.drliki.MusicLi.data.database.JellyfinSongEntity
 import com.drliki.MusicLi.data.database.MusicDao
+import com.drliki.MusicLi.data.database.NavidromeDao
+import com.drliki.MusicLi.data.database.NavidromeSongEntity
 import com.drliki.MusicLi.data.database.PixelPlayerDatabase
+import com.drliki.MusicLi.data.stats.PlaybackStatsRepository
 import com.drliki.MusicLi.data.database.SearchHistoryDao
 import com.drliki.MusicLi.data.database.SongEntity
 import com.drliki.MusicLi.data.database.SongLyricSearchRow
@@ -49,6 +54,7 @@ class MusicRepositoryImplTest {
     private val mockSongRepository: SongRepository = mockk(relaxed = true)
     private val mockFavoritesDao: FavoritesDao = mockk(relaxed = true)
     private val mockArtistImageRepository: ArtistImageRepository = mockk(relaxed = true)
+    private val mockPlaybackStatsRepository: PlaybackStatsRepository = mockk(relaxed = true)
 
     private val testDispatcher = StandardTestDispatcher()
 
@@ -111,7 +117,8 @@ class MusicRepositoryImplTest {
 
             favoritesDao = mockFavoritesDao,
             artistImageRepository = mockArtistImageRepository,
-            folderTreeBuilder = mockk(relaxed = true)
+            folderTreeBuilder = mockk(relaxed = true),
+            playbackStatsRepository = mockPlaybackStatsRepository
         )
     }
 
@@ -215,6 +222,99 @@ class MusicRepositoryImplTest {
         assertEquals(expected, result.map { it.id }.toSet())
         assertTrue(boundVariables.size > 1 && boundVariables.all { it <= 999 })
         verify(exactly = 0) { mockMusicDao.getAllSongs(any(), any()) }
+    }
+
+    @Test
+    fun `getSongsByIdsOnce and getSongsByIds resolve navidrome jellyfin and streamed snapshot tracks`() = runTest(testDispatcher) {
+        val navDao = mockk<NavidromeDao>()
+        val jfDao = mockk<JellyfinDao>()
+        every { mockDatabase.navidromeDao() } returns navDao
+        every { mockDatabase.jellyfinDao() } returns jfDao
+
+        val navEntity = NavidromeSongEntity(
+            id = "__library___nv1",
+            navidromeId = "nv1",
+            playlistId = "__library__",
+            title = "Nav Song",
+            artist = "Nav Artist",
+            artistId = "na1",
+            album = "Nav Album",
+            albumId = "nal1",
+            coverArtId = null,
+            duration = 180_000L,
+            trackNumber = 1,
+            discNumber = 1,
+            year = 2024,
+            genre = "Rock",
+            bitRate = 320,
+            mimeType = "audio/flac",
+            suffix = "flac",
+            path = "/nav/1.flac",
+            dateAdded = 1_000L
+        )
+        val jfEntity = JellyfinSongEntity(
+            id = "__library___jf1",
+            jellyfinId = "jf1",
+            playlistId = "__library__",
+            title = "JF Song",
+            artist = "JF Artist",
+            artistId = "ja1",
+            album = "JF Album",
+            albumId = "jal1",
+            duration = 200_000L,
+            trackNumber = 1,
+            discNumber = 1,
+            year = 2024,
+            genre = "Pop",
+            bitRate = 320,
+            mimeType = "audio/mpeg",
+            path = "/jf/1.mp3",
+            dateAdded = 1_000L
+        )
+        val saavnSong = Song(
+            id = "saavn_123",
+            title = "Explore Hit",
+            artist = "Explore Singer",
+            artistId = -1L,
+            album = "Explore EP",
+            albumId = -1L,
+            path = "",
+            contentUriString = "https://aac.saavncdn.com/123.mp4",
+            albumArtUriString = null,
+            duration = 220_000L,
+            mimeType = "audio/mp4",
+            bitrate = 320_000,
+            sampleRate = 44_100
+        )
+
+        val snapshotMap = mapOf(
+            "saavn_123" to PlaybackStatsRepository.PlayedSongSnapshot(
+                songId = saavnSong.id,
+                title = saavnSong.title,
+                artist = saavnSong.artist,
+                album = saavnSong.album,
+                contentUriString = saavnSong.contentUriString,
+                durationMs = saavnSong.duration,
+                mimeType = saavnSong.mimeType,
+                bitrate = saavnSong.bitrate,
+                sampleRate = saavnSong.sampleRate
+            )
+        )
+        every { navDao.getSongsByIds(listOf("__library___nv1")) } returns flowOf(listOf(navEntity))
+        every { jfDao.getSongsByIds(listOf("__library___jf1")) } returns flowOf(listOf(jfEntity))
+        every { mockPlaybackStatsRepository.streamedSnapshotsFlow } returns MutableStateFlow(snapshotMap)
+        every { mockPlaybackStatsRepository.readStreamedSongSnapshotsSync() } returns snapshotMap
+        every { mockPlaybackStatsRepository.readStreamedSongsByIdsSync(any()) } answers {
+            val requested = firstArg<Collection<String>>()
+            if ("saavn_123" in requested) mapOf("saavn_123" to saavnSong) else emptyMap()
+        }
+
+        val ids = listOf("navidrome___library___nv1", "jellyfin___library___jf1", "saavn_123")
+        val once = musicRepository.getSongsByIdsOnce(ids)
+        assertEquals(ids, once.map { it.id })
+
+        val observed = musicRepository.getSongsByIds(ids).first()
+        assertEquals(ids, observed.map { it.id })
     }
 
     @Test

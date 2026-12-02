@@ -6,6 +6,8 @@ import com.google.gson.Gson
 import com.google.gson.JsonElement
 import com.google.gson.reflect.TypeToken
 import com.drliki.MusicLi.R
+import com.drliki.MusicLi.data.explore.SAAVN_SONG_ID_PREFIX
+import com.drliki.MusicLi.data.model.ArtistRef
 import com.drliki.MusicLi.data.model.Song
 import com.drliki.MusicLi.utils.GenreParser
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -45,11 +47,18 @@ class PlaybackStatsRepository @Inject constructor(
     private val gson = Gson()
     private val historyFile = File(context.filesDir, "playback_history.json")
     private val atomicHistoryFile = AtomicFile(historyFile)
+    private val snapshotFile = File(context.filesDir, "streamed_song_metadata.json")
+    private val atomicSnapshotFile = AtomicFile(snapshotFile)
     private val fileLock = Any()
+    private val snapshotLock = Any()
     private var cachedEvents: List<PlaybackEvent>? = null
+    private var cachedSnapshots: MutableMap<String, PlayedSongSnapshot>? = null
     private val eventsType = object : TypeToken<MutableList<PlaybackEvent>>() {}.type
+    private val snapshotsType = object : TypeToken<MutableList<PlayedSongSnapshot>>() {}.type
     private val _refreshVersion = MutableStateFlow(0L)
     val refreshFlow: StateFlow<Long> = _refreshVersion.asStateFlow()
+    private val _streamedSnapshotsFlow = MutableStateFlow<Map<String, PlayedSongSnapshot>>(emptyMap())
+    val streamedSnapshotsFlow: StateFlow<Map<String, PlayedSongSnapshot>> = _streamedSnapshotsFlow.asStateFlow()
 
     private val sessionGapThresholdMs = TimeUnit.MINUTES.toMillis(30)
 
@@ -65,6 +74,64 @@ class PlaybackStatsRepository @Inject constructor(
         val songId: String,
         val timestamp: Long
     )
+
+    /** Lightweight metadata snapshot persisted for streamed/transient tracks outside local MediaStore. */
+    data class PlayedSongSnapshot(
+        val songId: String,
+        val title: String,
+        val artist: String,
+        val album: String = "",
+        val albumArtist: String? = null,
+        val genre: String? = null,
+        val albumArtUriString: String? = null,
+        val contentUriString: String = "",
+        val durationMs: Long = 0L,
+        val year: Int = 0,
+        val mimeType: String? = null,
+        val bitrate: Int? = null,
+        val sampleRate: Int? = null,
+        val updatedAtMs: Long = 0L
+    ) {
+        fun toSong(): Song {
+            val cleanArtist = artist.trim()
+            val parsedArtists = if (cleanArtist.contains(",")) {
+                cleanArtist.split(",")
+                    .map(String::trim)
+                    .filter(String::isNotBlank)
+                    .mapIndexed { index, name ->
+                        ArtistRef(
+                            id = -(name.hashCode().toLong()),
+                            name = name,
+                            isPrimary = index == 0,
+                        )
+                    }
+            } else if (cleanArtist.isNotBlank()) {
+                listOf(ArtistRef(id = -(cleanArtist.hashCode().toLong()), name = cleanArtist, isPrimary = true))
+            } else {
+                emptyList()
+            }
+            val safeAlbum = album.ifBlank { title }
+            return Song(
+                id = songId,
+                title = title,
+                artist = cleanArtist,
+                artistId = -(cleanArtist.hashCode().toLong()),
+                artists = parsedArtists,
+                album = safeAlbum,
+                albumId = -(safeAlbum.hashCode().toLong()),
+                albumArtist = albumArtist ?: cleanArtist.ifBlank { null },
+                path = "",
+                contentUriString = contentUriString,
+                albumArtUriString = albumArtUriString,
+                duration = durationMs.coerceAtLeast(0L),
+                genre = genre,
+                year = year,
+                mimeType = mimeType,
+                bitrate = bitrate,
+                sampleRate = sampleRate,
+            )
+        }
+    }
 
     data class SongPlaybackSummary(
         val songId: String,
@@ -276,11 +343,10 @@ class PlaybackStatsRepository @Inject constructor(
         val topSongs = allSongs.take(rankingLimit)
 
         // A song tagged "House; Electronic" counts towards both genres.
+        // Explore (saavn_*) streams are mapped into STREAMING_JIOSAAVN_GENRE instead of language tags.
         val topGenres = segmentsBySong.entries
             .flatMap { entry ->
-                GenreParser.split(songMap[entry.key]?.genre)
-                    .ifEmpty { listOf(UNKNOWN_GENRE) }
-                    .map { genre -> genre to entry }
+                statsGenresForSong(songMap[entry.key]).map { genre -> genre to entry }
             }
             .groupBy { (genre, _) -> GenreParser.key(genre) }
             .map { (_, genreEntries) ->
@@ -655,6 +721,105 @@ class PlaybackStatsRepository @Inject constructor(
         notifyStatsChanged()
     }
 
+    /**
+     * Persists metadata snapshots for streamed/non-MediaStore tracks so Stats, Recap,
+     * Recently Played, and ScrobbleManager recognize them after playback or app restart.
+     */
+    suspend fun saveStreamedSongSnapshots(snapshots: Collection<PlayedSongSnapshot>) =
+        withContext(Dispatchers.IO) {
+            val valid = snapshots.filter { it.songId.isNotBlank() && it.title.isNotBlank() }
+            if (valid.isEmpty()) return@withContext
+            val snapshotCopy = synchronized(snapshotLock) {
+                val map = ensureSnapshotsLoadedLocked()
+                var changed = false
+                valid.forEach { incoming ->
+                    val safe = incoming.copy(
+                        updatedAtMs = incoming.updatedAtMs.takeIf { it > 0L } ?: System.currentTimeMillis()
+                    )
+                    val prev = map[safe.songId]
+                    if (prev == null || prev.copy(updatedAtMs = 0L) != safe.copy(updatedAtMs = 0L)) {
+                        map[safe.songId] = safe
+                        changed = true
+                    }
+                }
+                if (map.size > MAX_STREAMED_SNAPSHOTS) {
+                    val keep = map.values.sortedByDescending { it.updatedAtMs }.take(MAX_STREAMED_SNAPSHOTS)
+                    map.clear()
+                    keep.forEach { map[it.songId] = it }
+                    changed = true
+                }
+                if (changed) {
+                    persistSnapshotsLocked(map.values.toList())
+                }
+                if (changed) map.toMap() else null
+            }
+            if (snapshotCopy != null) {
+                _streamedSnapshotsFlow.value = snapshotCopy
+                notifyStatsChanged()
+            }
+        }
+
+    suspend fun loadStreamedSongSnapshots(): Map<String, PlayedSongSnapshot> =
+        withContext(Dispatchers.IO) {
+            readStreamedSongSnapshotsSync()
+        }
+
+    fun readStreamedSongsByIdsSync(songIds: Collection<String>): Map<String, Song> {
+        if (songIds.isEmpty()) return emptyMap()
+        val snapshots = readStreamedSongSnapshotsSync()
+        if (snapshots.isEmpty()) return emptyMap()
+        val result = HashMap<String, Song>()
+        songIds.forEach { id ->
+            snapshots[id]?.let { result[id] = it.toSong() }
+        }
+        return result
+    }
+
+    fun readStreamedSongSnapshotsSync(): Map<String, PlayedSongSnapshot> {
+        val loaded = synchronized(snapshotLock) { ensureSnapshotsLoadedLocked().toMap() }
+        if (_streamedSnapshotsFlow.value.isEmpty() && loaded.isNotEmpty()) {
+            _streamedSnapshotsFlow.value = loaded
+        }
+        return loaded
+    }
+
+    private fun ensureSnapshotsLoadedLocked(): MutableMap<String, PlayedSongSnapshot> {
+        cachedSnapshots?.let { return it }
+        val raw = runCatching {
+            atomicSnapshotFile.openRead().bufferedReader(Charsets.UTF_8).use { it.readText() }
+        }.getOrNull()
+        val map = LinkedHashMap<String, PlayedSongSnapshot>()
+        if (!raw.isNullOrBlank()) {
+            runCatching {
+                val parsed: List<PlayedSongSnapshot>? = gson.fromJson(raw, snapshotsType)
+                parsed?.forEach { snap ->
+                    if (snap.songId.isNotBlank() && snap.title.isNotBlank()) {
+                        map[snap.songId] = snap
+                    }
+                }
+            }.onFailure { Timber.e(it, "Failed parsing streamed song snapshots") }
+        }
+        cachedSnapshots = map
+        return map
+    }
+
+    private fun persistSnapshotsLocked(items: List<PlayedSongSnapshot>) {
+        var stream: FileOutputStream? = null
+        runCatching {
+            val parent = snapshotFile.parentFile
+            if (parent != null && !parent.exists()) parent.mkdirs()
+            val payload = gson.toJson(items).toByteArray(Charsets.UTF_8)
+            stream = atomicSnapshotFile.startWrite()
+            stream?.write(payload)
+            stream?.fd?.sync()
+            stream?.let { atomicSnapshotFile.finishWrite(it) }
+            stream = null
+        }.onFailure { throwable ->
+            stream?.let { atomicSnapshotFile.failWrite(it) }
+            Timber.e(throwable, "Failed persisting streamed song snapshots")
+        }
+    }
+
     private fun readEvents(): List<PlaybackEvent> {
         synchronized(fileLock) { cachedEvents }?.let { return it }
         val raw = synchronized(fileLock) { readRawHistoryLocked() }
@@ -807,6 +972,12 @@ class PlaybackStatsRepository @Inject constructor(
         val songId: String,
         val segments: List<PlaybackSegment>
     )
+
+    private fun statsGenresForSong(song: Song?): List<String> {
+        if (song == null) return listOf(UNKNOWN_GENRE)
+        if (song.id.startsWith(SAAVN_SONG_ID_PREFIX)) return listOf(STREAMING_JIOSAAVN_GENRE)
+        return GenreParser.split(song.genre).ifEmpty { listOf(UNKNOWN_GENRE) }
+    }
 
     private fun statsArtistNames(song: Song?): List<String> {
         if (song == null) return listOf(UNKNOWN_ARTIST)
@@ -1287,6 +1458,8 @@ class PlaybackStatsRepository @Inject constructor(
         internal const val UNKNOWN_ARTIST = "Unknown Artist"
         internal const val UNKNOWN_ALBUM = "Unknown Album"
         internal const val UNKNOWN_GENRE = "Unknown Genre"
+        internal const val STREAMING_JIOSAAVN_GENRE = "Streaming / JioSaavn"
+        private const val MAX_STREAMED_SNAPSHOTS = 1_000
 
         /** Entries in each top list of a summary. */
         private const val TOP_RANKING_LIMIT = 5

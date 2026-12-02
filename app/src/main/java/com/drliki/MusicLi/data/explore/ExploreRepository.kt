@@ -490,6 +490,51 @@ class ExploreRepository @Inject constructor(
         getArtistDetail(resolvedId).getOrThrow()
     }
 
+    /**
+     * Resolves a JioSaavn album detail page from a streaming track's Saavn ID and/or album name.
+     * Prefers the structured album ID embedded on the song response, falling back to album search
+     * by album name and artist.
+     */
+    suspend fun resolveAlbumDetailForStream(
+        saavnSongId: String?,
+        albumName: String,
+        artistName: String = "",
+    ): Result<ExploreAlbum> = runCatching {
+        val url = baseUrl()
+        val cleanAlbum = albumName.trim()
+        val cleanArtist = artistName.trim()
+
+        val idFromSong = if (!saavnSongId.isNullOrBlank()) {
+            runCatching {
+                api.getSongById(url, saavnSongId, includeLyrics = false)
+                    .data?.firstOrNull()?.album?.id?.takeIf { it.isNotBlank() }
+            }.getOrNull()
+        } else {
+            null
+        }
+
+        val resolvedId = idFromSong ?: run {
+            require(cleanAlbum.isNotBlank()) { "Album name unavailable" }
+            val queries = listOfNotNull(
+                "$cleanAlbum $cleanArtist".trim().takeIf { cleanArtist.isNotBlank() },
+                cleanAlbum,
+            ).distinct()
+            var candidates: List<ExploreAlbum> = emptyList()
+            for (query in queries) {
+                candidates = api.searchAlbums(url, query, 0, 5).data?.results
+                    .orEmpty()
+                    .mapNotNull { it.toExploreAlbum() }
+                if (candidates.isNotEmpty()) break
+            }
+            val exact = candidates.firstOrNull { it.title.equals(cleanAlbum, ignoreCase = true) }
+            val partial = candidates.firstOrNull { it.title.contains(cleanAlbum, ignoreCase = true) }
+            (exact ?: partial ?: candidates.firstOrNull())?.id
+                ?: throw IllegalStateException("No JioSaavn album found for \"$cleanAlbum\"")
+        }
+
+        getAlbumDetail(resolvedId).getOrThrow()
+    }
+
     private fun SaavnSongDto.toExploreSong(trackNumber: Int = 0): ExploreSong? {
         val songId = id?.takeIf { it.isNotBlank() } ?: return null
         val title = decodeSaavnHtml(name).ifBlank { return null }

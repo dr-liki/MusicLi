@@ -99,12 +99,17 @@ class ListeningStatsTracker @Inject constructor(
         positionMs: Long,
         durationMs: Long,
         fallbackDurationMs: Long,
-        isPlaying: Boolean
+        isPlaying: Boolean,
+        streamedMetadata: PlaybackStatsRepository.PlayedSongSnapshot? = null
     ) {
         finalizeCurrentSession()
         val safeSongId = songId?.takeIf { it.isNotBlank() }
         if (safeSongId == null) {
             return
+        }
+
+        if (safeSongId.toLongOrNull() == null && streamedMetadata != null && streamedMetadata.title.isNotBlank()) {
+            persistStreamedMetadata(streamedMetadata)
         }
 
         val nowRealtime = SystemClock.elapsedRealtime()
@@ -193,12 +198,16 @@ class ListeningStatsTracker @Inject constructor(
         positionMs: Long,
         durationMs: Long,
         fallbackDurationMs: Long,
-        isPlaying: Boolean
+        isPlaying: Boolean,
+        streamedMetadata: PlaybackStatsRepository.PlayedSongSnapshot? = null
     ) {
         val safeSongId = songId?.takeIf { it.isNotBlank() }
         if (safeSongId == null) {
             finalizeCurrentSession()
             return
+        }
+        if (safeSongId.toLongOrNull() == null && streamedMetadata != null && streamedMetadata.title.isNotBlank()) {
+            persistStreamedMetadata(streamedMetadata)
         }
         val existing = currentSession
         if (existing?.songId == safeSongId) {
@@ -220,7 +229,8 @@ class ListeningStatsTracker @Inject constructor(
             positionMs = positionMs,
             durationMs = durationMs,
             fallbackDurationMs = fallbackDurationMs,
-            isPlaying = isPlaying
+            isPlaying = isPlaying,
+            streamedMetadata = null,
         )
     }
 
@@ -313,6 +323,16 @@ class ListeningStatsTracker @Inject constructor(
             durationMs = listened,
             timestamp = timestamp
         )
+    }
+
+    private fun persistStreamedMetadata(snapshot: PlaybackStatsRepository.PlayedSongSnapshot) {
+        persistenceScope.launch {
+            runCatching {
+                playbackStatsRepository.saveStreamedSongSnapshots(listOf(snapshot))
+            }.onFailure { throwable ->
+                Timber.e(throwable, "Failed to persist streamed metadata for song=%s", snapshot.songId)
+            }
+        }
     }
 
     private fun accumulateRealtimeListening(session: ActiveSession, nowRealtime: Long) {

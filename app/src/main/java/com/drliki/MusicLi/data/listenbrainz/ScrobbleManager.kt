@@ -5,10 +5,13 @@ import com.drliki.MusicLi.data.database.ListenBrainzDao
 import com.drliki.MusicLi.data.database.ListenBrainzPendingListenEntity
 import com.drliki.MusicLi.data.database.ListenBrainzSource
 import com.drliki.MusicLi.data.database.MusicDao
-import com.drliki.MusicLi.data.database.SongEntity
+import com.drliki.MusicLi.data.database.PixelPlayerDatabase
+import com.drliki.MusicLi.data.database.toSong
 import com.drliki.MusicLi.data.preferences.ListenBrainzPreferencesRepository
+import com.drliki.MusicLi.data.stats.PlaybackStatsRepository
 import com.drliki.MusicLi.di.AppScope
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import timber.log.Timber
 import java.util.concurrent.TimeUnit
@@ -28,11 +31,21 @@ import javax.inject.Singleton
 @Singleton
 class ScrobbleManager @Inject constructor(
     private val musicDao: MusicDao,
+    private val database: PixelPlayerDatabase,
+    private val playbackStatsRepository: PlaybackStatsRepository,
     private val listenBrainzDao: ListenBrainzDao,
     private val listenBrainzRepository: ListenBrainzRepository,
     private val listenBrainzPreferences: ListenBrainzPreferencesRepository,
     @AppScope private val scope: CoroutineScope
 ) {
+    internal data class AdmittedTrack(
+        val title: String,
+        val artistName: String,
+        val albumName: String,
+        val durationMs: Long,
+        val recordingMbid: String?,
+        val source: String
+    )
     private var lastPlayingNowSongId: String? = null
     private var lastPlayingNowRealtimeMs: Long = 0L
 
@@ -73,29 +86,29 @@ class ScrobbleManager @Inject constructor(
         }
         scope.launch {
             runCatching {
-                val song = resolveAdmittedSong(songId) ?: return@launch
+                val track = resolveAdmittedSong(songId) ?: return@launch
                 listenBrainzRepository.submitPlayingNow(
-                    trackName = song.title,
-                    artistName = song.artistName,
-                    releaseName = song.albumName.takeIf { it.isNotBlank() },
-                    durationMs = song.duration.takeIf { it > 0 },
-                    recordingMbid = song.mbRecordingId
+                    trackName = track.title,
+                    artistName = track.artistName,
+                    releaseName = track.albumName.takeIf { it.isNotBlank() },
+                    durationMs = track.durationMs.takeIf { it > 0 },
+                    recordingMbid = track.recordingMbid
                 )
             }.onFailure { Timber.d(it, "ListenBrainz playing-now failed for song=%s", songId) }
         }
     }
 
     private suspend fun enqueueListen(songId: String, startedAtEpochMs: Long) {
-        val song = resolveAdmittedSong(songId) ?: return
+        val track = resolveAdmittedSong(songId) ?: return
         val inserted = listenBrainzRepository.enqueueListen(
             ListenBrainzPendingListenEntity(
                 listenedAtMs = startedAtEpochMs,
-                trackName = song.title,
-                artistName = song.artistName,
-                releaseName = song.albumName.takeIf { it.isNotBlank() },
-                durationMs = song.duration.takeIf { it > 0 },
-                recordingMbid = song.mbRecordingId,
-                source = ListenBrainzSource.fromSourceType(song.sourceType),
+                trackName = track.title,
+                artistName = track.artistName,
+                releaseName = track.albumName.takeIf { it.isNotBlank() },
+                durationMs = track.durationMs.takeIf { it > 0 },
+                recordingMbid = track.recordingMbid,
+                source = track.source,
                 createdAtMs = System.currentTimeMillis()
             )
         )
@@ -106,19 +119,68 @@ class ScrobbleManager @Inject constructor(
     }
 
     /**
-     * Resolves the song, or null when it no longer exists, lacks the metadata ListenBrainz
-     * requires, or its playback source's scrobble toggle is off.
+     * Resolves local, Navidrome, Jellyfin, or streamed track metadata, or returns null when it no
+     * longer exists, lacks the metadata ListenBrainz requires, or its playback source toggle is off.
      */
-    private suspend fun resolveAdmittedSong(songId: String): SongEntity? {
-        val id = songId.toLongOrNull() ?: return null
-        val song = musicDao.getSongByIdOnce(id) ?: return null
-        if (song.title.isBlank() || song.artistName.isBlank()) return null
-        val source = ListenBrainzSource.fromSourceType(song.sourceType)
-        if (!listenBrainzPreferences.isSourceEnabled(source)) return null
-        return song
+    internal suspend fun resolveAdmittedSong(songId: String): AdmittedTrack? {
+        val numericId = songId.toLongOrNull()
+        val track = if (numericId != null) {
+            val entity = musicDao.getSongByIdOnce(numericId) ?: return null
+            AdmittedTrack(
+                title = entity.title,
+                artistName = entity.artistName,
+                albumName = entity.albumName,
+                durationMs = entity.duration,
+                recordingMbid = entity.mbRecordingId,
+                source = ListenBrainzSource.fromSourceType(entity.sourceType)
+            )
+        } else {
+            resolveNonNumericTrack(songId) ?: return null
+        }
+
+        if (track.title.isBlank() || track.artistName.isBlank()) return null
+        if (!listenBrainzPreferences.isSourceEnabled(track.source)) return null
+        return track
+    }
+
+    private suspend fun resolveNonNumericTrack(songId: String): AdmittedTrack? {
+        val (song, source) = when {
+            songId.startsWith(PREFIX_NAVIDROME) -> {
+                val rawId = songId.removePrefix(PREFIX_NAVIDROME)
+                val entity = runCatching {
+                    database.navidromeDao().getSongsByIds(listOf(rawId)).first().firstOrNull()
+                }.getOrNull()
+                entity?.toSong() to ListenBrainzSource.NAVIDROME
+            }
+
+            songId.startsWith(PREFIX_JELLYFIN) -> {
+                val rawId = songId.removePrefix(PREFIX_JELLYFIN)
+                val entity = runCatching {
+                    database.jellyfinDao().getSongsByIds(listOf(rawId)).first().firstOrNull()
+                }.getOrNull()
+                entity?.toSong() to ListenBrainzSource.JELLYFIN
+            }
+
+            else -> {
+                val snapshot = playbackStatsRepository.readStreamedSongsByIdsSync(listOf(songId))[songId]
+                snapshot to ListenBrainzSource.STREAM
+            }
+        }
+        val resolved = song ?: playbackStatsRepository.readStreamedSongsByIdsSync(listOf(songId))[songId]
+            ?: return null
+        return AdmittedTrack(
+            title = resolved.title,
+            artistName = resolved.artist,
+            albumName = resolved.album,
+            durationMs = resolved.duration,
+            recordingMbid = null,
+            source = source
+        )
     }
 
     companion object {
+        private const val PREFIX_NAVIDROME = "navidrome_"
+        private const val PREFIX_JELLYFIN = "jellyfin_"
         private const val PLAYING_NOW_DEBOUNCE_MS = 30_000L
         private val FOUR_MINUTES_MS = TimeUnit.MINUTES.toMillis(4)
 

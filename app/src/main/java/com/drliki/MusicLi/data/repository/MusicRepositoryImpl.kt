@@ -43,6 +43,7 @@ import com.drliki.MusicLi.data.model.FolderSource
 import com.drliki.MusicLi.data.model.StorageFilter
 import com.drliki.MusicLi.data.preferences.PlaylistPreferencesRepository
 import com.drliki.MusicLi.data.preferences.UserPreferencesRepository
+import com.drliki.MusicLi.data.stats.PlaybackStatsRepository
 import com.drliki.MusicLi.ui.theme.GenreThemeUtils
 import com.drliki.MusicLi.utils.DirectoryFilterUtils
 import com.drliki.MusicLi.utils.GenreParser
@@ -67,6 +68,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -100,7 +102,8 @@ class MusicRepositoryImpl @Inject constructor(
     private val favoritesDao: FavoritesDao,
     private val artistImageRepository: ArtistImageRepository,
     private val folderTreeBuilder: FolderTreeBuilder,
-    private val jellyfinRepository: JellyfinRepository? = null
+    private val jellyfinRepository: JellyfinRepository? = null,
+    private val playbackStatsRepository: PlaybackStatsRepository? = null
 ) : MusicRepository {
 
     companion object {
@@ -750,10 +753,58 @@ class MusicRepositoryImpl @Inject constructor(
     override fun getSongsByIds(songIds: List<String>): Flow<List<Song>> {
         if (songIds.isEmpty()) return flowOf(emptyList())
         val longIds = songIds.mapNotNull { it.toLongOrNull() }
-        if (longIds.isEmpty()) return flowOf(emptyList())
-        return musicDao.getSongsByIds(longIds, emptyList(), false).map { entities ->
-            val songMap = entities.associate { it.id.toString() to it.toSong() }
-            songIds.mapNotNull { songMap[it] }
+        val nonNumericIds = songIds.filter { it.toLongOrNull() == null }.distinct()
+
+        val localFlow = if (longIds.isNotEmpty()) {
+            musicDao.getSongsByIds(longIds, emptyList(), false).map { entities ->
+                entities.associate { it.id.toString() to it.toSong() }
+            }
+        } else {
+            flowOf(emptyMap())
+        }
+
+        if (nonNumericIds.isEmpty()) {
+            return localFlow.map { songMap ->
+                songIds.mapNotNull { songMap[it] }
+            }.flowOn(Dispatchers.IO)
+        }
+
+        val navidromeIds = nonNumericIds.filter { it.startsWith("navidrome_") }
+            .map { it.removePrefix("navidrome_") }
+        val jellyfinIds = nonNumericIds.filter { it.startsWith("jellyfin_") }
+            .map { it.removePrefix("jellyfin_") }
+
+        val navidromeFlow = if (navidromeIds.isNotEmpty()) {
+            runCatching {
+                database.navidromeDao().getSongsByIds(navidromeIds).map { entities ->
+                    entities.associate { "navidrome_${it.id}" to it.toSong() }
+                }
+            }.getOrElse { flowOf(emptyMap()) }
+        } else {
+            flowOf(emptyMap())
+        }
+
+        val jellyfinFlow = if (jellyfinIds.isNotEmpty()) {
+            runCatching {
+                database.jellyfinDao().getSongsByIds(jellyfinIds).map { entities ->
+                    entities.associate { "jellyfin_${it.id}" to it.toSong() }
+                }
+            }.getOrElse { flowOf(emptyMap()) }
+        } else {
+            flowOf(emptyMap())
+        }
+
+        val snapshotsFlow = playbackStatsRepository?.streamedSnapshotsFlow
+            ?.onStart { emit(playbackStatsRepository.readStreamedSongSnapshotsSync()) }
+            ?.map { snapshots ->
+                nonNumericIds.mapNotNull { id -> snapshots[id]?.toSong()?.let { id to it } }.toMap()
+            }
+            ?: flowOf(emptyMap())
+
+        return combine(localFlow, navidromeFlow, jellyfinFlow, snapshotsFlow) { localMap, navMap, jfMap, snapMap ->
+            songIds.mapNotNull { id ->
+                localMap[id] ?: navMap[id] ?: jfMap[id] ?: snapMap[id]
+            }
         }.flowOn(Dispatchers.IO)
     }
 
@@ -779,25 +830,68 @@ class MusicRepositoryImpl @Inject constructor(
     }
 
     override suspend fun getSongsByIdsOnce(songIds: Collection<String>): List<Song> = withContext(Dispatchers.IO) {
+        if (songIds.isEmpty()) return@withContext emptyList()
         val longIds = songIds.mapNotNull { it.toLongOrNull() }
-        if (longIds.isEmpty()) return@withContext emptyList()
-        val allowedDirs = userPreferencesRepository.allowedDirectoriesFlow.first()
-        val blockedDirs = userPreferencesRepository.blockedDirectoriesFlow.first()
-        val (allowedParentDirs, applyDirectoryFilter) =
-            computeAllowedDirs(allowedDirs, blockedDirs)
-        // The directory filter runs here rather than in SQL: binding every allowed folder next
-        // to each batch of ids can pass SQLite's bound-variable limit on large libraries.
-        val allowedParentDirSet = allowedParentDirs.toHashSet()
-        longIds.chunked(SONGS_BY_ID_BATCH_SIZE).flatMap { batch ->
-            musicDao.getSongsByIds(
-                songIds = batch,
-                allowedParentDirs = emptyList(),
-                applyDirectoryFilter = false
-            ).first()
-        }.filter { entity ->
-            // Same rule as the DAO's filter: cloud songs (negative ids) always pass.
-            !applyDirectoryFilter || entity.id < 0 || entity.parentDirectoryPath in allowedParentDirSet
-        }.map { it.toSong() }
+        val nonNumericIds = songIds.filter { it.toLongOrNull() == null }.distinct()
+
+        val localSongs = if (longIds.isNotEmpty()) {
+            val allowedDirs = userPreferencesRepository.allowedDirectoriesFlow.first()
+            val blockedDirs = userPreferencesRepository.blockedDirectoriesFlow.first()
+            val (allowedParentDirs, applyDirectoryFilter) =
+                computeAllowedDirs(allowedDirs, blockedDirs)
+            // The directory filter runs here rather than in SQL: binding every allowed folder next
+            // to each batch of ids can pass SQLite's bound-variable limit on large libraries.
+            val allowedParentDirSet = allowedParentDirs.toHashSet()
+            longIds.chunked(SONGS_BY_ID_BATCH_SIZE).flatMap { batch ->
+                musicDao.getSongsByIds(
+                    songIds = batch,
+                    allowedParentDirs = emptyList(),
+                    applyDirectoryFilter = false
+                ).first()
+            }.filter { entity ->
+                // Same rule as the DAO's filter: cloud songs (negative ids) always pass.
+                !applyDirectoryFilter || entity.id < 0 || entity.parentDirectoryPath in allowedParentDirSet
+            }.map { it.toSong() }
+        } else {
+            emptyList()
+        }
+
+        if (nonNumericIds.isEmpty()) return@withContext localSongs
+        return@withContext localSongs + resolveNonNumericSongsOnce(nonNumericIds)
+    }
+
+    private suspend fun resolveNonNumericSongsOnce(nonNumericIds: List<String>): List<Song> {
+        val resolved = LinkedHashMap<String, Song>()
+
+        val navidromeIds = nonNumericIds.filter { it.startsWith("navidrome_") }
+            .map { it.removePrefix("navidrome_") }
+        if (navidromeIds.isNotEmpty()) {
+            runCatching {
+                database.navidromeDao().getSongsByIds(navidromeIds).first()
+            }.getOrNull()?.forEach { entity ->
+                val song = entity.toSong()
+                resolved[song.id] = song
+            }
+        }
+
+        val jellyfinIds = nonNumericIds.filter { it.startsWith("jellyfin_") }
+            .map { it.removePrefix("jellyfin_") }
+        if (jellyfinIds.isNotEmpty()) {
+            runCatching {
+                database.jellyfinDao().getSongsByIds(jellyfinIds).first()
+            }.getOrNull()?.forEach { entity ->
+                val song = entity.toSong()
+                resolved[song.id] = song
+            }
+        }
+
+        val unresolvedIds = nonNumericIds.filter { it !in resolved }
+        if (unresolvedIds.isNotEmpty()) {
+            playbackStatsRepository?.readStreamedSongsByIdsSync(unresolvedIds)?.let { snaps ->
+                resolved.putAll(snaps)
+            }
+        }
+        return resolved.values.toList()
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)

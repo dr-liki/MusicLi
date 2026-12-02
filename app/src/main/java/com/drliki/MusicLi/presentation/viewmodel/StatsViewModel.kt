@@ -2,7 +2,12 @@ package com.drliki.MusicLi.presentation.viewmodel
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.drliki.MusicLi.data.explore.ExploreRepository
+import com.drliki.MusicLi.data.explore.SAAVN_SONG_ID_PREFIX
+import com.drliki.MusicLi.data.explore.isExploreStream
+import com.drliki.MusicLi.data.explore.saavnId
 import com.drliki.MusicLi.data.model.Song
+import com.drliki.MusicLi.data.preferences.UserPreferencesRepository
 import com.drliki.MusicLi.data.repository.ArtistImageRepository
 import com.drliki.MusicLi.data.repository.MusicRepository
 import com.drliki.MusicLi.data.stats.PlaybackStatsRepository
@@ -12,6 +17,7 @@ import com.drliki.MusicLi.di.DispatcherProvider
 import com.drliki.MusicLi.presentation.stats.resolveStatsArtistImages
 import com.drliki.MusicLi.utils.GenreParser
 import dagger.hilt.android.lifecycle.HiltViewModel
+import java.util.Collections
 import javax.inject.Inject
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Job
@@ -20,6 +26,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -34,7 +41,9 @@ class StatsViewModel @Inject constructor(
     private val playbackStatsRepository: PlaybackStatsRepository,
     private val musicRepository: MusicRepository,
     private val artistImageRepository: ArtistImageRepository,
-    private val dispatchers: DispatcherProvider
+    private val dispatchers: DispatcherProvider,
+    private val exploreRepository: ExploreRepository? = null,
+    private val userPreferencesRepository: UserPreferencesRepository? = null,
 ) : ViewModel() {
 
     data class StatsUiState(
@@ -57,6 +66,8 @@ class StatsViewModel @Inject constructor(
 
     /** Only the latest home refresh may publish, so an older result never overwrites a newer one. */
     private var homeOverviewJob: Job? = null
+    private var backfillJob: Job? = null
+    private val backfillAttemptedSaavnIds = Collections.synchronizedSet(HashSet<String>())
 
     /** The library songs [loadSongs] read for [songIds], the history's played songs at the time. */
     private class PlayedSongs(val songIds: Set<String>, val songs: List<Song>)
@@ -206,7 +217,98 @@ class StatsViewModel @Inject constructor(
         }
         val songs = musicRepository.getSongsByIdsOnce(playedSongIds)
         cachedSongs = PlayedSongs(playedSongIds, songs)
+        val resolvedIds = songs.mapTo(HashSet()) { it.id }
+        val missingSaavnIds = playedSongIds.filter {
+            it.startsWith(SAAVN_SONG_ID_PREFIX) && it !in resolvedIds
+        }
+        if (missingSaavnIds.isNotEmpty()) {
+            scheduleHistoricalSaavnBackfill(missingSaavnIds)
+        }
         songs
+    }
+
+    private fun scheduleHistoricalSaavnBackfill(missingFullIds: List<String>) {
+        val repo = exploreRepository ?: return
+        val toFetch = missingFullIds.filter { backfillAttemptedSaavnIds.add(it) }.take(25)
+        if (toFetch.isEmpty() || backfillJob?.isActive == true) return
+        backfillJob = viewModelScope.launch(dispatchers.io) {
+            val kbps = runCatching {
+                userPreferencesRepository?.exploreStreamQualityFlow?.first()
+            }.getOrNull() ?: 320
+            val snapshots = ArrayList<PlaybackStatsRepository.PlayedSongSnapshot>(toFetch.size)
+            for (fullId in toFetch) {
+                val rawSaavnId = fullId.removePrefix(SAAVN_SONG_ID_PREFIX)
+                if (rawSaavnId.isBlank()) continue
+                val resolved = repo.resolveSong(rawSaavnId, includeLyrics = false).getOrNull() ?: continue
+                snapshots += PlaybackStatsRepository.PlayedSongSnapshot(
+                    songId = fullId,
+                    title = resolved.title,
+                    artist = resolved.artist,
+                    album = resolved.albumName,
+                    albumArtist = resolved.albumArtist.ifBlank { null },
+                    genre = resolved.language,
+                    albumArtUriString = resolved.artworkUrl ?: resolved.thumbnailUrl,
+                    contentUriString = resolved.selectStreamUrl(kbps).orEmpty(),
+                    durationMs = resolved.durationSeconds.coerceAtLeast(0) * 1000L,
+                    year = resolved.year,
+                    mimeType = "audio/mp4",
+                    bitrate = kbps * 1000,
+                    sampleRate = 44100,
+                )
+            }
+            if (snapshots.isNotEmpty()) {
+                cachedSongs = null
+                playbackStatsRepository.saveStreamedSongSnapshots(snapshots)
+            }
+        }
+    }
+
+    /** Refreshes stream URLs for Explore songs whose URL may be blank or expired before playback. */
+    suspend fun refreshExploreSongsIfNeeded(songs: List<Song>): List<Song> = withContext(dispatchers.io) {
+        val repo = exploreRepository ?: return@withContext songs
+        val kbps = runCatching {
+            userPreferencesRepository?.exploreStreamQualityFlow?.first()
+        }.getOrNull() ?: 320
+        val updatedSnapshots = mutableListOf<PlaybackStatsRepository.PlayedSongSnapshot>()
+        val refreshed = songs.map { song ->
+            val rawId = song.saavnId ?: return@map song
+            val resolved = repo.resolveSong(rawId, includeLyrics = false).getOrNull() ?: return@map song
+            val playerSong = resolved.toPlayerSong(kbps)
+            if (playerSong.contentUriString.isBlank()) {
+                song
+            } else {
+                updatedSnapshots += PlaybackStatsRepository.PlayedSongSnapshot(
+                    songId = playerSong.id,
+                    title = playerSong.title,
+                    artist = playerSong.displayArtist,
+                    album = playerSong.album,
+                    albumArtist = playerSong.albumArtist,
+                    genre = playerSong.genre,
+                    albumArtUriString = playerSong.albumArtUriString,
+                    contentUriString = playerSong.contentUriString,
+                    durationMs = playerSong.duration,
+                    year = playerSong.year,
+                    mimeType = playerSong.mimeType,
+                    bitrate = playerSong.bitrate,
+                    sampleRate = playerSong.sampleRate,
+                )
+                playerSong
+            }
+        }
+        if (updatedSnapshots.isNotEmpty()) {
+            playbackStatsRepository.saveStreamedSongSnapshots(updatedSnapshots)
+        }
+        refreshed
+    }
+
+    suspend fun findStreamedSaavnIdForArtist(artistName: String): String? = withContext(dispatchers.io) {
+        val target = artistName.trim().lowercase()
+        loadSongs().firstOrNull { song ->
+            song.isExploreStream && (
+                song.artists.any { it.name.trim().lowercase() == target } ||
+                    song.displayArtist.trim().lowercase() == target
+                )
+        }?.saavnId
     }
 
     /** Library songs for [songIds], in the given order; ids no longer in the library are dropped. */
@@ -222,7 +324,9 @@ class StatsViewModel @Inject constructor(
      */
     suspend fun resolveArtistId(name: String): Long? = withContext(dispatchers.io) {
         musicRepository.getArtistIdByName(name)
-            ?: loadSongs().firstOrNull { it.displayArtist == name || it.artist == name }?.artistId
+            ?: loadSongs().firstOrNull {
+                !it.isExploreStream && it.artistId > 0L && (it.displayArtist == name || it.artist == name)
+            }?.artistId
     }
 
     /**
@@ -242,7 +346,7 @@ class StatsViewModel @Inject constructor(
     suspend fun resolveAlbumId(name: String, preferredSongIds: Collection<String>): Long? =
         withContext(dispatchers.io) {
             val preferred = preferredSongIds.toSet()
-            val candidates = loadSongs().filter { it.album == name }
+            val candidates = loadSongs().filter { it.album == name && it.albumId > 0L }
             (candidates.firstOrNull { it.id in preferred } ?: candidates.firstOrNull())?.albumId
         }
 

@@ -85,12 +85,20 @@ internal fun rememberSheetActionHandlers(
             queueSheetControllerState.value.animate(false)
             sheetModalOverlayControllerState.value.updateSelectedSongForInfo(null)
             scope.launch {
-                val albumId = playerViewModelState.value.resolveIndexedAlbumId(song.albumId, song.id)
-                if (albumId != -1L) {
-                    navController.navigateSafelyReplacing(
-                        route = Screen.AlbumDetail.createRoute(albumId),
-                        patternToPop = Screen.AlbumDetail.route
+                if (song.isExploreStream) {
+                    playerViewModelState.value.triggerExploreAlbumNavigation(
+                        saavnSongId = song.saavnId,
+                        albumName = song.album,
+                        artistName = song.displayArtist
                     )
+                } else {
+                    val albumId = playerViewModelState.value.resolveIndexedAlbumId(song.albumId, song.id)
+                    if (albumId != -1L) {
+                        navController.navigateSafelyReplacing(
+                            route = Screen.AlbumDetail.createRoute(albumId),
+                            patternToPop = Screen.AlbumDetail.route
+                        )
+                    }
                 }
             }
         }

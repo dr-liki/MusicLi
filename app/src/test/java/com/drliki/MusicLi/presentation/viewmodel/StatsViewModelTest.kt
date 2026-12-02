@@ -5,18 +5,25 @@ import app.cash.turbine.test
 import com.google.common.truth.Truth.assertThat
 import com.drliki.MusicLi.MainCoroutineExtension
 import com.drliki.MusicLi.R
+import com.drliki.MusicLi.data.explore.ExploreRepository
+import com.drliki.MusicLi.data.explore.ExploreSong
 import com.drliki.MusicLi.data.model.Song
+import com.drliki.MusicLi.data.preferences.UserPreferencesRepository
 import com.drliki.MusicLi.data.repository.ArtistImageRepository
 import com.drliki.MusicLi.data.repository.MusicRepository
 import com.drliki.MusicLi.data.stats.PlaybackStatsRepository
 import com.drliki.MusicLi.data.stats.PlaybackStatsRepository.PlaybackEvent
 import com.drliki.MusicLi.data.stats.PlaybackStatsRepository.PlaybackStatsSummary
+import com.drliki.MusicLi.data.stats.PlaybackStatsRepository.PlayedSongSnapshot
 import com.drliki.MusicLi.data.stats.StatsTimeRange
 import com.drliki.MusicLi.di.DispatcherProvider
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
+import io.mockk.just
 import io.mockk.mockk
+import io.mockk.runs
+import kotlinx.coroutines.flow.flowOf
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.ZoneId
@@ -326,6 +333,56 @@ class StatsViewModelTest {
 
         assertThat(result).isNull()
         assertThat(loaded).containsExactlyElementsIn(HomeRanges).inOrder()
+    }
+
+    @Test
+    fun `historical saavn ids backfill online metadata and resolve streamed artist navigation`() = runTest {
+        events = listOf(playThisWeek("saavn_hist1"))
+        val exploreRepo = mockk<ExploreRepository>(relaxed = true)
+        val userPrefs = mockk<UserPreferencesRepository>(relaxed = true)
+        every { userPrefs.exploreStreamQualityFlow } returns flowOf(320)
+
+        val resolvedExplore = ExploreSong(
+            id = "hist1",
+            title = "Backfilled Track",
+            artist = "Artist One, Artist Two",
+            albumArtist = "Artist One",
+            albumId = "alb1",
+            albumName = "Backfill Album",
+            year = 2024,
+            releaseDate = null,
+            durationSeconds = 215,
+            language = "Hindi",
+            label = null,
+            copyright = null,
+            hasLyrics = false,
+            lyricsText = null,
+            artworkUrl = "https://img.example/art.jpg",
+            thumbnailUrl = "https://img.example/thumb.jpg",
+            streamUrlsByQuality = mapOf(320 to "https://aac.saavncdn.com/hist1.mp4"),
+            saavnUrl = "https://www.jiosaavn.com/song/hist1"
+        )
+        coEvery { exploreRepo.resolveSong("hist1", includeLyrics = false) } returns Result.success(resolvedExplore)
+        coEvery { playbackStatsRepository.saveStreamedSongSnapshots(any()) } just runs
+
+        val viewModel = StatsViewModel(
+            playbackStatsRepository = playbackStatsRepository,
+            musicRepository = musicRepository,
+            artistImageRepository = artistImageRepository,
+            dispatchers = dispatchers,
+            exploreRepository = exploreRepo,
+            userPreferencesRepository = userPrefs
+        )
+
+        coVerify(timeout = 1500) {
+            playbackStatsRepository.saveStreamedSongSnapshots(match { snaps ->
+                snaps.any { it.songId == "saavn_hist1" && it.title == "Backfilled Track" }
+            })
+        }
+
+        val playerSong = resolvedExplore.toPlayerSong(preferredBitrateKbps = 320)
+        library = listOf(playerSong)
+        assertThat(viewModel.findStreamedSaavnIdForArtist("Artist One")).isEqualTo("hist1")
     }
 
     private fun createViewModel() = StatsViewModel(

@@ -504,6 +504,18 @@ Backslash (\) can be used to escape character delimiters.</string>
         <item>Backup, restore, and setup events can no longer be lost during screen rotation.</item>
         <item>Spring cleaning: dead code removed, deprecated APIs migrated, and dependencies updated.</item>
     </string-array>
+    <string-array name="presentation_batch_g_changelog_v140_whats_new">
+        <item>Streamed tracks (Explore, Navidrome, Jellyfin) now appear in Listening Stats, Heavy Rotation, Musical Recap, and Home Recently Played.</item>
+        <item>Added a top-right three-dot (⋮) button on Now Playing to open Song Info directly, and fixed pressing Album on streaming songs in Song Info to open the Explore album sheet.</item>
+        <item>Added historical online backfill for previously played Explore tracks so earlier streams resolve cleanly.</item>
+        <item>ListenBrainz now supports scrobbling Explore &amp; online streams with a dedicated toggle in Accounts, plus direct Explore artist navigation from Heavy Rotation &amp; Recently Played.</item>
+        <item>Includes all Explore UI/UX, full-height sheets, Song Info menu, offline skip toast, romanization, and direct JioSaavn networking updates from 1.3.1–1.3.2 alphas.</item>
+    </string-array>
+    <string-array name="presentation_batch_g_changelog_v140_improvements">
+        <item>Fixed single-song Explore downloads creating separate subfolders when the subfolder setting is turned off.</item>
+        <item>JioSaavn streams group under Streaming / JioSaavn in stats/recap genres while multi-artist names remain properly split.</item>
+        <item>Playing a streamed track from Stats or Recently Played automatically refreshes expired JioSaavn stream links.</item>
+    </string-array>
     <string-array name="presentation_batch_g_changelog_v132_whats_new">
         <item>Explore language selector now uses animated PixelMusic-style pill buttons with a check icon and smooth color transitions.</item>
         <item>Album, artist and playlist detail sheets now expand to full screen height instead of stopping at three-quarters.</item>

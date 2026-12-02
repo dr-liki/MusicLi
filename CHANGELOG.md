@@ -4,6 +4,21 @@ All notable changes to PixelPlayerOSS will be documented in this file.
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-03
+
+Consolidates all Explore UI/UX, romanization, and direct JioSaavn networking improvements from `1.3.1`–`1.3.2` alphas alongside full streaming recognition across stats and ListenBrainz.
+
+### Added
+- **Streaming tracks in Listening Stats, Recap, and Recently Played**: Explore (`saavn_*`), Navidrome (`navidrome_*`), Jellyfin (`jellyfin_*`), and external streams now persist playback metadata snapshots and resolve cleanly in Listening Stats, Heavy Rotation, Musical Recap, Home Recently Played pills, and the Recently Played screen.
+- **Tap-to-play & Explore artist/album navigation from Stats / Recently Played / Song Info**: Tapping a streamed song in Heavy Rotation, Home Recently Played, or Recently Played refreshes expired JioSaavn stream URLs and plays seamlessly; tapping a streamed artist or album in the Song Info sheet (from Now Playing, Queue, Recently Played, Home, Search, or Playlists) or Heavy Rotation navigates directly to its Explore detail sheet (with album-search fallback if a track lacks an album ID).
+- **Now Playing top-right ⋮ menu button**: Added a dedicated three-dot button in the Now Playing top bar (`Output`, `Bookmark`, `Queue`, `⋮`) that opens the Song Info bottom sheet directly.
+- **Online backfill for past Explore streams**: Previously played `saavn_*` IDs already stored in local playback history automatically resolve metadata online so historical streamed plays appear in stats.
+- **ListenBrainz stream scrobbling toggle**: Explore/online streams, Navidrome, and Jellyfin tracks now scrobble to ListenBrainz (`Playing Now` + queued listens), with a new **Scrobble Explore & online streams** toggle in Accounts -> ListenBrainz.
+- **Genre grouping for JioSaavn streams**: JioSaavn streams are grouped under **Streaming / JioSaavn** in Listening Stats and Recap instead of scattering language tags as genres, while individual multi-artist credits stay split accurately.
+
+### Fixed
+- Fixed single-song downloads from Explore Album, Artist, or Playlist sheets creating separate per-album/artist/playlist subfolders even when the **Organize downloads in subfolders** toggle was switched off.
+
 ## [1.3.2] - 2026-11-28
 
 ### Added

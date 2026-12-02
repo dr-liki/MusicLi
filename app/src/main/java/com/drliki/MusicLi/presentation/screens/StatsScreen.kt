@@ -320,13 +320,20 @@ fun StatsScreen(
         coroutineScope.launch {
             when (entry.dimension) {
                 RotationDimension.Tracks -> {
-                    val queue = statsViewModel.resolveSongs(playedSongIds.ifEmpty { listOf(entry.key) })
+                    val resolvedQueue = statsViewModel.resolveSongs(playedSongIds.ifEmpty { listOf(entry.key) })
+                    val queue = statsViewModel.refreshExploreSongsIfNeeded(resolvedQueue)
                     val song = queue.firstOrNull { it.id == entry.key } ?: return@launch
                     playerViewModel.showAndPlaySong(song, queue, queueName = heavyRotationQueueName)
                 }
 
-                RotationDimension.Artists -> statsViewModel.resolveArtistId(entry.title)?.let { artistId ->
-                    navController.navigateSafely(Screen.ArtistDetail.createRoute(artistId))
+                RotationDimension.Artists -> {
+                    val artistId = statsViewModel.resolveArtistId(entry.title)
+                    if (artistId != null) {
+                        navController.navigateSafely(Screen.ArtistDetail.createRoute(artistId))
+                    } else {
+                        val saavnId = statsViewModel.findStreamedSaavnIdForArtist(entry.title)
+                        playerViewModel.triggerExploreArtistNavigation(saavnId, entry.title)
+                    }
                 }
 
                 RotationDimension.Albums -> statsViewModel.resolveAlbumId(entry.title, playedSongIds)?.let { albumId ->

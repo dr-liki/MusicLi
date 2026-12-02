@@ -360,6 +360,14 @@ class ExploreTrackDownloader @Inject constructor(
                 it.copy(status = ExploreDownloadStatus.DOWNLOADING, progress = 0.05f, statusMessage = "Resolving stream…")
             }
 
+            // Re-check the subfolder toggle at execution time so single-song downloads from
+            // Album / Playlist / Artist sheets never create separate folders when disabled.
+            val useSubfolders = userPreferencesRepository.exploreDownloadSubfoldersFlow.first()
+            val effectiveSubfolder = if (useSubfolders) subfolder?.takeIf { it.isNotBlank() } else null
+            if (effectiveSubfolder != subfolder) {
+                updateItem(downloadId) { it.copy(subfolder = effectiveSubfolder) }
+            }
+
             val resolvedSong = if (initialSong.streamUrlsByQuality.isEmpty()) {
                 exploreRepository.resolveSong(initialSong.id, includeLyrics = true).getOrElse { initialSong }
             } else {
@@ -417,14 +425,14 @@ class ExploreTrackDownloader @Inject constructor(
             val savedResult = if (!safUriString.isNullOrBlank()) {
                 saveToSafTree(
                     treeUri = Uri.parse(safUriString),
-                    subfolder = subfolder,
+                    subfolder = effectiveSubfolder,
                     safeTitle = safeTitle,
                     audioFile = tempAudio,
                     lyrics = lyricsContent,
                 )
             } else {
                 saveToDefaultMediaStore(
-                    subfolder = subfolder,
+                    subfolder = effectiveSubfolder,
                     safeTitle = safeTitle,
                     song = resolvedSong,
                     audioFile = tempAudio,

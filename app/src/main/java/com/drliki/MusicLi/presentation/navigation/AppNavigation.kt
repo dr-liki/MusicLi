@@ -177,6 +177,7 @@ fun AppNavigation(
             ) {
                 ScreenWrapper(navController = navController, playerViewModel = playerViewModel) {
                     val pendingArtistRequest by playerViewModel.exploreArtistNavigationRequests.collectAsStateWithLifecycle()
+                    val pendingAlbumRequest by playerViewModel.exploreAlbumNavigationRequests.collectAsStateWithLifecycle()
                     ExploreScreen(
                         paddingValuesParent = paddingValues,
                         onOpenDownloads = {
@@ -187,6 +188,8 @@ fun AppNavigation(
                         },
                         pendingArtistRequest = pendingArtistRequest,
                         onConsumeArtistRequest = playerViewModel::consumeExploreArtistNavigation,
+                        pendingAlbumRequest = pendingAlbumRequest,
+                        onConsumeAlbumRequest = playerViewModel::consumeExploreAlbumNavigation,
                         playerViewModel = playerViewModel,
                     )
                 }

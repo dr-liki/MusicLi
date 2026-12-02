@@ -419,6 +419,58 @@ class PlaybackStatsRepositoryTest {
         }
     }
 
+    @Test
+    fun `streamed snapshots persist across loads and saavn streams group under Streaming JioSaavn genre with split artists`() = runTest {
+        val repository = createRepository()
+        val zoneId = ZoneId.systemDefault()
+        val start = LocalDate.of(2026, 4, 10)
+            .atTime(15, 0)
+            .atZone(zoneId)
+            .toInstant()
+            .toEpochMilli()
+
+        val saavnSong = song(
+            songId = "saavn_abc123",
+            durationMs = 210_000L,
+            artist = "Arijit Singh, Pritam",
+            artists = listOf(
+                ArtistRef(id = -10L, name = "Arijit Singh", isPrimary = true),
+                ArtistRef(id = -11L, name = "Pritam", isPrimary = false)
+            ),
+            genre = "Hindi"
+        )
+        val snapshot = PlaybackStatsRepository.PlayedSongSnapshot(
+            songId = saavnSong.id,
+            title = saavnSong.title,
+            artist = saavnSong.artist,
+            album = saavnSong.album,
+            genre = saavnSong.genre,
+            contentUriString = saavnSong.contentUriString,
+            durationMs = saavnSong.duration,
+            mimeType = saavnSong.mimeType,
+            bitrate = saavnSong.bitrate,
+            sampleRate = saavnSong.sampleRate
+        )
+        repository.saveStreamedSongSnapshots(listOf(snapshot))
+
+        val loadedSnapshots = repository.loadStreamedSongSnapshots()
+        assertThat(loadedSnapshots).containsKey("saavn_abc123")
+        val resolvedSongs = repository.readStreamedSongsByIdsSync(listOf("saavn_abc123"))
+        assertThat(resolvedSongs["saavn_abc123"]?.title).isEqualTo("Song saavn_abc123")
+        assertThat(resolvedSongs["saavn_abc123"]?.genre).isEqualTo("Hindi")
+
+        val summary = repository.buildSummaryFromEvents(
+            range = StatsTimeRange.DAY,
+            songs = resolvedSongs.values.toList(),
+            allEvents = listOf(event("saavn_abc123", startMillis = start, durationMs = 120_000L)),
+            nowMillis = start + 125_000L
+        )
+
+        assertThat(summary.topGenres.map { it.genre }).containsExactly(PlaybackStatsRepository.STREAMING_JIOSAAVN_GENRE)
+        assertThat(summary.topArtists.map { it.artist }).containsExactly("Arijit Singh", "Pritam")
+        assertThat(summary.songs.single().songId).isEqualTo("saavn_abc123")
+    }
+
     private fun withDefaultLocale(locale: Locale, block: () -> Unit) {
         val previous = Locale.getDefault()
         Locale.setDefault(locale)

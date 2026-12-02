@@ -118,6 +118,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Speaker
@@ -874,7 +875,7 @@ fun FullPlayerContent(
                             AnimatedVisibility(visible = (!isExternalOutputActive)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(
-                                        modifier = Modifier.padding(start = 18.dp),
+                                        modifier = Modifier.padding(start = 10.dp),
                                         text = stringResource(R.string.setcat_now_playing),
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
@@ -920,14 +921,14 @@ fun FullPlayerContent(
                     actions = {
                         Row(
                             modifier = Modifier
-                                .padding(end = 14.dp),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                .padding(end = 10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             val bluetoothOutputName = bluetoothName?.takeIf { isBluetoothEnabled }
                             Box(
                                 modifier = Modifier
-                                    .size(42.dp)
+                                    .size(38.dp)
                                     .clip(CircleShape)
                                     .background(playerOnAccentColor.copy(alpha = 0.7f))
                                     .clickable { showAudioOutputSheet = true },
@@ -941,12 +942,13 @@ fun FullPlayerContent(
                                     },
                                     contentDescription = bluetoothOutputName
                                         ?: stringResource(R.string.player_audio_output_title),
-                                    tint = playerAccentColor
+                                    tint = playerAccentColor,
+                                    modifier = Modifier.size(20.dp)
                                 )
                             }
                             Box(
                                 modifier = Modifier
-                                    .size(42.dp)
+                                    .size(38.dp)
                                     .clip(CircleShape)
                                     .background(playerOnAccentColor.copy(alpha = 0.7f))
                                     .clickable { showSaveBookmarkDialog = true },
@@ -955,12 +957,13 @@ fun FullPlayerContent(
                                 Icon(
                                     imageVector = Icons.Rounded.Bookmark,
                                     contentDescription = stringResource(R.string.audio_bookmarks_cd_add),
-                                    tint = playerAccentColor
+                                    tint = playerAccentColor,
+                                    modifier = Modifier.size(20.dp)
                                 )
                             }
                             Box(
                                 modifier = Modifier
-                                    .size(42.dp)
+                                    .size(38.dp)
                                     .clip(CircleShape)
                                     .background(
                                         if (isFoldableTwoPane && foldableRightPane == FoldableRightPane.QUEUE) {
@@ -977,7 +980,6 @@ fun FullPlayerContent(
                                                 FoldableRightPane.QUEUE
                                             }
                                         } else {
-                                            showSongInfoBottomSheet = true
                                             onShowQueueClicked()
                                         }
                                     },
@@ -990,7 +992,23 @@ fun FullPlayerContent(
                                         playerOnAccentColor
                                     } else {
                                         playerAccentColor
-                                    }
+                                    },
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(CircleShape)
+                                    .background(playerOnAccentColor.copy(alpha = 0.7f))
+                                    .clickable { onSongInfoClick(song) },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.MoreVert,
+                                    contentDescription = stringResource(R.string.presentation_batch_b_more_options),
+                                    tint = playerAccentColor,
+                                    modifier = Modifier.size(20.dp)
                                 )
                             }
                         }

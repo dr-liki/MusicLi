@@ -53,7 +53,8 @@ data class ListenBrainzUiModel(
     val statsState: ListenBrainzStatsUiState,
     val scrobbleLocal: Boolean,
     val scrobbleNavidrome: Boolean,
-    val scrobbleJellyfin: Boolean
+    val scrobbleJellyfin: Boolean,
+    val scrobbleStream: Boolean
 )
 
 sealed interface ListenBrainzStatsUiState {
@@ -141,8 +142,9 @@ class AccountsViewModel @Inject constructor(
         listenBrainzPreferences.scrobbleLocalFlow,
         combine(
             listenBrainzPreferences.scrobbleNavidromeFlow,
-            listenBrainzPreferences.scrobbleJellyfinFlow
-        ) { navidrome, jellyfin -> navidrome to jellyfin }
+            listenBrainzPreferences.scrobbleJellyfinFlow,
+            listenBrainzPreferences.scrobbleStreamFlow
+        ) { navidrome, jellyfin, stream -> Triple(navidrome, jellyfin, stream) }
     ) { account, pendingCount, statsState, local, remoteToggles ->
         if (account.isConnected) {
             ListenBrainzUiModel(
@@ -153,7 +155,8 @@ class AccountsViewModel @Inject constructor(
                 statsState = statsState,
                 scrobbleLocal = local,
                 scrobbleNavidrome = remoteToggles.first,
-                scrobbleJellyfin = remoteToggles.second
+                scrobbleJellyfin = remoteToggles.second,
+                scrobbleStream = remoteToggles.third
             )
         } else {
             null
@@ -297,6 +300,10 @@ class AccountsViewModel @Inject constructor(
 
     fun setListenBrainzScrobbleJellyfin(enabled: Boolean) {
         viewModelScope.launch { listenBrainzPreferences.setScrobbleJellyfin(enabled) }
+    }
+
+    fun setListenBrainzScrobbleStream(enabled: Boolean) {
+        viewModelScope.launch { listenBrainzPreferences.setScrobbleStream(enabled) }
     }
 
     private fun formatCount(count: Int, singular: String, plural: String): String {

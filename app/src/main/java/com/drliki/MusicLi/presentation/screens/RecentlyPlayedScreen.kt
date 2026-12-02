@@ -2,7 +2,10 @@ package com.drliki.MusicLi.presentation.screens
 
 import com.drliki.MusicLi.ui.theme.withInterfaceFont
 
+import com.drliki.MusicLi.data.explore.isExploreStream
+import com.drliki.MusicLi.data.explore.saavnId
 import com.drliki.MusicLi.presentation.components.rememberSwipeToQueue
+import com.drliki.MusicLi.presentation.components.scoped.navigateToSongAlbum
 import com.drliki.MusicLi.presentation.navigation.navigateSafely
 
 import com.drliki.MusicLi.utils.traceSection
@@ -52,6 +55,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -87,7 +91,9 @@ import com.drliki.MusicLi.presentation.model.collectRecentlyPlayedSongIds
 import com.drliki.MusicLi.presentation.model.mapRecentlyPlayedSongs
 import com.drliki.MusicLi.presentation.viewmodel.PlaylistViewModel
 import com.drliki.MusicLi.presentation.viewmodel.PlayerViewModel
+import com.drliki.MusicLi.presentation.viewmodel.StatsViewModel
 import kotlinx.collections.immutable.toImmutableList
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import java.time.Instant
@@ -105,9 +111,11 @@ import kotlinx.collections.immutable.persistentListOf
 fun RecentlyPlayedScreen(
     playerViewModel: PlayerViewModel,
     playlistViewModel: PlaylistViewModel = hiltViewModel(),
+    statsViewModel: StatsViewModel = hiltViewModel(),
     navController: NavController
 ) = traceSection("RecentlyPlayedScreen.Composition") {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val queueRecentlyPlayed = stringResource(R.string.presentation_batch_b_queue_recently_played)
     val shuffleLabel = stringResource(R.string.shortcut_shuffle_short)
     val playbackHistory by playerViewModel.playbackHistory.collectAsStateWithLifecycle()
@@ -161,6 +169,29 @@ fun RecentlyPlayedScreen(
     }
     val queueSongs = remember(recentlyPlayedSongs) {
         recentlyPlayedSongs.map { it.song }.toImmutableList()
+    }
+    val launchRecentlyPlayed: (Song?, Boolean) -> Unit = { startSong, shuffled ->
+        if (queueSongs.isNotEmpty()) {
+            scope.launch {
+                val refreshedQueue = statsViewModel.refreshExploreSongsIfNeeded(queueSongs)
+                if (shuffled) {
+                    playerViewModel.playSongsShuffled(
+                        songsToPlay = refreshedQueue,
+                        queueName = queueRecentlyPlayed,
+                        startAtZero = true,
+                    )
+                } else {
+                    val targetSong = startSong?.let { target ->
+                        refreshedQueue.firstOrNull { it.id == target.id } ?: target
+                    } ?: refreshedQueue.first()
+                    playerViewModel.playSongs(
+                        songsToPlay = refreshedQueue,
+                        startSong = targetSong,
+                        queueName = queueRecentlyPlayed
+                    )
+                }
+            }
+        }
     }
 
     val bgColors = listOf(
@@ -218,15 +249,10 @@ fun RecentlyPlayedScreen(
                     item(key = "recently_played_actions") {
                         RecentlyPlayedActions(
                             onPlay = {
-                                val firstSong = queueSongs.firstOrNull() ?: return@RecentlyPlayedActions
-                                playerViewModel.playSongs(queueSongs, firstSong, queueRecentlyPlayed)
+                                launchRecentlyPlayed(queueSongs.firstOrNull(), false)
                             },
                             onShuffle = {
-                                playerViewModel.playSongsShuffled(
-                                    songsToPlay = queueSongs,
-                                    queueName = queueRecentlyPlayed,
-                                    startAtZero = true,
-                                )
+                                launchRecentlyPlayed(null, true)
                             },
                             shuffleLabel = shuffleLabel,
                             modifier = Modifier.padding(horizontal = 16.dp)
@@ -257,11 +283,7 @@ fun RecentlyPlayedScreen(
                                 isCurrentSong = currentSongId == item.song.id,
                                 isPlaying = currentSongId == item.song.id && isPlaying,
                                 onClick = {
-                                    playerViewModel.playSongs(
-                                        songsToPlay = queueSongs,
-                                        startSong = item.song,
-                                        queueName = queueRecentlyPlayed
-                                    )
+                                    launchRecentlyPlayed(item.song, false)
                                 },
                                 onSwipeToQueue = swipeToQueue?.let { { it(item.song) } },
                                 onMoreOptionsClick = { song ->
@@ -288,9 +310,7 @@ fun RecentlyPlayedScreen(
                     showPlaylistBottomSheet = false
                 },
                 onPlaySong = {
-                    if (queueSongs.isNotEmpty()) {
-                        playerViewModel.playSongs(queueSongs, song, queueRecentlyPlayed)
-                    }
+                    launchRecentlyPlayed(song, false)
                     showSongInfoBottomSheet = false
                 },
                 onAddToQueue = {
@@ -306,11 +326,15 @@ fun RecentlyPlayedScreen(
                 },
                 onDeleteFromDevice = playerViewModel::deleteFromDevice,
                 onNavigateToAlbum = {
-                    navController.navigateSafely(Screen.AlbumDetail.createRoute(song.albumId))
+                    navigateToSongAlbum(song, navController, playerViewModel, replace = false)
                     showSongInfoBottomSheet = false
                 },
                 onNavigateToArtist = {
-                    navController.navigateSafely(Screen.ArtistDetail.createRoute(song.artistId))
+                    if (song.artistId > 0L) {
+                        navController.navigateSafely(Screen.ArtistDetail.createRoute(song.artistId))
+                    } else if (song.isExploreStream) {
+                        playerViewModel.triggerExploreArtistNavigation(song.saavnId, song.artist)
+                    }
                     showSongInfoBottomSheet = false
                 },
                 onNavigateToArtistById = { artistId ->

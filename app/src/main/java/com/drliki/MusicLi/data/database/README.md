@@ -22,7 +22,7 @@ Room persistence layer (`PixelPlayerDatabase`) defining all 21 SQLite tables, FT
 - `[NavidromeDao.kt:NavidromeDao]`, `[NavidromePlaylistEntity.kt:NavidromePlaylistEntity]`, `[NavidromeSongEntity.kt:NavidromeSongEntity]`: `navidrome_playlists` and `navidrome_songs` tables (`toSong`, `toEntity`).
 - `[JellyfinDao.kt:JellyfinDao]`, `[JellyfinPlaylistEntity.kt:JellyfinPlaylistEntity]`, `[JellyfinSongEntity.kt:JellyfinSongEntity]`: `jellyfin_playlists` and `jellyfin_songs` tables (`toSong`, `toEntity`).
 - `[OfflineTrackDao.kt:OfflineTrackDao]` & `[OfflineTrackEntity.kt:OfflineTrackEntity]`: `offline_tracks` table tracking download attempts and completion state.
-- `[ListenBrainzDao.kt:ListenBrainzDao]` & `[ListenBrainzPendingListenEntity.kt:ListenBrainzPendingListenEntity]`: `listenbrainz_pending_listens` queue table and `ListenBrainzSource` (`LOCAL`, `NAVIDROME`, `JELLYFIN`, `fromSourceType`).
+- `[ListenBrainzDao.kt:ListenBrainzDao]` & `[ListenBrainzPendingListenEntity.kt:ListenBrainzPendingListenEntity]`: `listenbrainz_pending_listens` queue table and `ListenBrainzSource` (`LOCAL`, `NAVIDROME`, `JELLYFIN`, `STREAM`, `fromSourceType`).
 
 ## Invariants
 - `[PixelPlayerDatabase.kt:PixelPlayerDatabase]`: Database version is `7` (`exportSchema = true`, no `@TypeConverters`); `installFavoriteSyncTriggers` keeps `songs.is_favorite` synchronized with `favorites` (`INSERT`/`UPDATE`/`DELETE`), and `installSongsSearchSyncTriggers` keeps FTS4 `songs_fts` (`tokenize=unicode61`, `rowid = songs.id`) synchronized with `songs`.

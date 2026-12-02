@@ -2,6 +2,7 @@ package com.drliki.MusicLi.presentation.screens
 
 import com.drliki.MusicLi.ui.theme.withInterfaceFont
 
+import com.drliki.MusicLi.presentation.components.scoped.navigateToSongAlbum
 import com.drliki.MusicLi.presentation.navigation.navigateSafely
 import com.drliki.MusicLi.presentation.navigation.navigateSafelyReplacing
 
@@ -251,6 +252,19 @@ fun HomeScreen(
     var songForOptions by remember { mutableStateOf<HomeSongOptions?>(null) }
     val sheetState = rememberModalSheetState()
     val scope = rememberCoroutineScope()
+    val onRecentSongClick: (Song) -> Unit = { song ->
+        if (recentlyPlayedQueue.isNotEmpty()) {
+            scope.launch {
+                val refreshedQueue = statsViewModel.refreshExploreSongsIfNeeded(recentlyPlayedQueue)
+                val targetSong = refreshedQueue.firstOrNull { it.id == song.id } ?: song
+                playerViewModel.playSongs(
+                    songsToPlay = refreshedQueue,
+                    startSong = targetSong,
+                    queueName = recentlyPlayedQueueName
+                )
+            }
+        }
+    }
     LocalContext.current
 
     val homeStatsOverviewState by statsViewModel.homeOverviewState.collectAsStateWithLifecycle()
@@ -455,15 +469,7 @@ fun HomeScreen(
                         ) {
                             RecentlyPlayedSection(
                                 songs = remember(recentlyPlayedSongs) { recentlyPlayedSongs.toImmutableList() },
-                                onSongClick = { song ->
-                                    if (recentlyPlayedQueue.isNotEmpty()) {
-                                        playerViewModel.playSongs(
-                                            songsToPlay = recentlyPlayedQueue,
-                                            startSong = song,
-                                            queueName = recentlyPlayedQueueName
-                                        )
-                                    }
-                                },
+                                onSongClick = onRecentSongClick,
                                 onSongLongClick = { song ->
                                     songForOptions = HomeSongOptions(song, recentlyPlayedQueue, recentlyPlayedQueueName)
                                 },
@@ -492,10 +498,7 @@ fun HomeScreen(
                                         navController.navigateSafely(Screen.DailyMixScreen.route)
                                     },
                                     onNavigateToAlbum = { song ->
-                                        navController.navigateSafelyReplacing(
-                                            route = Screen.AlbumDetail.createRoute(song.albumId),
-                                            patternToPop = Screen.AlbumDetail.route
-                                        )
+                                        navigateToSongAlbum(song, navController, playerViewModel)
                                     },
                                     onNavigateToArtist = { song ->
                                         navController.navigateSafelyReplacing(
@@ -568,10 +571,7 @@ fun HomeScreen(
                                     navController.navigateSafely(Screen.DailyMixScreen.route)
                                 },
                                 onNavigateToAlbum = { song ->
-                                    navController.navigateSafelyReplacing(
-                                        route = Screen.AlbumDetail.createRoute(song.albumId),
-                                        patternToPop = Screen.AlbumDetail.route
-                                    )
+                                    navigateToSongAlbum(song, navController, playerViewModel)
                                 },
                                 onNavigateToArtist = { song ->
                                     navController.navigateSafelyReplacing(
@@ -596,15 +596,7 @@ fun HomeScreen(
                         ) {
                             RecentlyPlayedSection(
                                 songs = remember(recentlyPlayedSongs) { recentlyPlayedSongs.toImmutableList() },
-                                onSongClick = { song ->
-                                    if (recentlyPlayedQueue.isNotEmpty()) {
-                                        playerViewModel.playSongs(
-                                            songsToPlay = recentlyPlayedQueue,
-                                            startSong = song,
-                                            queueName = recentlyPlayedQueueName
-                                        )
-                                    }
-                                },
+                                onSongClick = onRecentSongClick,
                                 onSongLongClick = { song ->
                                     songForOptions = HomeSongOptions(song, recentlyPlayedQueue, recentlyPlayedQueueName)
                                 },
@@ -734,10 +726,7 @@ fun HomeScreen(
                 recentlyPlayedSongs = recentlyPlayedSongs.withoutSong(deletedSong.id)
             },
             onNavigateToAlbum = { selectedSong ->
-                navController.navigateSafelyReplacing(
-                    route = Screen.AlbumDetail.createRoute(selectedSong.albumId),
-                    patternToPop = Screen.AlbumDetail.route
-                )
+                navigateToSongAlbum(selectedSong, navController, playerViewModel)
             },
             onNavigateToArtist = { artistId ->
                 navController.navigateSafelyReplacing(

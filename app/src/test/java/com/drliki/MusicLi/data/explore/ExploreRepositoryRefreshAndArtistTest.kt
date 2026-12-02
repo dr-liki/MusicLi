@@ -121,4 +121,67 @@ class ExploreRepositoryRefreshAndArtistTest {
         assertTrue(result.isSuccess)
         assertEquals("459320", result.getOrThrow().id)
     }
+
+    @Test
+    fun `resolveAlbumDetailForStream prefers embedded album id on Saavn track`() = runTest {
+        val api = mockk<JioSaavnApiClient>()
+        val repo = ExploreRepository(api, fakePrefs())
+
+        coEvery { api.getSongById(any(), "song_42", false) } returns SaavnSongResponse(
+            success = true,
+            data = listOf(
+                SaavnSongDto(
+                    id = "song_42",
+                    name = "Track 42",
+                    album = SaavnAlbumRefDto(id = "alb_77", name = "Starry Night"),
+                )
+            )
+        )
+        coEvery { api.getAlbumById(any(), "alb_77") } returns SaavnAlbumDetailResponse(
+            success = true,
+            data = SaavnAlbumDetailResponse.Data(
+                id = "alb_77",
+                name = "Starry Night",
+                year = 2024,
+            )
+        )
+
+        val album = repo.resolveAlbumDetailForStream("song_42", "Starry Night", "Artist").getOrThrow()
+
+        assertEquals("alb_77", album.id)
+        assertEquals("Starry Night", album.title)
+        coVerify(exactly = 0) { api.searchAlbums(any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `resolveAlbumDetailForStream falls back to searchAlbums when album id is missing`() = runTest {
+        val api = mockk<JioSaavnApiClient>()
+        val repo = ExploreRepository(api, fakePrefs())
+
+        coEvery { api.getSongById(any(), "song_no_alb", false) } returns SaavnSongResponse(
+            success = true,
+            data = listOf(SaavnSongDto(id = "song_no_alb", name = "Track"))
+        )
+        coEvery { api.searchAlbums(any(), "Midnight EP Arijit Singh", 0, 5) } returns SaavnAlbumsSearchResponse(
+            success = true,
+            data = SaavnAlbumsSearchResponse.Data(
+                results = listOf(
+                    SaavnAlbumSearchItemDto(id = "alb_other", name = "Midnight Acoustic"),
+                    SaavnAlbumSearchItemDto(id = "alb_exact", name = "Midnight EP"),
+                )
+            )
+        )
+        coEvery { api.getAlbumById(any(), "alb_exact") } returns SaavnAlbumDetailResponse(
+            success = true,
+            data = SaavnAlbumDetailResponse.Data(
+                id = "alb_exact",
+                name = "Midnight EP",
+            )
+        )
+
+        val result = repo.resolveAlbumDetailForStream("song_no_alb", "Midnight EP", "Arijit Singh")
+
+        assertTrue(result.isSuccess)
+        assertEquals("alb_exact", result.getOrThrow().id)
+    }
 }

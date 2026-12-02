@@ -32,6 +32,7 @@ object ListenBrainzSource {
     const val LOCAL = "LOCAL"
     const val NAVIDROME = "NAVIDROME"
     const val JELLYFIN = "JELLYFIN"
+    const val STREAM = "STREAM"
 
     fun fromSourceType(sourceType: Int): String = when (sourceType) {
         SourceType.NAVIDROME -> NAVIDROME

@@ -5,6 +5,7 @@ package com.drliki.MusicLi.presentation.screens
 import com.drliki.MusicLi.presentation.components.MusicLiDialog
 import com.drliki.MusicLi.ui.theme.withInterfaceFont
 
+import com.drliki.MusicLi.presentation.components.scoped.navigateToSongAlbum
 import com.drliki.MusicLi.presentation.navigation.navigateSafely
 import com.drliki.MusicLi.presentation.navigation.navigateSafelyReplacing
 
@@ -1890,10 +1891,7 @@ fun LibraryScreen(
                 },
                 onDeleteFromDevice = playerViewModel::deleteFromDevice,
                 onNavigateToAlbum = {
-                    navController.navigateSafelyReplacing(
-                        route = Screen.AlbumDetail.createRoute(currentSong.albumId),
-                        patternToPop = Screen.AlbumDetail.route
-                    )
+                    navigateToSongAlbum(currentSong, navController, playerViewModel)
                     showSongInfoBottomSheet = false
                 },
                 onNavigateToArtist = {

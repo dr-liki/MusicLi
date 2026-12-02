@@ -220,6 +220,8 @@ fun ExploreScreen(
     onOpenSettings: () -> Unit,
     pendingArtistRequest: PlayerViewModel.ExploreArtistNavigationRequest? = null,
     onConsumeArtistRequest: () -> Unit = {},
+    pendingAlbumRequest: PlayerViewModel.ExploreAlbumNavigationRequest? = null,
+    onConsumeAlbumRequest: () -> Unit = {},
     playerViewModel: PlayerViewModel = sharedPlayerViewModel(),
     exploreViewModel: ExploreViewModel = hiltViewModel(),
 ) {
@@ -235,6 +237,12 @@ fun ExploreScreen(
         val req = pendingArtistRequest ?: return@LaunchedEffect
         exploreViewModel.openArtistFromStream(req.saavnSongId, req.artistName)
         onConsumeArtistRequest()
+    }
+
+    LaunchedEffect(pendingAlbumRequest) {
+        val req = pendingAlbumRequest ?: return@LaunchedEffect
+        exploreViewModel.openAlbumFromStream(req.saavnSongId, req.albumName, req.artistName)
+        onConsumeAlbumRequest()
     }
 
     val activeDownloadCount = downloads.count {
@@ -300,6 +308,8 @@ fun ExploreScreen(
                     artworkUrl = song.artworkUrl ?: song.thumbnailUrl,
                 )
             )
+        } else {
+            exploreViewModel.openAlbumFromStream(song.id, song.albumName, song.artist)
         }
     }
 
