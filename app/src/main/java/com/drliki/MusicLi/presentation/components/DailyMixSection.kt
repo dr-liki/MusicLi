@@ -55,6 +55,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.util.UnstableApi
 import com.drliki.MusicLi.R
+import com.drliki.MusicLi.data.explore.saavnId
 import com.drliki.MusicLi.data.model.Song
 import com.drliki.MusicLi.presentation.components.resolveNavBarOccupiedHeight
 import com.drliki.MusicLi.presentation.components.subcomps.EnhancedSongListItem
@@ -148,6 +149,13 @@ fun DailyMixSection(
             },
             onNavigateToArtist = {
                 onNavigateToArtist(song)
+                showSongInfoSheet = false
+            },
+            onNavigateToExploreArtist = { artistName ->
+                playerViewModel.triggerExploreArtistNavigation(
+                    saavnSongId = song.saavnId,
+                    artistName = artistName
+                )
                 showSongInfoSheet = false
             },
             onNavigateToGenre = {

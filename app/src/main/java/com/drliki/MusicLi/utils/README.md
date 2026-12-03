@@ -37,7 +37,7 @@ Core application utility layer (`com.drliki.MusicLi.utils`) providing album art 
   - [`QueueUtils`](QueueUtils.kt): `[QueueUtils.kt:QueueUtils]` (`fisherYatesCopy`, `buildAnchoredShuffleQueue`, `buildAnchoredShuffleQueueSuspending`, `neighborArtworkUris`).
   - [`Envelope`](Envelope.kt): `[Envelope.kt:envelope]`.
   - [`ColorUtils`](ColorUtils.kt) & [`PlaylistCoverColors`](PlaylistCoverColors.kt): `[ColorUtils.kt:getContrastColor]`, `[ColorUtils.kt:createScalableBackgroundBitmap]`, `[PlaylistCoverColors.kt:resolvePlaylistCoverContentColor]`.
-  - [`Extensions`](Extensions.kt): `[Extensions.kt:Color.toHexString]`, `[Extensions.kt:normalizeMetadataText]`, `[Extensions.kt:repairUtf8Mojibake]`, `[Extensions.kt:normalizeMetadataTextOrEmpty]`, `[Extensions.kt:DEFAULT_WORD_DELIMITERS]`, `[Extensions.kt:splitArtistsByDelimiters]`, `[Extensions.kt:extractArtistsFromTitle]`.
+  - [`Extensions`](Extensions.kt): `[Extensions.kt:Color.toHexString]`, `[Extensions.kt:normalizeMetadataText]`, `[Extensions.kt:repairUtf8Mojibake]`, `[Extensions.kt:normalizeMetadataTextOrEmpty]`, `[Extensions.kt:DEFAULT_WORD_DELIMITERS]`, `[Extensions.kt:splitArtistsByDelimiters]`, `[Extensions.kt:splitStreamingArtistNames]`, `[Extensions.kt:extractArtistsFromTitle]`.
   - [`Formats`](Formats.kt): `[Formats.kt:formatDuration]`, `[Formats.kt:formatTotalDuration]`, `[Formats.kt:formatListeningDurationLong]`, `[Formats.kt:formatListeningDurationCompact]`, `[Formats.kt:formatSongCount]`, `[Formats.kt:formatTimeAgo]`.
 - **App Policies, Networking & Diagnostics**:
   - [`AppLocaleManager`](AppLocaleManager.kt): `[AppLocaleManager.kt:AppLocaleManager]` (`currentLanguageTag`, `applyLanguage`, `wrapContext`).

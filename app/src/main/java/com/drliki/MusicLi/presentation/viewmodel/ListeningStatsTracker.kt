@@ -42,6 +42,9 @@ class ListeningStatsTracker @Inject constructor(
     private val _playbackHistory = MutableStateFlow<List<PlaybackStatsRepository.PlaybackHistoryEntry>>(emptyList())
     val playbackHistory: StateFlow<List<PlaybackStatsRepository.PlaybackHistoryEntry>> = _playbackHistory.asStateFlow()
 
+    @Volatile
+    private var pendingSnapshotJob: Job? = null
+
     /**
      * Must be called to set the coroutine scope for async operations.
      */
@@ -161,6 +164,24 @@ class ListeningStatsTracker @Inject constructor(
         session.lastUpdateEpochMs = System.currentTimeMillis()
     }
 
+    /**
+     * Persists metadata snapshots immediately for non-numeric (streamed/cloud) tracks when
+     * playback is initiated with full [Song] metadata so Stats/History never render Unknown labels.
+     */
+    fun recordStreamedSongSnapshot(song: Song) {
+        val snapshot = song.toPlayedSongSnapshot() ?: return
+        persistStreamedSnapshots(listOf(snapshot))
+    }
+
+    /**
+     * Persists metadata snapshots for any non-numeric (streamed/cloud) tracks in a queue.
+     */
+    fun recordStreamedSongSnapshots(songs: Collection<Song>) {
+        val snapshots = songs.mapNotNull { it.toPlayedSongSnapshot() }
+        if (snapshots.isEmpty()) return
+        persistStreamedSnapshots(snapshots)
+    }
+
     fun ensureSession(
         song: Song?,
         positionMs: Long,
@@ -172,7 +193,8 @@ class ListeningStatsTracker @Inject constructor(
             positionMs = positionMs,
             durationMs = durationMs,
             fallbackDurationMs = song?.duration ?: 0L,
-            isPlaying = isPlaying
+            isPlaying = isPlaying,
+            streamedMetadata = song?.toPlayedSongSnapshot()
         )
     }
 
@@ -206,11 +228,11 @@ class ListeningStatsTracker @Inject constructor(
             finalizeCurrentSession()
             return
         }
-        if (safeSongId.toLongOrNull() == null && streamedMetadata != null && streamedMetadata.title.isNotBlank()) {
-            persistStreamedMetadata(streamedMetadata)
-        }
         val existing = currentSession
         if (existing?.songId == safeSongId) {
+            if (safeSongId.toLongOrNull() == null && streamedMetadata != null && streamedMetadata.title.isNotBlank()) {
+                persistStreamedMetadata(streamedMetadata)
+            }
             val wasPlaying = existing.isPlaying
             updateDuration(normalizeDuration(durationMs, fallbackDurationMs))
             val nowRealtime = SystemClock.elapsedRealtime()
@@ -230,7 +252,7 @@ class ListeningStatsTracker @Inject constructor(
             durationMs = durationMs,
             fallbackDurationMs = fallbackDurationMs,
             isPlaying = isPlaying,
-            streamedMetadata = null,
+            streamedMetadata = streamedMetadata,
         )
     }
 
@@ -313,6 +335,7 @@ class ListeningStatsTracker @Inject constructor(
     }
 
     private suspend fun persistPlaybackInternal(songId: String, listened: Long, timestamp: Long) {
+        pendingSnapshotJob?.join()
         dailyMixManager.recordPlay(
             songId = songId,
             songDurationMs = listened,
@@ -326,13 +349,39 @@ class ListeningStatsTracker @Inject constructor(
     }
 
     private fun persistStreamedMetadata(snapshot: PlaybackStatsRepository.PlayedSongSnapshot) {
-        persistenceScope.launch {
+        persistStreamedSnapshots(listOf(snapshot))
+    }
+
+    private fun persistStreamedSnapshots(snapshots: List<PlaybackStatsRepository.PlayedSongSnapshot>) {
+        val previousJob = pendingSnapshotJob
+        val job = persistenceScope.launch {
+            previousJob?.join()
             runCatching {
-                playbackStatsRepository.saveStreamedSongSnapshots(listOf(snapshot))
+                playbackStatsRepository.saveStreamedSongSnapshots(snapshots)
             }.onFailure { throwable ->
-                Timber.e(throwable, "Failed to persist streamed metadata for song=%s", snapshot.songId)
+                Timber.e(throwable, "Failed to persist streamed metadata (%d items)", snapshots.size)
             }
         }
+        pendingSnapshotJob = job
+    }
+
+    private fun Song.toPlayedSongSnapshot(): PlaybackStatsRepository.PlayedSongSnapshot? {
+        if (id.isBlank() || id.toLongOrNull() != null || title.isBlank()) return null
+        return PlaybackStatsRepository.PlayedSongSnapshot(
+            songId = id,
+            title = title,
+            artist = displayArtist,
+            album = album,
+            albumArtist = albumArtist,
+            genre = genre,
+            albumArtUriString = albumArtUriString,
+            contentUriString = contentUriString,
+            durationMs = duration,
+            year = year,
+            mimeType = mimeType,
+            bitrate = bitrate,
+            sampleRate = sampleRate,
+        )
     }
 
     private fun accumulateRealtimeListening(session: ActiveSession, nowRealtime: Long) {

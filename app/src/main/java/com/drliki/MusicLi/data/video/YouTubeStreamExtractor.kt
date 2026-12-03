@@ -28,6 +28,19 @@ private const val VISIONOS_USER_AGENT =
 private const val YOUTUBE_WEB_USER_AGENT =
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
 
+class YouTubeRateLimitedException(message: String, cause: Throwable? = null) : IOException(message, cause)
+
+private val CODECS_ATTR_REGEX = Regex("""codecs\s*=\s*"?([^";\s]+)""", RegexOption.IGNORE_CASE)
+
+internal fun extractCodecFromMimeType(mimeType: String?): String? =
+    CODECS_ATTR_REGEX.find(mimeType.orEmpty())?.groupValues?.getOrNull(1)?.takeIf { it.isNotBlank() }
+
+private data class InnerTubeProbeResult(
+    val bundle: SyncedVideoStreamBundle? = null,
+    val rateLimitedOrBlocked: Boolean = false,
+    val noResponseError: IOException? = null,
+)
+
 /** Higher is better for the same resolution: H.264 is the one every phone decodes well. */
 internal fun videoCodecPreference(codec: String?): Int {
     val value = codec.orEmpty().lowercase()
@@ -102,10 +115,12 @@ class YouTubeStreamExtractor @Inject constructor(
         initialize()
 
         // 1. Try fast token-free InnerTube ANDROID_VR client (unbounded playback across all ranges)
-        resolveVideoStreamBundleWithAndroidVrClient(videoId, now)?.let { return@withContext it }
+        val vrResult = resolveVideoStreamBundleWithAndroidVrClient(videoId, now)
+        vrResult.bundle?.let { return@withContext it }
 
         // 2. Try VISIONOS client fallback
-        resolveVideoStreamBundleWithVisionOsClient(videoId, now)?.let { return@withContext it }
+        val visionResult = resolveVideoStreamBundleWithVisionOsClient(videoId, now)
+        visionResult.bundle?.let { return@withContext it }
 
         // 3. Fall back to NewPipeExtractor
         val info = try {
@@ -113,6 +128,12 @@ class YouTubeStreamExtractor @Inject constructor(
         } catch (error: kotlinx.coroutines.CancellationException) {
             throw error
         } catch (error: Exception) {
+            val isRateLimited = vrResult.rateLimitedOrBlocked ||
+                visionResult.rateLimitedOrBlocked ||
+                isRateLimitOrBotError(error)
+            if (isRateLimited || vrResult.noResponseError != null || visionResult.noResponseError != null) {
+                throw YouTubeRateLimitedException("YouTube rate-limited or unreachable for $videoId", error)
+            }
             throw IOException("YouTube video stream extraction failed for $videoId", error)
         }
 
@@ -181,248 +202,234 @@ class YouTubeStreamExtractor @Inject constructor(
     private suspend fun resolveVideoStreamBundleWithAndroidVrClient(
         videoId: String,
         now: Long,
-    ): SyncedVideoStreamBundle? = withContext(Dispatchers.IO) {
-        runCatching {
-            val jsonBody = """
-                {
-                    "context": {
-                        "client": {
-                            "clientName": "ANDROID_VR",
-                            "clientVersion": "1.60.19",
-                            "deviceMake": "Oculus",
-                            "deviceModel": "Quest 3",
-                            "osName": "Android",
-                            "osVersion": "12",
-                            "androidSdkVersion": "32",
-                            "hl": "en",
-                            "gl": "US"
-                        }
-                    },
-                    "videoId": "$videoId",
-                    "contentCheckOk": true,
-                    "racyCheckOk": true
-                }
-            """.trimIndent()
-
-            val request = okhttp3.Request.Builder()
-                .url("https://www.youtube.com/youtubei/v1/player?key=AIzaSyD-p045F_WzU-vA_YgX20SCx4KAo&prettyPrint=false")
-                .post(jsonBody.toRequestBody("application/json".toMediaType()))
-                .header("User-Agent", ANDROID_VR_USER_AGENT)
-                .header("X-YouTube-Client-Name", "28")
-                .header("X-YouTube-Client-Version", "1.60.19")
-                .header("Origin", YOUTUBE_ORIGIN)
-                .header("Referer", "$YOUTUBE_ORIGIN/")
-                .build()
-
-            val root = http.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) return@runCatching null
-                val bodyStr = response.body?.string() ?: return@runCatching null
-                JSONObject(bodyStr)
-            }
-
-            val status = root.optJSONObject("playabilityStatus")?.optString("status").orEmpty()
-            if (!status.equals("OK", ignoreCase = true)) return@runCatching null
-
-            val streamingData = root.optJSONObject("streamingData") ?: return@runCatching null
-            val adaptive = streamingData.optJSONArray("adaptiveFormats") ?: return@runCatching null
-            val durationSec = root.optJSONObject("videoDetails")?.optString("lengthSeconds")?.toLongOrNull() ?: 0L
-
-            var pairedAudioUrl: String? = null
-            var bestAudioBitrate = 0
-            val extractedStreams = mutableListOf<YouTubeVideoStream>()
-            for (i in 0 until adaptive.length()) {
-                val f = adaptive.optJSONObject(i) ?: continue
-                val mime = f.optString("mimeType")
-                if (mime.contains("audio", ignoreCase = true)) {
-                    val aUrl = f.optString("url").takeIf { it.isNotBlank() } ?: continue
-                    val aBitrate = f.optInt("bitrate", 0)
-                    if (aBitrate > bestAudioBitrate || (mime.contains("opus", ignoreCase = true) && pairedAudioUrl == null)) {
-                        bestAudioBitrate = aBitrate
-                        pairedAudioUrl = aUrl
+    ): InnerTubeProbeResult = resolveVideoStreamBundleWithInnerTube(
+        videoId = videoId,
+        now = now,
+        apiUrl = "https://www.youtube.com/youtubei/v1/player?key=AIzaSyD-p045F_WzU-vA_YgX20SCx4KAo&prettyPrint=false",
+        jsonBody = """
+            {
+                "context": {
+                    "client": {
+                        "clientName": "ANDROID_VR",
+                        "clientVersion": "1.60.19",
+                        "deviceMake": "Oculus",
+                        "deviceModel": "Quest 3",
+                        "osName": "Android",
+                        "osVersion": "12",
+                        "androidSdkVersion": "32",
+                        "hl": "en",
+                        "gl": "US"
                     }
-                    continue
-                }
-                if (!mime.contains("video", ignoreCase = true)) continue
-                val streamUrl = f.optString("url").takeIf { it.isNotBlank() } ?: continue
-                val height = f.optInt("height", 0).takeIf { it > 0 }
-                    ?: parseResolutionHeight(f.optString("qualityLabel"), 0)
-                val width = f.optInt("width", 0).takeIf { it > 0 }
-                val bitrate = f.optInt("bitrate", 0)
-
-                extractedStreams += YouTubeVideoStream(
-                    videoId = videoId,
-                    url = streamUrl,
-                    itag = f.optInt("itag", 0).takeIf { it > 0 },
-                    resolution = f.optString("qualityLabel").ifBlank { "${height}p" },
-                    height = height,
-                    width = width,
-                    bitrate = bitrate,
-                    mimeType = mime.substringBefore(";"),
-                    durationMs = durationSec.takeIf { it > 0 }?.times(1_000L),
-                    expiresAtEpochMs = now + 5 * 60 * 60 * 1000L,
-                    requestHeaders = mapOf(
-                        "User-Agent" to ANDROID_VR_USER_AGENT,
-                        "Origin" to YOUTUBE_ORIGIN,
-                        "Referer" to "$YOUTUBE_ORIGIN/",
-                    ),
-                )
+                },
+                "videoId": "$videoId",
+                "contentCheckOk": true,
+                "racyCheckOk": true
             }
-            if (extractedStreams.isEmpty()) return@runCatching null
-
-            val streamsByHeight = extractedStreams
-                .filter { (it.height ?: 0) > 0 }
-                .groupBy { it.height!! }
-                .mapValues { (_, streams) ->
-                    streams.maxWithOrNull(
-                        compareBy<YouTubeVideoStream> {
-                            if (it.mimeType?.contains("mp4", ignoreCase = true) == true) 1 else 0
-                        }.thenBy { it.bitrate ?: 0 }
-                    )!!
-                }
-
-            val availableStreams = streamsByHeight.keys.sortedDescending().map { streamsByHeight[it]!! }
-            if (availableStreams.isEmpty()) return@runCatching null
-
-            val defaultStream = availableStreams.firstOrNull { it.height == 720 }
-                ?: availableStreams.firstOrNull { it.height == 1080 }
-                ?: availableStreams.first()
-
-            SyncedVideoStreamBundle(
-                videoId = videoId,
-                defaultStream = defaultStream,
-                availableStreams = availableStreams,
-                pairedAudioStreamUrl = pairedAudioUrl,
-                pairedAudioHeaders = mapOf(
-                    "User-Agent" to ANDROID_VR_USER_AGENT,
-                    "Origin" to YOUTUBE_ORIGIN,
-                    "Referer" to "$YOUTUBE_ORIGIN/",
-                ),
-                clientName = "ANDROID_VR",
-            )
-        }.getOrNull()
-    }
+        """.trimIndent(),
+        userAgent = ANDROID_VR_USER_AGENT,
+        clientNameHeader = "28",
+        clientVersionHeader = "1.60.19",
+        clientLabel = "ANDROID_VR",
+    )
 
     private suspend fun resolveVideoStreamBundleWithVisionOsClient(
         videoId: String,
         now: Long,
-    ): SyncedVideoStreamBundle? = withContext(Dispatchers.IO) {
-        runCatching {
-            val jsonBody = """
-                {
-                    "context": {
-                        "client": {
-                            "clientName": "VISIONOS",
-                            "clientVersion": "0.1",
-                            "deviceMake": "Apple",
-                            "deviceModel": "RealityDevice14,1",
-                            "osName": "visionOS",
-                            "osVersion": "1.3.21O771",
-                            "hl": "en",
-                            "gl": "US"
-                        }
-                    },
-                    "videoId": "$videoId",
-                    "contentCheckOk": true,
-                    "racyCheckOk": true
-                }
-            """.trimIndent()
+    ): InnerTubeProbeResult = resolveVideoStreamBundleWithInnerTube(
+        videoId = videoId,
+        now = now,
+        apiUrl = "https://www.youtube.com/youtubei/v1/player?key=AIzaSyB-63vPrdThhKuerbB2N_l7Kwwcxj6yUAc&prettyPrint=false",
+        jsonBody = """
+            {
+                "context": {
+                    "client": {
+                        "clientName": "VISIONOS",
+                        "clientVersion": "0.1",
+                        "deviceMake": "Apple",
+                        "deviceModel": "RealityDevice14,1",
+                        "osName": "visionOS",
+                        "osVersion": "1.3.21O771",
+                        "hl": "en",
+                        "gl": "US"
+                    }
+                },
+                "videoId": "$videoId",
+                "contentCheckOk": true,
+                "racyCheckOk": true
+            }
+        """.trimIndent(),
+        userAgent = VISIONOS_USER_AGENT,
+        clientNameHeader = "101",
+        clientVersionHeader = "0.1",
+        clientLabel = "VISIONOS",
+    )
 
+    private suspend fun resolveVideoStreamBundleWithInnerTube(
+        videoId: String,
+        now: Long,
+        apiUrl: String,
+        jsonBody: String,
+        userAgent: String,
+        clientNameHeader: String,
+        clientVersionHeader: String,
+        clientLabel: String,
+    ): InnerTubeProbeResult = withContext(Dispatchers.IO) {
+        try {
             val request = okhttp3.Request.Builder()
-                .url("https://www.youtube.com/youtubei/v1/player?key=AIzaSyB-63vPrdThhKuerbB2N_l7Kwwcxj6yUAc&prettyPrint=false")
+                .url(apiUrl)
                 .post(jsonBody.toRequestBody("application/json".toMediaType()))
-                .header("User-Agent", VISIONOS_USER_AGENT)
-                .header("X-YouTube-Client-Name", "101")
-                .header("X-YouTube-Client-Version", "0.1")
+                .header("User-Agent", userAgent)
+                .header("X-YouTube-Client-Name", clientNameHeader)
+                .header("X-YouTube-Client-Version", clientVersionHeader)
                 .header("Origin", YOUTUBE_ORIGIN)
                 .header("Referer", "$YOUTUBE_ORIGIN/")
                 .build()
 
-            val root = http.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) return@runCatching null
-                val bodyStr = response.body?.string() ?: return@runCatching null
-                JSONObject(bodyStr)
+            val (httpCode, bodyStr) = http.newCall(request).execute().use { response ->
+                response.code to response.body?.string()
+            }
+            if (httpCode == 429 || httpCode == 403 || bodyStr.isNullOrBlank() || httpCode !in 200..299) {
+                return@withContext InnerTubeProbeResult(rateLimitedOrBlocked = httpCode == 429 || httpCode == 403 || bodyStr.isNullOrBlank())
             }
 
-            val status = root.optJSONObject("playabilityStatus")?.optString("status").orEmpty()
-            if (!status.equals("OK", ignoreCase = true)) return@runCatching null
-
-            val streamingData = root.optJSONObject("streamingData") ?: return@runCatching null
-            val adaptive = streamingData.optJSONArray("adaptiveFormats") ?: return@runCatching null
-            val durationSec = root.optJSONObject("videoDetails")?.optString("lengthSeconds")?.toLongOrNull() ?: 0L
-
-            var pairedAudioUrl: String? = null
-            var bestAudioBitrate = 0
-            val extractedStreams = mutableListOf<YouTubeVideoStream>()
-            for (i in 0 until adaptive.length()) {
-                val f = adaptive.optJSONObject(i) ?: continue
-                val mime = f.optString("mimeType")
-                if (mime.contains("audio", ignoreCase = true)) {
-                    val aUrl = f.optString("url").takeIf { it.isNotBlank() } ?: continue
-                    val aBitrate = f.optInt("bitrate", 0)
-                    if (aBitrate > bestAudioBitrate || (mime.contains("opus", ignoreCase = true) && pairedAudioUrl == null)) {
-                        bestAudioBitrate = aBitrate
-                        pairedAudioUrl = aUrl
-                    }
-                    continue
-                }
-                if (!mime.contains("video", ignoreCase = true)) continue
-                val streamUrl = f.optString("url").takeIf { it.isNotBlank() } ?: continue
-                val height = f.optInt("height", 0).takeIf { it > 0 }
-                    ?: parseResolutionHeight(f.optString("qualityLabel"), 0)
-                val width = f.optInt("width", 0).takeIf { it > 0 }
-                val bitrate = f.optInt("bitrate", 0)
-
-                extractedStreams += YouTubeVideoStream(
-                    videoId = videoId,
-                    url = streamUrl,
-                    itag = f.optInt("itag", 0).takeIf { it > 0 },
-                    resolution = f.optString("qualityLabel").ifBlank { "${height}p" },
-                    height = height,
-                    width = width,
-                    bitrate = bitrate,
-                    mimeType = mime.substringBefore(";"),
-                    durationMs = durationSec.takeIf { it > 0 }?.times(1_000L),
-                    expiresAtEpochMs = now + 5 * 60 * 60 * 1000L,
-                    requestHeaders = mapOf(
-                        "User-Agent" to VISIONOS_USER_AGENT,
-                        "Origin" to YOUTUBE_ORIGIN,
-                        "Referer" to "$YOUTUBE_ORIGIN/",
-                    ),
-                )
+            val root = JSONObject(bodyStr)
+            val playability = root.optJSONObject("playabilityStatus")
+            val status = playability?.optString("status").orEmpty()
+            val reason = playability?.optString("reason").orEmpty()
+            if (!status.equals("OK", ignoreCase = true)) {
+                val blocked = status.equals("LOGIN_REQUIRED", ignoreCase = true) ||
+                    reason.contains("bot", ignoreCase = true) ||
+                    reason.contains("sign in", ignoreCase = true) ||
+                    reason.contains("rate", ignoreCase = true) ||
+                    reason.contains("too many", ignoreCase = true)
+                return@withContext InnerTubeProbeResult(rateLimitedOrBlocked = blocked)
             }
-            if (extractedStreams.isEmpty()) return@runCatching null
 
-            val streamsByHeight = extractedStreams
-                .filter { (it.height ?: 0) > 0 }
-                .groupBy { it.height!! }
-                .mapValues { (_, streams) ->
-                    streams.maxWithOrNull(
-                        compareBy<YouTubeVideoStream> {
-                            if (it.mimeType?.contains("mp4", ignoreCase = true) == true) 1 else 0
-                        }.thenBy { it.bitrate ?: 0 }
-                    )!!
-                }
-
-            val availableStreams = streamsByHeight.keys.sortedDescending().map { streamsByHeight[it]!! }
-            if (availableStreams.isEmpty()) return@runCatching null
-
-            val defaultStream = availableStreams.firstOrNull { it.height == 720 }
-                ?: availableStreams.firstOrNull { it.height == 1080 }
-                ?: availableStreams.first()
-
-            SyncedVideoStreamBundle(
+            val bundle = parseInnerTubeAdaptiveBundle(
                 videoId = videoId,
-                defaultStream = defaultStream,
-                availableStreams = availableStreams,
-                pairedAudioStreamUrl = pairedAudioUrl,
-                pairedAudioHeaders = mapOf(
-                    "User-Agent" to VISIONOS_USER_AGENT,
+                root = root,
+                now = now,
+                userAgent = userAgent,
+                clientLabel = clientLabel,
+            )
+            InnerTubeProbeResult(bundle = bundle)
+        } catch (error: IOException) {
+            InnerTubeProbeResult(noResponseError = error)
+        } catch (error: Exception) {
+            InnerTubeProbeResult()
+        }
+    }
+
+    internal fun parseInnerTubeAdaptiveBundle(
+        videoId: String,
+        root: JSONObject,
+        now: Long,
+        userAgent: String,
+        clientLabel: String,
+    ): SyncedVideoStreamBundle? {
+        val streamingData = root.optJSONObject("streamingData") ?: return null
+        val adaptive = streamingData.optJSONArray("adaptiveFormats") ?: return null
+        val durationSec = root.optJSONObject("videoDetails")?.optString("lengthSeconds")?.toLongOrNull() ?: 0L
+
+        var pairedAudioUrl: String? = null
+        var bestAudioBitrate = 0
+        val extractedStreams = mutableListOf<YouTubeVideoStream>()
+        for (i in 0 until adaptive.length()) {
+            val f = adaptive.optJSONObject(i) ?: continue
+            val mime = f.optString("mimeType")
+            if (mime.contains("audio", ignoreCase = true)) {
+                val aUrl = f.optString("url").takeIf { it.isNotBlank() } ?: continue
+                val aBitrate = f.optInt("bitrate", 0)
+                if (aBitrate > bestAudioBitrate || (mime.contains("opus", ignoreCase = true) && pairedAudioUrl == null)) {
+                    bestAudioBitrate = aBitrate
+                    pairedAudioUrl = aUrl
+                }
+                continue
+            }
+            if (!mime.contains("video", ignoreCase = true)) continue
+            val streamUrl = f.optString("url").takeIf { it.isNotBlank() } ?: continue
+            val height = f.optInt("height", 0).takeIf { it > 0 }
+                ?: parseResolutionHeight(f.optString("qualityLabel"), 0)
+            if (height <= 0) continue
+            val width = f.optInt("width", 0).takeIf { it > 0 }
+            val codec = extractCodecFromMimeType(mime)
+            val bitrate = f.optInt("bitrate", 0)
+
+            extractedStreams += YouTubeVideoStream(
+                videoId = videoId,
+                url = streamUrl,
+                itag = f.optInt("itag", 0).takeIf { it > 0 },
+                codec = codec,
+                resolution = f.optString("qualityLabel").ifBlank { "${height}p" },
+                height = height,
+                width = width,
+                bitrate = bitrate,
+                mimeType = mime.substringBefore(";"),
+                durationMs = durationSec.takeIf { it > 0 }?.times(1_000L),
+                expiresAtEpochMs = now + 5 * 60 * 60 * 1000L,
+                requestHeaders = mapOf(
+                    "User-Agent" to userAgent,
                     "Origin" to YOUTUBE_ORIGIN,
                     "Referer" to "$YOUTUBE_ORIGIN/",
                 ),
-                clientName = "VISIONOS",
             )
-        }.getOrNull()
+        }
+        if (extractedStreams.isEmpty()) return null
+
+        val decodable = extractedStreams.filter {
+            VideoDecoderSupport.canDecode(it.codec, it.width ?: 0, it.height ?: 0)
+        }.ifEmpty { extractedStreams }
+
+        val streamsByHeight = decodable
+            .groupBy { it.height!! }
+            .mapValues { (_, streams) ->
+                streams.maxWithOrNull(
+                    compareBy<YouTubeVideoStream> { videoCodecPreference(it.codec) }
+                        .thenBy { if (it.mimeType?.contains("mp4", ignoreCase = true) == true) 1 else 0 }
+                        .thenBy { it.bitrate ?: 0 }
+                )!!
+            }
+
+        val availableStreams = streamsByHeight.keys.sortedDescending().map { streamsByHeight[it]!! }
+        if (availableStreams.isEmpty()) return null
+
+        val defaultStream = availableStreams.firstOrNull { it.height == 720 }
+            ?: availableStreams.firstOrNull { it.height == 1080 }
+            ?: availableStreams.first()
+
+        return SyncedVideoStreamBundle(
+            videoId = videoId,
+            defaultStream = defaultStream,
+            availableStreams = availableStreams,
+            pairedAudioStreamUrl = pairedAudioUrl,
+            pairedAudioHeaders = mapOf(
+                "User-Agent" to userAgent,
+                "Origin" to YOUTUBE_ORIGIN,
+                "Referer" to "$YOUTUBE_ORIGIN/",
+            ),
+            clientName = clientLabel,
+        )
+    }
+
+    private fun isRateLimitOrBotError(error: Throwable?): Boolean {
+        var current = error
+        while (current != null) {
+            val msg = current.message.orEmpty()
+            if (
+                msg.contains("429") ||
+                msg.contains("403") ||
+                msg.contains("bot", ignoreCase = true) ||
+                msg.contains("sign in", ignoreCase = true) ||
+                msg.contains("captcha", ignoreCase = true) ||
+                msg.contains("rate limit", ignoreCase = true) ||
+                msg.contains("LOGIN_REQUIRED", ignoreCase = true) ||
+                current.javaClass.simpleName.contains("ReCaptcha", ignoreCase = true)
+            ) {
+                return true
+            }
+            current = current.cause
+        }
+        return false
     }
 
     data class SubtitleTrackInfo(
@@ -449,11 +456,11 @@ class YouTubeStreamExtractor @Inject constructor(
         }.getOrDefault(emptyList())
     }
 
-    suspend fun searchVideos(query: String, limit: Int = 15): List<RawVideoResult> = withContext(Dispatchers.IO) {
+    suspend fun searchVideosChecked(query: String, limit: Int = 15): List<RawVideoResult> = withContext(Dispatchers.IO) {
         if (query.isBlank()) return@withContext emptyList()
-        // Query YouTube Web search
         val candidates = mutableListOf<RawVideoResult>()
-        runCatching {
+        var primaryFailure: Throwable? = null
+        try {
             val jsonBody = """
                 {
                     "context": {
@@ -475,16 +482,26 @@ class YouTubeStreamExtractor @Inject constructor(
                 .build()
 
             http.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) return@use
-                val body = response.body?.string() ?: return@use
-                val root = JSONObject(body)
-                parseVideoRenderers(root, candidates, limit)
+                if (!response.isSuccessful) {
+                    primaryFailure = YouTubeRateLimitedException("YouTube search HTTP ${response.code}")
+                } else {
+                    val body = response.body?.string()
+                    if (body.isNullOrBlank()) {
+                        primaryFailure = YouTubeRateLimitedException("Empty response from YouTube search")
+                    } else {
+                        parseVideoRenderers(JSONObject(body), candidates, limit)
+                    }
+                }
             }
+        } catch (error: IOException) {
+            primaryFailure = YouTubeRateLimitedException("No response from YouTube search", error)
+        } catch (error: Exception) {
+            primaryFailure = error
         }
 
-        // Fallback to NewPipe search if needed
+        var fallbackFailure: Throwable? = null
         if (candidates.isEmpty()) {
-            runCatching {
+            try {
                 initialize()
                 val searchInfo = org.schabi.newpipe.extractor.search.SearchInfo.getInfo(
                     ServiceList.YouTube,
@@ -503,10 +520,21 @@ class YouTubeStreamExtractor @Inject constructor(
                         )
                     }
                 }
+            } catch (error: Exception) {
+                fallbackFailure = error
             }
+        }
+        if (candidates.isEmpty() && (primaryFailure != null || fallbackFailure != null)) {
+            throw YouTubeRateLimitedException(
+                "YouTube search unavailable or rate-limited",
+                primaryFailure ?: fallbackFailure
+            )
         }
         candidates.distinctBy { it.videoId }.take(limit)
     }
+
+    suspend fun searchVideos(query: String, limit: Int = 15): List<RawVideoResult> =
+        runCatching { searchVideosChecked(query, limit) }.getOrDefault(emptyList())
 
     private fun parseVideoRenderers(obj: Any?, out: MutableList<RawVideoResult>, limit: Int) {
         if (out.size >= limit) return

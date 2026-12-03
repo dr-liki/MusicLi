@@ -231,7 +231,7 @@ internal fun UnifiedPlayerSongInfoLayer(
                 },
                 onNavigateToAlbum = { onNavigateToAlbum(liveSong) },
                 onNavigateToArtist = { onNavigateToArtist(liveSong) },
-                onNavigateToExploreArtist = if (liveSong.isExploreStream) { artistName ->
+                onNavigateToExploreArtist = if (liveSong.isExploreStream || liveSong.artistId <= 0L) { artistName ->
                     onDismissSongInfo()
                     playerViewModel.triggerExploreArtistNavigation(
                         saavnSongId = liveSong.saavnId,

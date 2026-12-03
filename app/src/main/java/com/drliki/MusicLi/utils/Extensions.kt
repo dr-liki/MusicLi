@@ -85,6 +85,20 @@ private const val ESCAPE_PLACEHOLDER = "\u0000ESCAPED\u0000"
  */
 val DEFAULT_WORD_DELIMITERS = listOf("featuring", "feat.", "feat", "ft.", "ft", "vs.", "vs", "versus", "with", "prod.", "prod")
 
+private val STREAMING_ARTIST_CHAR_DELIMITERS = listOf(",", "&", ";", "/")
+
+/**
+ * Splits a display artist string (e.g. `"Artist A, Artist B & Artist C feat. D"`) into unique
+ * trimmed artist names while filtering out blank entries and `"<unknown>"` placeholders.
+ */
+fun splitStreamingArtistNames(rawArtist: String): List<String> {
+    if (rawArtist.isBlank()) return emptyList()
+    return rawArtist
+        .splitArtistsByDelimiters(STREAMING_ARTIST_CHAR_DELIMITERS, DEFAULT_WORD_DELIMITERS)
+        .filter { it.isNotBlank() && !it.equals("<unknown>", ignoreCase = true) }
+        .distinct()
+}
+
 /**
  * Splits an artist string by the given character delimiters and word delimiters,
  * respecting escaped delimiters.

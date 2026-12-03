@@ -82,6 +82,26 @@ class SongInfoBottomSheetViewModelTest {
         }
     }
 
+    @Test
+    fun `loadArtistsForSong splits multi-artist streaming strings into synthetic explore artists`() {
+        val multiArtistStream = song(path = "", contentUri = "https://aac.saavncdn.com/track.mp4")
+            .copy(
+                id = "saavn_multi1",
+                artist = "Anirudh Ravichander, Jonita Gandhi feat. Badshah",
+                artistId = -1L,
+            )
+
+        viewModel.loadArtistsForSong(multiArtistStream)
+
+        val resolved = viewModel.resolvedArtists.value
+        assertThat(resolved.map { it.name }).containsExactly(
+            "Anirudh Ravichander",
+            "Jonita Gandhi",
+            "Badshah",
+        ).inOrder()
+        assertThat(resolved.all { it.id <= 0L && it.songCount == 0 }).isTrue()
+    }
+
     private fun song(path: String, contentUri: String) = Song(
         id = "1",
         title = "Song",

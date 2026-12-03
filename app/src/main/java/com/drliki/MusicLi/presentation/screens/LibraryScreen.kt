@@ -6,6 +6,7 @@ import com.drliki.MusicLi.presentation.components.MusicLiDialog
 import com.drliki.MusicLi.ui.theme.withInterfaceFont
 
 import com.drliki.MusicLi.presentation.components.scoped.navigateToSongAlbum
+import com.drliki.MusicLi.presentation.components.scoped.navigateToSongArtist
 import com.drliki.MusicLi.presentation.navigation.navigateSafely
 import com.drliki.MusicLi.presentation.navigation.navigateSafelyReplacing
 
@@ -1895,16 +1896,20 @@ fun LibraryScreen(
                     showSongInfoBottomSheet = false
                 },
                 onNavigateToArtist = {
-                    navController.navigateSafelyReplacing(
-                        route = Screen.ArtistDetail.createRoute(currentSong.artistId),
-                        patternToPop = Screen.ArtistDetail.route
-                    )
+                    navigateToSongArtist(currentSong, navController, playerViewModel)
                     showSongInfoBottomSheet = false
                 },
                 onNavigateToArtistById = { artistId ->
-                    navController.navigateSafelyReplacing(
-                        route = Screen.ArtistDetail.createRoute(artistId),
-                        patternToPop = Screen.ArtistDetail.route
+                    navigateToSongArtist(currentSong, navController, playerViewModel, artistId = artistId)
+                    showSongInfoBottomSheet = false
+                },
+                onNavigateToExploreArtist = { artistName ->
+                    navigateToSongArtist(
+                        currentSong,
+                        navController,
+                        playerViewModel,
+                        artistId = -1L,
+                        artistName = artistName
                     )
                     showSongInfoBottomSheet = false
                 },

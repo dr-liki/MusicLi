@@ -385,6 +385,92 @@ class StatsViewModelTest {
         assertThat(viewModel.findStreamedSaavnIdForArtist("Artist One")).isEqualTo("hist1")
     }
 
+    @Test
+    fun `stats refresh flow clears cached songs and resolves newly arrived streamed metadata`() = runTest {
+        val streamed = song("saavn_new1").copy(artist = "Streamed Refresh Artist")
+        events = listOf(playThisWeek("s1"), playThisWeek("saavn_new1"))
+        library = listOf(song("s1"))
+
+        val viewModel = createViewModel()
+        assertThat(viewModel.findStreamedSaavnIdForArtist("Streamed Refresh Artist")).isNull()
+
+        library = listOf(song("s1"), streamed)
+        refreshVersion.update { it + 1 }
+
+        assertThat(viewModel.findStreamedSaavnIdForArtist("Streamed Refresh Artist")).isEqualTo("new1")
+    }
+
+    @Test
+    fun `transient network failure during historical backfill does not blacklist song for future attempts`() = runTest {
+        events = listOf(playThisWeek("saavn_retry1"))
+        library = emptyList()
+
+        val resolvedExplore = ExploreSong(
+            id = "retry1",
+            title = "Retry Song",
+            artist = "Retry Artist",
+            albumArtist = "Retry Artist",
+            albumId = "alb_r1",
+            albumName = "Retry Album",
+            year = 2026,
+            releaseDate = null,
+            durationSeconds = 190,
+            language = "tamil",
+            label = null,
+            copyright = null,
+            hasLyrics = false,
+            lyricsText = null,
+            artworkUrl = null,
+            thumbnailUrl = null,
+            streamUrlsByQuality = mapOf(320 to "https://example.invalid/retry1.mp4"),
+            saavnUrl = null,
+        )
+        var attempts = 0
+        var allowSuccess = false
+        val exploreRepository = mockk<ExploreRepository> {
+            coEvery { resolveSong("retry1", includeLyrics = false) } coAnswers {
+                attempts++
+                if (!allowSuccess) {
+                    Result.failure(java.io.IOException("Temporary timeout"))
+                } else {
+                    Result.success(resolvedExplore)
+                }
+            }
+        }
+        val userPrefs = mockk<UserPreferencesRepository> {
+            every { exploreStreamQualityFlow } returns flowOf(320)
+        }
+        coEvery { playbackStatsRepository.loadPlaybackHistory(any()) } returns emptyList()
+        coEvery { playbackStatsRepository.saveStreamedSongSnapshots(any()) } just runs
+
+        val viewModel = StatsViewModel(
+            playbackStatsRepository = playbackStatsRepository,
+            musicRepository = musicRepository,
+            artistImageRepository = artistImageRepository,
+            dispatchers = dispatchers,
+            exploreRepository = exploreRepository,
+            userPreferencesRepository = userPrefs,
+        )
+
+        // Initial init() loads fail with transient IOException -> must NOT permanently blacklist
+        coVerify(timeout = 1500, atLeast = 1) { exploreRepository.resolveSong("retry1", includeLyrics = false) }
+        coVerify(exactly = 0) { playbackStatsRepository.saveStreamedSongSnapshots(any()) }
+        val failuresBeforeRecovery = attempts
+
+        // Recover network and trigger another loadSongs() pass -> retries and saves snapshot
+        allowSuccess = true
+        viewModel.findStreamedSaavnIdForArtist("Retry Artist")
+        coVerify(timeout = 1500, atLeast = failuresBeforeRecovery + 1) {
+            exploreRepository.resolveSong("retry1", includeLyrics = false)
+        }
+        coVerify(timeout = 1500, exactly = 1) {
+            playbackStatsRepository.saveStreamedSongSnapshots(match { list ->
+                list.singleOrNull()?.songId == "saavn_retry1" &&
+                    list.singleOrNull()?.artist == "Retry Artist"
+            })
+        }
+    }
+
     private fun createViewModel() = StatsViewModel(
         playbackStatsRepository = playbackStatsRepository,
         musicRepository = musicRepository,

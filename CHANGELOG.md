@@ -4,6 +4,20 @@ All notable changes to PixelPlayerOSS will be documented in this file.
 
 ## [Unreleased]
 
+## [1.4.1] - 2026-12-03
+
+### Added
+- **Horizontal Play Queue locate button**: Added a circular locate icon (`MyLocation`) to the left of `OPEN` in Home's Play queue header that smoothly scrolls the horizontal queue so the currently playing track aligns on the left.
+- **Multi-artist picker & Explore routing in streaming Song Info**: Tapping Artists on multi-artist streaming tracks now opens the Pick an Artist sheet across all screens (with `"Open in Explore"` labels on synthetic streaming rows) and routes selected artists straight to Explore.
+- **Clear Synced Video status prompts**: Added dedicated offline, YouTube rate-limit, and video-stream-ended messages above the **Retry** and **Choose Video** buttons in both inline and fullscreen video views, with clean restart or backward-seek auto-resume after stream end.
+
+### Fixed
+- **Official music video codec & candidate selection**: Prioritized H.264 (`avc1`) decoded streams over VP9/HEVC/AV1 in YouTube InnerTube resolution and expanded official label channels (`Think Music India`, etc.) with stronger static `- Topic` / `Audio` / `Lyrical` penalties so official music videos play actual video instead of static images.
+- **Explore → Home bottom bar bug**: Fixed returning from Explore after being redirected from another screen/sheet so tapping Home in the bottom bar opens Home properly instead of reopening Explore.
+- **Now Playing top-bar button symmetry**: Matched the left collapse down-arrow button (`38.dp` circle, `20.dp` icon) to the four right top-bar action buttons.
+- **Listening Stats metadata for streamed songs**: Eliminated stale `cachedSongs`, ensured snapshot writes complete before playback stats record/refresh, removed the 25-track backfill limit with retry on transient network errors, and mapped untagged Navidrome/Jellyfin streams to `"Streaming / Subsonic"` and `"Streaming / Jellyfin"`.
+- **In-app Alpha/Stable update path**: Updated `UpdateChannel` gating so switching `Stable -> Alpha` only offers alphas strictly newer than the installed stable version while upcoming `1.4.1` builds upgrade cleanly across channels.
+
 ## [1.4.0] - 2026-12-03
 
 Consolidates all Explore UI/UX, romanization, and direct JioSaavn networking improvements from `1.3.1`–`1.3.2` alphas alongside full streaming recognition across stats and ListenBrainz.

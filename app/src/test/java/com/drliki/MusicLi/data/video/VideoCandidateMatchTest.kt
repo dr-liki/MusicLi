@@ -88,4 +88,45 @@ class VideoCandidateMatchTest {
         assertTrue(queryWithoutGenre.contains("4K"))
         assertTrue(queryWithoutGenre.contains("8K"))
     }
+
+    @Test
+    fun extractsCodecsAndPrioritizesAvc1OverVp9HevcAndAv1() {
+        assertEquals("avc1.640028", extractCodecFromMimeType("""video/mp4; codecs="avc1.640028""""))
+        assertEquals("av01.0.08M.08", extractCodecFromMimeType("""video/mp4; codecs="av01.0.08M.08""""))
+        assertNull(extractCodecFromMimeType("video/mp4"))
+
+        assertTrue(videoCodecPreference("avc1.640028") > videoCodecPreference("vp09.00.41.08"))
+        assertTrue(videoCodecPreference("vp09.00.41.08") > videoCodecPreference("hev1.1.6.L120.B0"))
+        assertTrue(videoCodecPreference("hev1.1.6.L120.B0") > videoCodecPreference("av01.0.08M.08"))
+    }
+
+    @Test
+    fun officialLabelMusicVideoOutscoresStaticTopicAndLyricUploads() {
+        val official = scoreVideoCandidate(
+            candidateTitle = "@SaiAbhyankkar - Radhimaa (Music Video) | Think Indie",
+            candidateArtist = "Think Music India",
+            candidateDurationSec = 210,
+            wantedTitle = "Radhimaa",
+            wantedArtist = "Sai Abhyankkar",
+            expectedDurationMs = 205_000L,
+        )!!
+        val topicUpload = scoreVideoCandidate(
+            candidateTitle = "Radhimaa",
+            candidateArtist = "Sai Abhyankkar - Topic",
+            candidateDurationSec = 205,
+            wantedTitle = "Radhimaa",
+            wantedArtist = "Sai Abhyankkar",
+            expectedDurationMs = 205_000L,
+        )
+        val lyricalUpload = scoreVideoCandidate(
+            candidateTitle = "Radhimaa (Official Lyric Video)",
+            candidateArtist = "Think Music India",
+            candidateDurationSec = 205,
+            wantedTitle = "Radhimaa",
+            wantedArtist = "Sai Abhyankkar",
+            expectedDurationMs = 205_000L,
+        )
+        assertTrue(topicUpload == null || official > topicUpload)
+        assertTrue(lyricalUpload == null || official > lyricalUpload)
+    }
 }

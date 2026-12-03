@@ -91,6 +91,13 @@ class AppReleaseSourceTest {
         assertThat(UpdateChannel.ofVersionName("1.0.0-pr.137.ba94188")).isEqualTo(UpdateChannel.ALPHA)
     }
 
+    @Test
+    fun `switching stable to alpha skips same-base alphas and offers newer base alphas`() {
+        assertThat(alphaRelease("1.4.0-alpha.25").isNewerThan("1.4.0", installedVersionCode = 7)).isFalse()
+        assertThat(alphaRelease("1.4.1-alpha.26").isNewerThan("1.4.0", installedVersionCode = 7)).isTrue()
+        assertThat(stableRelease("1.4.1").isNewerThan("1.4.1-alpha.26", installedVersionCode = 800026)).isTrue()
+    }
+
     private fun stableRelease(versionName: String) = AppRelease(
         channel = UpdateChannel.STABLE,
         versionName = versionName,

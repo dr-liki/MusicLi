@@ -6,6 +6,7 @@ import com.drliki.MusicLi.data.explore.isExploreStream
 import com.drliki.MusicLi.data.explore.saavnId
 import com.drliki.MusicLi.presentation.components.rememberSwipeToQueue
 import com.drliki.MusicLi.presentation.components.scoped.navigateToSongAlbum
+import com.drliki.MusicLi.presentation.components.scoped.navigateToSongArtist
 import com.drliki.MusicLi.presentation.navigation.navigateSafely
 
 import com.drliki.MusicLi.utils.traceSection
@@ -330,15 +331,22 @@ fun RecentlyPlayedScreen(
                     showSongInfoBottomSheet = false
                 },
                 onNavigateToArtist = {
-                    if (song.artistId > 0L) {
-                        navController.navigateSafely(Screen.ArtistDetail.createRoute(song.artistId))
-                    } else if (song.isExploreStream) {
-                        playerViewModel.triggerExploreArtistNavigation(song.saavnId, song.artist)
-                    }
+                    navigateToSongArtist(song, navController, playerViewModel, replace = false)
                     showSongInfoBottomSheet = false
                 },
                 onNavigateToArtistById = { artistId ->
-                    navController.navigateSafely(Screen.ArtistDetail.createRoute(artistId))
+                    navigateToSongArtist(song, navController, playerViewModel, artistId = artistId, replace = false)
+                    showSongInfoBottomSheet = false
+                },
+                onNavigateToExploreArtist = { artistName ->
+                    navigateToSongArtist(
+                        song,
+                        navController,
+                        playerViewModel,
+                        artistId = -1L,
+                        artistName = artistName,
+                        replace = false
+                    )
                     showSongInfoBottomSheet = false
                 },
                 onNavigateToGenre = {

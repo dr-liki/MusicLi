@@ -471,6 +471,39 @@ class PlaybackStatsRepositoryTest {
         assertThat(summary.songs.single().songId).isEqualTo("saavn_abc123")
     }
 
+    @Test
+    fun `untagged navidrome and jellyfin streams use streaming genre fallbacks while tagged cloud streams preserve server genres`() {
+        val repository = createRepository()
+        val zoneId = ZoneId.systemDefault()
+        val start = LocalDate.of(2026, 4, 10)
+            .atTime(16, 0)
+            .atZone(zoneId)
+            .toInstant()
+            .toEpochMilli()
+
+        val navUntagged = song(songId = "navidrome_u1", artist = "Sub Artist", genre = null)
+        val jfUntagged = song(songId = "jellyfin_u1", artist = "Jf Artist", genre = "")
+        val navTagged = song(songId = "navidrome_t1", artist = "Rock Artist", genre = "Alt Rock")
+
+        val summary = repository.buildSummaryFromEvents(
+            range = StatsTimeRange.DAY,
+            songs = listOf(navUntagged, jfUntagged, navTagged),
+            allEvents = listOf(
+                event("navidrome_u1", startMillis = start, durationMs = 60_000L),
+                event("jellyfin_u1", startMillis = start + 70_000L, durationMs = 60_000L),
+                event("navidrome_t1", startMillis = start + 140_000L, durationMs = 60_000L),
+            ),
+            nowMillis = start + 210_000L,
+        )
+
+        assertThat(summary.topGenres.map { it.genre }).containsExactly(
+            PlaybackStatsRepository.STREAMING_SUBSONIC_GENRE,
+            PlaybackStatsRepository.STREAMING_JELLYFIN_GENRE,
+            "Alt Rock",
+        )
+        assertThat(summary.topGenres.map { it.genre }).doesNotContain(PlaybackStatsRepository.UNKNOWN_GENRE)
+    }
+
     private fun withDefaultLocale(locale: Locale, block: () -> Unit) {
         val previous = Locale.getDefault()
         Locale.setDefault(locale)

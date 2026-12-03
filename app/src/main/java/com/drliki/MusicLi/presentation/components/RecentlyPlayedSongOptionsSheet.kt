@@ -14,6 +14,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.util.UnstableApi
 import com.drliki.MusicLi.R
+import com.drliki.MusicLi.data.explore.saavnId
 import com.drliki.MusicLi.data.model.Song
 import com.drliki.MusicLi.presentation.viewmodel.PlayerViewModel
 import com.drliki.MusicLi.presentation.viewmodel.PlaylistViewModel
@@ -98,6 +99,10 @@ fun RecentlyPlayedSongOptionsSheet(
         },
         onNavigateToArtistById = { artistId ->
             onNavigateToArtist(artistId)
+            onDismiss()
+        },
+        onNavigateToExploreArtist = { artistName ->
+            playerViewModel.triggerExploreArtistNavigation(sheetSong.saavnId, artistName)
             onDismiss()
         },
         onNavigateToGenre = {

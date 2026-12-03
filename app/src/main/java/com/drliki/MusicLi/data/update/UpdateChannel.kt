@@ -106,7 +106,11 @@ internal fun AppRelease.isNewerThan(installedVersionName: String, installedVersi
         }
         UpdateChannel.ALPHA -> {
             val candidate = AlphaVersion.parse(versionName) ?: return false
-            val installed = AlphaVersion.parse(installedVersionName) ?: return true
-            candidate > installed
+            val installedAlpha = AlphaVersion.parse(installedVersionName)
+            if (installedAlpha != null) {
+                return candidate > installedAlpha
+            }
+            val installedStable = StableVersion.parse(installedVersionName) ?: return true
+            StableVersion(candidate.major, candidate.minor, candidate.patch) > installedStable
         }
     }

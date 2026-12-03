@@ -19,7 +19,9 @@ private val UNRELATED_UPLOAD_WORDS = setOf(
 
 private val LABEL_CHANNELS = listOf(
     "tseries", "tips", "saregama", "sonymusic", "zeemusic", "yrf", "universal", "musicindia",
-    "warner", "adityamusic", "timesmusic", "laharimusic", "speedrecords",
+    "warner", "adityamusic", "timesmusic", "laharimusic", "speedrecords", "thinkmusic",
+    "jungleemusic", "vyrloriginals", "desimusicfactory", "whitehillmusic", "svfmusic", "erosnow",
+    "shemaroo", "rajshri", "dmf", "geetmp3", "t-series", "music", "records", "entertainment",
 )
 private val ARTIST_SEPARATOR = Regex("""\s*(?:,|&|/|\bfeat\.?\b|\bft\.?\b|\bx\b|\band\b)\s*""", RegexOption.IGNORE_CASE)
 
@@ -93,8 +95,8 @@ fun scoreVideoCandidate(
     if ("vevo" in channel) score += 35
     if (fromLabel) score += 20 else if ("official" in channel) score += 15
 
-    if ("lyric" in words || "lyrics" in words) score -= 30
-    if ("audio" in words || "topic" in words || candidateArtist.endsWith("- Topic")) score -= 40
+    if ("lyric" in words || "lyrics" in words || "lyrical" in words || "jukebox" in words) score -= 50
+    if ("audio" in words || "topic" in words || candidateArtist.endsWith("- Topic")) score -= 70
     if (unwanted("live")) score -= 50
     if (unwanted("remix")) score -= 70
     if (unwanted("cover", "karaoke", "reaction")) score -= 80

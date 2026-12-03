@@ -230,10 +230,10 @@ private fun PlayerArtistShortcutCard(
                 ) {
                     Text(
                         text = stringResource(
-                            if (isPrimary) {
-                                R.string.artist_picker_primary_label
-                            } else {
-                                R.string.artist_picker_shortcut_label
+                            when {
+                                artist.id <= 0L && artist.songCount == 0 -> R.string.artist_picker_explore_label
+                                isPrimary -> R.string.artist_picker_primary_label
+                                else -> R.string.artist_picker_shortcut_label
                             }
                         ),
                         style = MaterialTheme.typography.labelMedium,

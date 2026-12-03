@@ -33,8 +33,11 @@ jobs:
             VERSION="$BASE_VERSION"
             TAG="v$BASE_VERSION"
           fi
+          # Reserve x00000..x99998 for alphas of a given APP_VERSION_CODE and place stable at x99999
+          # so every stable release upgrades cleanly over all alphas in the same cycle.
+          STABLE_CODE="$(( BASE_CODE * 100000 + 99999 ))"
           echo "name=$VERSION" >> "$GITHUB_OUTPUT"
-          echo "code=$BASE_CODE" >> "$GITHUB_OUTPUT"
+          echo "code=$STABLE_CODE" >> "$GITHUB_OUTPUT"
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
 
       - name: Set up JDK 21

@@ -3,6 +3,7 @@ package com.drliki.MusicLi.presentation.screens
 import com.drliki.MusicLi.ui.theme.withInterfaceFont
 
 import com.drliki.MusicLi.presentation.components.scoped.navigateToSongAlbum
+import com.drliki.MusicLi.presentation.components.scoped.navigateToSongArtist
 import com.drliki.MusicLi.presentation.navigation.navigateSafely
 import com.drliki.MusicLi.presentation.navigation.navigateSafelyReplacing
 
@@ -501,10 +502,7 @@ fun HomeScreen(
                                         navigateToSongAlbum(song, navController, playerViewModel)
                                     },
                                     onNavigateToArtist = { song ->
-                                        navController.navigateSafelyReplacing(
-                                            route = Screen.ArtistDetail.createRoute(song.artistId),
-                                            patternToPop = Screen.ArtistDetail.route
-                                        )
+                                        navigateToSongArtist(song, navController, playerViewModel)
                                     },
                                     onNavigateToGenre = { song ->
                                         song.genre?.let {
@@ -574,10 +572,7 @@ fun HomeScreen(
                                     navigateToSongAlbum(song, navController, playerViewModel)
                                 },
                                 onNavigateToArtist = { song ->
-                                    navController.navigateSafelyReplacing(
-                                        route = Screen.ArtistDetail.createRoute(song.artistId),
-                                        patternToPop = Screen.ArtistDetail.route
-                                    )
+                                    navigateToSongArtist(song, navController, playerViewModel)
                                 },
                                 onNavigateToGenre = { song ->
                                     song.genre?.let {

@@ -3396,6 +3396,7 @@ class PlayerViewModel @Inject constructor(
         }
 
         beginPreparingSong(effectiveStartSong)
+        listeningStatsTracker.recordStreamedSongSnapshots(songsToPlay)
         _playerUiState.update {
             it.copy(
                 currentPlaybackQueue = songsToPlay.toPlaybackQueue(),
@@ -3463,6 +3464,7 @@ class PlayerViewModel @Inject constructor(
     private fun loadAndPlaySong(song: Song) {
         cancelPendingFullQueuePlayback()
         beginPreparingSong(song)
+        listeningStatsTracker.recordStreamedSongSnapshot(song)
         playbackStateHolder.updateStablePlayerState {
             it.copy(
                 currentSong = song,

@@ -250,6 +250,7 @@
     <string name="home_play_queue_open">OPEN</string>
     <string name="home_play_queue_remove_cd">Remove from play queue</string>
     <string name="home_play_queue_playing_cd">Currently playing</string>
+    <string name="home_play_queue_locate_current">Locate current song</string>
     <string name="setcat_home_play_queue_title">Show Play Queue on Home</string>
     <string name="setcat_home_play_queue_subtitle">Display a horizontally scrollable queue row below Discover Carousel</string>
     <string name="setcat_default_video_quality_label">Default video quality</string>

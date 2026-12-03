@@ -5,6 +5,7 @@ import com.drliki.MusicLi.data.explore.saavnId
 import com.drliki.MusicLi.data.model.Song
 import com.drliki.MusicLi.presentation.navigation.navigateSafely
 import com.drliki.MusicLi.presentation.navigation.navigateSafelyReplacing
+import com.drliki.MusicLi.presentation.navigation.navigateToTopLevelSafely
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -40,7 +41,7 @@ internal fun PlayerArtistNavigationEffect(
             if (request != null) {
                 sheetMotionController.snapCollapsed(latestSheetCollapsedTargetY)
                 playerViewModel.collapsePlayerSheet()
-                navController.navigateSafely(Screen.Explore.route)
+                navController.navigateToTopLevelSafely(Screen.Explore.route)
             }
         }
     }
@@ -49,7 +50,7 @@ internal fun PlayerArtistNavigationEffect(
             if (request != null) {
                 sheetMotionController.snapCollapsed(latestSheetCollapsedTargetY)
                 playerViewModel.collapsePlayerSheet()
-                navController.navigateSafely(Screen.Explore.route)
+                navController.navigateToTopLevelSafely(Screen.Explore.route)
             }
         }
     }
@@ -84,5 +85,38 @@ internal fun navigateToSongAlbum(
         } else {
             navController.navigateSafely(route)
         }
+    }
+}
+
+/**
+ * Routes a song's artist action to JioSaavn Explore for streaming tracks or non-local tracks
+ * lacking a local library artist ID, or to the local artist detail screen otherwise.
+ */
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+internal fun navigateToSongArtist(
+    song: Song,
+    navController: NavController,
+    playerViewModel: PlayerViewModel,
+    artistId: Long = song.artistId,
+    artistName: String = song.displayArtist,
+    replace: Boolean = true,
+) {
+    if (song.isExploreStream || artistId <= 0L) {
+        if (artistName.isNotBlank()) {
+            playerViewModel.triggerExploreArtistNavigation(
+                saavnSongId = song.saavnId,
+                artistName = artistName,
+            )
+        }
+        return
+    }
+    val route = Screen.ArtistDetail.createRoute(artistId)
+    if (replace) {
+        navController.navigateSafelyReplacing(
+            route = route,
+            patternToPop = Screen.ArtistDetail.route,
+        )
+    } else {
+        navController.navigateSafely(route)
     }
 }

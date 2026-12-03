@@ -192,20 +192,12 @@ fun SyncedVideoDialog(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         modifier = Modifier.padding(24.dp),
                     ) {
-                        Text(state.message, color = Color.White)
-                        Spacer(Modifier.height(16.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            FilledTonalButton(
-                                onClick = { viewModel.refreshCurrentVideoLink(currentPositionProvider()) },
-                            ) {
-                                Text("Retry")
-                            }
-                            FilledTonalButton(
-                                onClick = { viewModel.openVideoPicker(trackTitle, trackArtist, genre, audioDurationMs) },
-                            ) {
-                                Text(stringResource(R.string.video_choose_video))
-                            }
-                        }
+                        SyncedVideoStatusPrompt(
+                            message = state.message,
+                            onRetry = { viewModel.refreshCurrentVideoLink(currentPositionProvider()) },
+                            onChooseVideo = { viewModel.openVideoPicker(trackTitle, trackArtist, genre, audioDurationMs) },
+                            chooseVideoLabel = stringResource(R.string.video_choose_video),
+                        )
                         Spacer(Modifier.height(8.dp))
                         IconButton(onClick = { viewModel.setFullscreen(false) }) {
                             Icon(Icons.Filled.Close, contentDescription = "Close", tint = Color.White)
@@ -242,7 +234,27 @@ fun SyncedVideoDialog(
                         )
                     }
 
-                    if (state.isRefreshing) {
+                    if (state.isStreamEnded) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(Color.Black.copy(alpha = 0.78f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                SyncedVideoStatusPrompt(
+                                    message = VIDEO_STREAM_ENDED_MESSAGE,
+                                    onRetry = { viewModel.restartEndedStream(currentPositionProvider()) },
+                                    onChooseVideo = { viewModel.openVideoPicker(trackTitle, trackArtist, genre, audioDurationMs) },
+                                    chooseVideoLabel = stringResource(R.string.video_choose_video),
+                                )
+                                Spacer(Modifier.height(8.dp))
+                                IconButton(onClick = { viewModel.setFullscreen(false) }) {
+                                    Icon(Icons.Filled.Close, contentDescription = "Close", tint = Color.White)
+                                }
+                            }
+                        }
+                    } else if (state.isRefreshing) {
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()

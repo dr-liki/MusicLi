@@ -821,11 +821,18 @@ fun SongInfoBottomSheet(
                                                     iconDescription = stringResource(R.string.cd_artist_icon),
                                                     shape = infoSegmentItemShape,
                                                     onClick = {
-                                                        if (song.artists.size > 1) {
+                                                        val splitNames = com.drliki.MusicLi.utils.splitStreamingArtistNames(song.displayArtist)
+                                                        val shouldOpenPicker = resolvedArtists.size > 1 || splitNames.size > 1
+                                                        if (shouldOpenPicker) {
+                                                            if (resolvedArtists.isEmpty()) {
+                                                                songInfoViewModel.loadArtistsForSong(song)
+                                                            }
                                                             showArtistPicker = true
-                                                        } else if (isExploreStream && onNavigateToExploreArtist != null) {
+                                                        } else if ((isExploreStream || song.artistId <= 0L) && onNavigateToExploreArtist != null) {
                                                             onDismiss()
-                                                            onNavigateToExploreArtist(song.displayArtist)
+                                                            onNavigateToExploreArtist(
+                                                                splitNames.firstOrNull() ?: song.displayArtist
+                                                            )
                                                         } else {
                                                             onNavigateToArtist()
                                                         }
@@ -1064,7 +1071,7 @@ fun SongInfoBottomSheet(
             onDismiss = { showArtistPicker = false },
             onArtistClick = { artist ->
                 showArtistPicker = false
-                if (isExploreStream && onNavigateToExploreArtist != null) {
+                if ((isExploreStream || artist.id <= 0L) && onNavigateToExploreArtist != null) {
                     onDismiss()
                     onNavigateToExploreArtist(artist.name)
                 } else {

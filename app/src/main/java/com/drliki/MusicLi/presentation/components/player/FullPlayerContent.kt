@@ -520,11 +520,7 @@ fun FullPlayerContent(
         if (!isExploreStreamSong) {
             persistentListOf()
         } else {
-            song.displayArtist
-                .split(",")
-                .map { it.trim() }
-                .filter { it.isNotBlank() && !it.equals("<unknown>", ignoreCase = true) }
-                .distinct()
+            com.drliki.MusicLi.utils.splitStreamingArtistNames(song.displayArtist)
                 .mapIndexed { idx, name ->
                     Artist(
                         id = -(idx + 1L),
@@ -899,12 +895,12 @@ fun FullPlayerContent(
                         Box(
                             modifier = Modifier
                                 .width(56.dp)
-                                .height(42.dp),
+                                .height(38.dp),
                             contentAlignment = Alignment.CenterEnd
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(42.dp)
+                                    .size(38.dp)
                                     .clip(CircleShape)
                                     .background(playerOnAccentColor.copy(alpha = 0.7f))
                                     .clickable(onClick = onCollapse),
@@ -913,7 +909,8 @@ fun FullPlayerContent(
                                 Icon(
                                     painter = painterResource(R.drawable.rounded_keyboard_arrow_down_24),
                                     contentDescription = stringResource(R.string.presentation_batch_g_player_cd_collapse),
-                                    tint = playerAccentColor
+                                    tint = playerAccentColor,
+                                    modifier = Modifier.size(20.dp)
                                 )
                             }
                         }

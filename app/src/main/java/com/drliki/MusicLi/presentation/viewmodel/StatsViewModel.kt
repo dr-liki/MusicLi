@@ -181,6 +181,7 @@ class StatsViewModel @Inject constructor(
             playbackStatsRepository.refreshFlow
                 .drop(1)
                 .collectLatest {
+                    cachedSongs = null
                     val selectedRange = _uiState.value.selectedRange
                     refreshRange(
                         range = selectedRange,
@@ -213,7 +214,11 @@ class StatsViewModel @Inject constructor(
         val playedSongIds = playbackStatsRepository.loadPlayedSongIds()
         if (playedSongIds.isEmpty()) return@withLock emptyList()
         cachedSongs?.let { cached ->
-            if (cached.songIds == playedSongIds && cached.songs.isNotEmpty()) return@withLock cached.songs
+            val cachedIds = cached.songs.mapTo(HashSet()) { it.id }
+            val hasMissingNonNumeric = playedSongIds.any { it.toLongOrNull() == null && it !in cachedIds }
+            if (cached.songIds == playedSongIds && cached.songs.isNotEmpty() && !hasMissingNonNumeric) {
+                return@withLock cached.songs
+            }
         }
         val songs = musicRepository.getSongsByIdsOnce(playedSongIds)
         cachedSongs = PlayedSongs(playedSongIds, songs)
@@ -229,39 +234,74 @@ class StatsViewModel @Inject constructor(
 
     private fun scheduleHistoricalSaavnBackfill(missingFullIds: List<String>) {
         val repo = exploreRepository ?: return
-        val toFetch = missingFullIds.filter { backfillAttemptedSaavnIds.add(it) }.take(25)
-        if (toFetch.isEmpty() || backfillJob?.isActive == true) return
+        if (backfillJob?.isActive == true) return
+        val pendingIds = missingFullIds.filterNot { backfillAttemptedSaavnIds.contains(it) }
+        if (pendingIds.isEmpty()) return
         backfillJob = viewModelScope.launch(dispatchers.io) {
+            val recencyBySongId = runCatching {
+                playbackStatsRepository.loadPlaybackHistory(500)
+            }.getOrDefault(emptyList()).let { history ->
+                HashMap<String, Long>(history.size).apply {
+                    history.forEach { entry ->
+                        val prev = this[entry.songId]
+                        if (prev == null || entry.timestamp > prev) {
+                            this[entry.songId] = entry.timestamp
+                        }
+                    }
+                }
+            }
+            val prioritizedIds = pendingIds
+                .sortedByDescending { recencyBySongId[it] ?: 0L }
+                .filterNot { backfillAttemptedSaavnIds.contains(it) }
+            if (prioritizedIds.isEmpty()) return@launch
             val kbps = runCatching {
                 userPreferencesRepository?.exploreStreamQualityFlow?.first()
             }.getOrNull() ?: 320
-            val snapshots = ArrayList<PlaybackStatsRepository.PlayedSongSnapshot>(toFetch.size)
-            for (fullId in toFetch) {
-                val rawSaavnId = fullId.removePrefix(SAAVN_SONG_ID_PREFIX)
-                if (rawSaavnId.isBlank()) continue
-                val resolved = repo.resolveSong(rawSaavnId, includeLyrics = false).getOrNull() ?: continue
-                snapshots += PlaybackStatsRepository.PlayedSongSnapshot(
-                    songId = fullId,
-                    title = resolved.title,
-                    artist = resolved.artist,
-                    album = resolved.albumName,
-                    albumArtist = resolved.albumArtist.ifBlank { null },
-                    genre = resolved.language,
-                    albumArtUriString = resolved.artworkUrl ?: resolved.thumbnailUrl,
-                    contentUriString = resolved.selectStreamUrl(kbps).orEmpty(),
-                    durationMs = resolved.durationSeconds.coerceAtLeast(0) * 1000L,
-                    year = resolved.year,
-                    mimeType = "audio/mp4",
-                    bitrate = kbps * 1000,
-                    sampleRate = 44100,
-                )
-            }
-            if (snapshots.isNotEmpty()) {
-                cachedSongs = null
-                playbackStatsRepository.saveStreamedSongSnapshots(snapshots)
+            for (batch in prioritizedIds.chunked(25)) {
+                val snapshots = ArrayList<PlaybackStatsRepository.PlayedSongSnapshot>(batch.size)
+                for (fullId in batch) {
+                    val rawSaavnId = fullId.removePrefix(SAAVN_SONG_ID_PREFIX)
+                    if (rawSaavnId.isBlank()) {
+                        backfillAttemptedSaavnIds.add(fullId)
+                        continue
+                    }
+                    val result = repo.resolveSong(rawSaavnId, includeLyrics = false)
+                    val failure = result.exceptionOrNull()
+                    if (failure != null) {
+                        if (failure is CancellationException) throw failure
+                        if (!failure.isTransientNetworkFailure()) {
+                            backfillAttemptedSaavnIds.add(fullId)
+                        }
+                        continue
+                    }
+                    backfillAttemptedSaavnIds.add(fullId)
+                    val resolved = result.getOrNull() ?: continue
+                    snapshots += PlaybackStatsRepository.PlayedSongSnapshot(
+                        songId = fullId,
+                        title = resolved.title,
+                        artist = resolved.artist,
+                        album = resolved.albumName,
+                        albumArtist = resolved.albumArtist.ifBlank { null },
+                        genre = resolved.language,
+                        albumArtUriString = resolved.artworkUrl ?: resolved.thumbnailUrl,
+                        contentUriString = resolved.selectStreamUrl(kbps).orEmpty(),
+                        durationMs = resolved.durationSeconds.coerceAtLeast(0) * 1000L,
+                        year = resolved.year,
+                        mimeType = "audio/mp4",
+                        bitrate = kbps * 1000,
+                        sampleRate = 44100,
+                    )
+                }
+                if (snapshots.isNotEmpty()) {
+                    cachedSongs = null
+                    playbackStatsRepository.saveStreamedSongSnapshots(snapshots)
+                }
             }
         }
     }
+
+    private fun Throwable.isTransientNetworkFailure(): Boolean =
+        generateSequence(this) { it.cause }.any { it is java.io.IOException }
 
     /** Refreshes stream URLs for Explore songs whose URL may be blank or expired before playback. */
     suspend fun refreshExploreSongsIfNeeded(songs: List<Song>): List<Song> = withContext(dispatchers.io) {

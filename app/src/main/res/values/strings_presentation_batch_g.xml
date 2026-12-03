@@ -504,6 +504,16 @@ Backslash (\) can be used to escape character delimiters.</string>
         <item>Backup, restore, and setup events can no longer be lost during screen rotation.</item>
         <item>Spring cleaning: dead code removed, deprecated APIs migrated, and dependencies updated.</item>
     </string-array>
+    <string-array name="presentation_batch_g_changelog_v141_whats_new">
+        <item>Added a Locate Current Song button next to OPEN in Home\'s horizontal Play queue header to align the playing track on the left.</item>
+        <item>Streaming songs with multiple artists now open Pick an Artist from Song Info across all screens and route straight to each artist\'s Explore page.</item>
+        <item>Added clear Offline, YouTube rate-limit, and Chosen video stream ended prompts above Retry &amp; Choose Video in Synced Music Video.</item>
+    </string-array>
+    <string-array name="presentation_batch_g_changelog_v141_improvements">
+        <item>Fixed official music videos showing still images by prioritizing decoded H.264 streams and expanding label channel matching over static Topic uploads.</item>
+        <item>Fixed tapping Home after an Explore redirect reopening Explore, and matched the Now Playing collapse button size to the top-right action buttons.</item>
+        <item>Fixed streamed tracks in Listening Stats showing Unknown Artist/Album/Genre and aligned Alpha/Stable in-app update version upgrades.</item>
+    </string-array>
     <string-array name="presentation_batch_g_changelog_v140_whats_new">
         <item>Streamed tracks (Explore, Navidrome, Jellyfin) now appear in Listening Stats, Heavy Rotation, Musical Recap, and Home Recently Played.</item>
         <item>Added a top-right three-dot (⋮) button on Now Playing to open Song Info directly, and fixed pressing Album on streaming songs in Song Info to open the Explore album sheet.</item>

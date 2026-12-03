@@ -230,11 +230,22 @@ class SyncedVideoRepository @Inject constructor(
         val queries = officialVideoSearchQueries(trackTitle, trackArtist)
         val found = linkedMapOf<String, RawVideoResult>()
 
+        var lastSearchError: Throwable? = null
         for (query in queries) {
-            val results = runCatching { streamExtractor.searchVideos(query, limit = 15) }.getOrDefault(emptyList())
+            val results = try {
+                streamExtractor.searchVideosChecked(query, limit = 15)
+            } catch (error: kotlinx.coroutines.CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                lastSearchError = error
+                emptyList()
+            }
             for (res in results) {
                 if (res.videoId.isNotBlank()) found.putIfAbsent(res.videoId, res)
             }
+        }
+        if (found.isEmpty() && lastSearchError != null) {
+            throw lastSearchError
         }
 
         val officialCandidates = found.values.mapNotNull { candidate ->
@@ -276,9 +287,18 @@ class SyncedVideoRepository @Inject constructor(
         wantedArtist: String? = null,
     ): List<VideoSearchCandidate> = withContext(Dispatchers.IO) {
         if (query.isBlank()) return@withContext emptyList()
-        val results = runCatching {
-            streamExtractor.searchVideos(query.trim(), limit = 25)
-        }.getOrDefault(emptyList())
+        var lastSearchError: Throwable? = null
+        val results = try {
+            streamExtractor.searchVideosChecked(query.trim(), limit = 25)
+        } catch (error: kotlinx.coroutines.CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            lastSearchError = error
+            emptyList()
+        }
+        if (results.isEmpty() && lastSearchError != null) {
+            throw lastSearchError
+        }
 
         results.filter { it.videoId.isNotBlank() }.map { candidate ->
             val score = if (!wantedTitle.isNullOrBlank()) {
@@ -327,20 +347,28 @@ class SyncedVideoRepository @Inject constructor(
     ): Int {
         var score = 100
         val lowerTitle = candidate.title.lowercase(java.util.Locale.ROOT)
+        val lowerChannel = candidate.channel.lowercase(java.util.Locale.ROOT)
         val lowerWantedTitle = wantedTitle.lowercase(java.util.Locale.ROOT)
         val lowerWantedArtist = wantedArtist.lowercase(java.util.Locale.ROOT)
 
         if (lowerWantedTitle.isNotBlank() && lowerTitle.contains(lowerWantedTitle)) {
             score += 150
         }
-        if (lowerWantedArtist.isNotBlank() && (lowerTitle.contains(lowerWantedArtist) || candidate.channel.lowercase(java.util.Locale.ROOT).contains(lowerWantedArtist))) {
+        if (lowerWantedArtist.isNotBlank() && (lowerTitle.contains(lowerWantedArtist) || lowerChannel.contains(lowerWantedArtist))) {
             score += 80
         }
-        if (lowerTitle.contains("official")) score += 40
-        if (lowerTitle.contains("video")) score += 30
+        if ("official music video" in lowerTitle || "official video" in lowerTitle) score += 70
+        else if ("music video" in lowerTitle || "video song" in lowerTitle || "full video" in lowerTitle) score += 50
+        else if ("official" in lowerTitle || "video" in lowerTitle) score += 30
         if (lowerTitle.contains("4k") || lowerTitle.contains("8k")) score += 20
 
-        if (expectedDurationMs != null && expectedDurationMs > 0 && candidate.durationSeconds != null) {
+        // Penalize static cover-art / audio-only uploads so real music videos win fallback selection.
+        if (lowerChannel.endsWith("- topic") || "topic" in lowerChannel) score -= 90
+        if ("audio" in lowerTitle || "jukebox" in lowerTitle) score -= 60
+        if ("lyric" in lowerTitle || "lyrics" in lowerTitle || "lyrical" in lowerTitle) score -= 50
+        if ("teaser" in lowerTitle || "trailer" in lowerTitle || "shorts" in lowerTitle) score -= 80
+
+        if (expectedDurationMs != null && expectedDurationMs > 30_000L && candidate.durationSeconds != null) {
             val diffSec = kotlin.math.abs(expectedDurationMs / 1000L - candidate.durationSeconds)
             if (diffSec <= 5) score += 60
             else if (diffSec <= 15) score += 30
@@ -369,9 +397,7 @@ class SyncedVideoRepository @Inject constructor(
         val cleanTitle = cleanTrackTitle(trackTitle)
         val cleanArtist = trackArtist.takeUnless { it.equals("Unknown artist", ignoreCase = true) }.orEmpty()
         val query = fallbackVideoSearchQuery(cleanTitle, cleanArtist, genre)
-        val results = runCatching {
-            streamExtractor.searchVideos(query, limit = 15)
-        }.getOrNull().orEmpty()
+        val results = streamExtractor.searchVideosChecked(query, limit = 15)
 
         val candidates = results.filter { it.videoId.isNotBlank() }
         if (candidates.isEmpty()) return@withContext null
@@ -401,10 +427,16 @@ class SyncedVideoRepository @Inject constructor(
         val cleanArtist = trackArtist.takeUnless { it.equals("Unknown artist", ignoreCase = true) }.orEmpty()
         val queries = officialVideoSearchQueries(trackTitle, trackArtist)
 
+        var lastSearchError: Throwable? = null
         for (query in queries) {
-            val videoResults = runCatching {
-                streamExtractor.searchVideos(query, limit = 15)
-            }.getOrNull().orEmpty()
+            val videoResults = try {
+                streamExtractor.searchVideosChecked(query, limit = 15)
+            } catch (error: kotlinx.coroutines.CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                lastSearchError = error
+                emptyList()
+            }
 
             val candidates = videoResults.filter { candidate ->
                 candidate.videoId.isNotBlank() && isSameSongVideo(
@@ -435,6 +467,9 @@ class SyncedVideoRepository @Inject constructor(
                 Log.i(TAG, "Found official video for '$trackTitle': ${best.videoId} (${best.title}) score=${scored.first().second}")
                 return@withContext best.videoId
             }
+        }
+        if (lastSearchError != null) {
+            throw lastSearchError
         }
         null
     }

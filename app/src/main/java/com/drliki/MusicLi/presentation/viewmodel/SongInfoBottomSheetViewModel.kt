@@ -32,6 +32,7 @@ import com.drliki.MusicLi.data.offline.CloudOfflineRepository
 import com.drliki.MusicLi.data.offline.OfflineDownload
 import com.drliki.MusicLi.utils.AudioMeta
 import com.drliki.MusicLi.utils.AudioMetaUtils
+import com.drliki.MusicLi.utils.splitStreamingArtistNames
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.io.File
@@ -242,22 +243,31 @@ class SongInfoBottomSheetViewModel @Inject constructor(
 
     fun loadArtistsForSong(song: Song) {
         val refs = song.artists
-        if (refs.isEmpty() || refs.size < 2) {
-            _resolvedArtists.value = persistentListOf()
+        if (refs.size >= 2) {
+            viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                val ids = refs.map { it.id }.filter { it > 0L }.distinct()
+                val entitiesById = if (ids.isNotEmpty()) {
+                    musicDao.getArtistsByIds(ids).associateBy { it.id }
+                } else {
+                    emptyMap()
+                }
+                val resolved = refs.map { ref ->
+                    entitiesById[ref.id]?.toArtist()
+                        ?: Artist(id = ref.id, name = ref.name, songCount = 0)
+                }
+                _resolvedArtists.value = resolved.toImmutableList()
+            }
             return
         }
-        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-            val ids = refs.map { it.id }.filter { it > 0L }.distinct()
-            val entitiesById = if (ids.isNotEmpty()) {
-                musicDao.getArtistsByIds(ids).associateBy { it.id }
-            } else {
-                emptyMap()
-            }
-            val resolved = refs.map { ref ->
-                entitiesById[ref.id]?.toArtist()
-                    ?: Artist(id = ref.id, name = ref.name, songCount = 0)
-            }
-            _resolvedArtists.value = resolved.toImmutableList()
+
+        val rawArtist = refs.firstOrNull()?.name?.takeIf { it.isNotBlank() } ?: song.displayArtist
+        val splitNames = splitStreamingArtistNames(rawArtist)
+        if (splitNames.size > 1) {
+            _resolvedArtists.value = splitNames.mapIndexed { index, name ->
+                Artist(id = -(index + 1L), name = name, songCount = 0)
+            }.toImmutableList()
+        } else {
+            _resolvedArtists.value = persistentListOf()
         }
     }
 

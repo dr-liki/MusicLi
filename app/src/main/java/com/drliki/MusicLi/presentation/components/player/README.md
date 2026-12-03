@@ -28,7 +28,7 @@ Provides the full-screen player UI and its immediate modal/embedded panes (`com.
 - `[FullPlayerContent.kt:FullPlayerProgressSection]` & `[FullPlayerContent.kt:PlayerProgressBarSection]` - Playback audio metadata applies only when `playbackMetadataMediaId == song.id`; `PlayerProgressBarSection` clears `targetSeekFraction` only when `sliderDragValue == null` and either `5000ms` elapsed or `abs(progress - targetSeekFraction) < 0.04f`.
 - `[MorphingPlayPauseIcon.kt:MorphingPlayPauseIcon]` - Clamps morph progress via `progress.coerceIn(0f, 1f)` before `toPath`.
 - `[PlaybackSpeedBottomSheet.kt:PlaybackSpeedBottomSheet]` - Configures `rememberModalSheetState(skipPartiallyExpanded = true)`.
-- `[PlayerArtistPickerBottomSheet.kt:PlayerArtistPickerBottomSheet]` - Matches primary artist by `id` (`!= 0L && != -1L`), else case-insensitive non-blank `name`, else index `0`, sorting items descending by `isPrimary`.
+- `[PlayerArtistPickerBottomSheet.kt:PlayerArtistPickerBottomSheet]` - Matches primary artist by `id` (`!= 0L && != -1L`), else case-insensitive non-blank `name`, else index `0`, sorting items descending by `isPrimary`, and displays `"Open in Explore"` on synthetic streaming entries (`artist.id <= 0L && artist.songCount == 0`).
 - `[SongAudioDetailsDialog.kt:SongAudioDetailsDialog]` & `[SongAudioDetailsDialog.kt:inspectAudioFileDetails]` - Resolves MIME/bitrate/sampleRate in order `playback* -> song.* -> extraDetails.detected*` (`> 0`); runs `MediaExtractor` only for readable local files, reads `bits-per-sample` only on `API >= S`, releases `MediaExtractor` in `finally`, and always invokes `onDismiss()` before `onOpenFullSongInfo()`.
 
 ## Side Effects

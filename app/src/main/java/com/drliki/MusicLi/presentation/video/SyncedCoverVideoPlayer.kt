@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -55,6 +56,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -153,33 +155,22 @@ fun SyncedCoverVideoPlayer(
                 }
             }
             is SyncedVideoUiState.Error -> {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
-                    modifier = Modifier.padding(16.dp),
-                ) {
-                    Text(
-                        text = state.message,
-                        color = Color.White.copy(alpha = 0.9f),
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Medium,
-                    )
-                    Spacer(Modifier.padding(top = 10.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilledTonalButton(
-                            onClick = { viewModel.loadVideo(trackTitle, trackArtist, genre, audioDurationMs, initialPositionMs = currentPositionProvider()) },
-                            shape = RoundedCornerShape(12.dp),
-                        ) {
-                            Text("Retry")
-                        }
-                        FilledTonalButton(
-                            onClick = { viewModel.openVideoPicker(trackTitle, trackArtist, genre, audioDurationMs) },
-                            shape = RoundedCornerShape(12.dp),
-                        ) {
-                            Text("Choose Video")
-                        }
-                    }
-                }
+                SyncedVideoStatusPrompt(
+                    message = state.message,
+                    onRetry = {
+                        viewModel.loadVideo(
+                            trackTitle,
+                            trackArtist,
+                            genre,
+                            audioDurationMs,
+                            initialPositionMs = currentPositionProvider(),
+                        )
+                    },
+                    onChooseVideo = {
+                        viewModel.openVideoPicker(trackTitle, trackArtist, genre, audioDurationMs)
+                    },
+                    chooseVideoLabel = "Choose Video",
+                )
             }
             is SyncedVideoUiState.Ready -> {
                 val player = viewModel.player
@@ -206,7 +197,21 @@ fun SyncedCoverVideoPlayer(
                     }
                 }
 
-                if (state.isRefreshing) {
+                if (state.isStreamEnded) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Color.Black.copy(alpha = 0.78f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        SyncedVideoStatusPrompt(
+                            message = VIDEO_STREAM_ENDED_MESSAGE,
+                            onRetry = { viewModel.restartEndedStream(currentPositionProvider()) },
+                            onChooseVideo = { viewModel.openVideoPicker(trackTitle, trackArtist, genre, audioDurationMs) },
+                            chooseVideoLabel = "Choose Video",
+                        )
+                    }
+                } else if (state.isRefreshing) {
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
@@ -232,10 +237,37 @@ fun SyncedCoverVideoPlayer(
                 // Phase-Locked Loop (PLL) Drift Correction Loop (50ms tick)
                 LaunchedEffect(state.bundle.videoId) {
                     while (isActive) {
+                        val currentReady = viewModel.uiState.value as? SyncedVideoUiState.Ready
                         val introOffset = state.bundle.introOffsetMs
                         val audioPositionMs = currentPositionProvider()
                         val isPlaying = isPlayingProvider()
                         val targetVideoPos = (audioPositionMs + introOffset).coerceAtLeast(0L)
+                        val videoDurationMs = player.duration.takeIf { it > 0L && it != androidx.media3.common.C.TIME_UNSET }
+                            ?: state.activeStream.durationMs
+                            ?: 0L
+
+                        if (currentReady?.isStreamEnded == true) {
+                            if (videoDurationMs > 0L && targetVideoPos < videoDurationMs - 1500L && isPlaying) {
+                                viewModel.resumeFromBackwardSeek(targetVideoPos)
+                            }
+                            delay(50)
+                            continue
+                        }
+
+                        if (viewModel.isFreeRunAfterEnd) {
+                            if (videoDurationMs > 0L && targetVideoPos < videoDurationMs - 1500L) {
+                                viewModel.clearFreeRunAfterEnd()
+                            } else {
+                                if (isPlaying && !player.playWhenReady) {
+                                    player.play()
+                                } else if (!isPlaying && player.playWhenReady) {
+                                    player.pause()
+                                }
+                                delay(50)
+                                continue
+                            }
+                        }
+
                         val currentVideoPos = player.currentPosition
                         val driftMs = currentVideoPos - targetVideoPos
                         val absDrift = abs(driftMs)
@@ -472,4 +504,55 @@ internal fun computeVideoAspectRatio(
         return w.toFloat() / h.toFloat()
     }
     return 16f / 9f
+}
+
+@Composable
+internal fun SyncedVideoStatusPrompt(
+    message: String,
+    onRetry: () -> Unit,
+    onChooseVideo: () -> Unit,
+    chooseVideoLabel: String,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+        modifier = modifier.padding(16.dp),
+    ) {
+        Text(
+            text = message,
+            color = Color.White.copy(alpha = 0.88f),
+            fontSize = 13.sp,
+            textAlign = TextAlign.Center,
+            fontWeight = FontWeight.Medium,
+        )
+        Spacer(Modifier.height(14.dp))
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            FilledTonalButton(
+                onClick = onRetry,
+                colors = ButtonDefaults.filledTonalButtonColors(
+                    containerColor = Color.White.copy(alpha = 0.16f),
+                    contentColor = Color.White,
+                ),
+            ) {
+                Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(stringResource(R.string.cloud_download_retry))
+            }
+            FilledTonalButton(
+                onClick = onChooseVideo,
+                colors = ButtonDefaults.filledTonalButtonColors(
+                    containerColor = Color.White.copy(alpha = 0.16f),
+                    contentColor = Color.White,
+                ),
+            ) {
+                Icon(Icons.Filled.Search, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(chooseVideoLabel)
+            }
+        }
+    }
 }

@@ -1,11 +1,14 @@
 package com.drliki.MusicLi.presentation.video
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.net.Uri
+import android.os.Build
 import android.util.Log
 import androidx.annotation.OptIn
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import android.net.Uri
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackParameters
@@ -24,8 +27,13 @@ import com.drliki.MusicLi.data.video.SyncedVideoRepository
 import com.drliki.MusicLi.data.video.SyncedVideoStreamBundle
 import com.drliki.MusicLi.data.video.VideoSearchCandidate
 import com.drliki.MusicLi.data.video.YOUTUBE_ORIGIN
+import com.drliki.MusicLi.data.video.YouTubeRateLimitedException
 import com.drliki.MusicLi.data.video.YouTubeVideoStream
 import com.drliki.MusicLi.data.video.extractYoutubeVideoId
+import java.io.IOException
+import java.net.ConnectException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
@@ -50,6 +58,7 @@ sealed interface SyncedVideoUiState {
         val activeStream: YouTubeVideoStream,
         val selectedHeight: Int? = null,
         val isRefreshing: Boolean = false,
+        val isStreamEnded: Boolean = false,
     ) : SyncedVideoUiState {
         val stream: YouTubeVideoStream get() = activeStream
         val isAuto: Boolean get() = selectedHeight == null || selectedHeight <= 0
@@ -57,6 +66,48 @@ sealed interface SyncedVideoUiState {
             get() = if (isAuto) "Auto" else activeStream.displayQuality
     }
     data class Error(val message: String, val noMatchingVideo: Boolean = false) : SyncedVideoUiState
+}
+
+internal const val VIDEO_ERROR_OFFLINE = "Switch on mobile data or join a Wi-Fi network"
+internal const val VIDEO_ERROR_RATE_LIMITED =
+    "YouTube is limiting this connection - switch on/off mobile data or join a different Wi-Fi network"
+internal const val VIDEO_STREAM_ENDED_MESSAGE = "Chosen video stream ended"
+
+internal fun classifyVideoFetchError(
+    isOnline: Boolean,
+    error: Throwable?,
+    fallbackMessage: String = "Unable to resolve video stream",
+): SyncedVideoUiState.Error {
+    if (!isOnline) {
+        return SyncedVideoUiState.Error(message = VIDEO_ERROR_OFFLINE)
+    }
+    var current: Throwable? = error
+    while (current != null) {
+        if (current is YouTubeRateLimitedException ||
+            current is SocketTimeoutException ||
+            current is IOException
+        ) {
+            val msg = current.message.orEmpty()
+            if (current is YouTubeRateLimitedException ||
+                current is SocketTimeoutException ||
+                msg.contains("429") ||
+                msg.contains("403") ||
+                msg.contains("rate", ignoreCase = true) ||
+                msg.contains("bot", ignoreCase = true) ||
+                msg.contains("extraction failed", ignoreCase = true) ||
+                msg.contains("No response", ignoreCase = true) ||
+                msg.contains("timed out", ignoreCase = true)
+            ) {
+                return SyncedVideoUiState.Error(message = VIDEO_ERROR_RATE_LIMITED)
+            }
+        }
+        current = current.cause
+    }
+    val message = error?.message?.takeIf { it.isNotBlank() } ?: fallbackMessage
+    return SyncedVideoUiState.Error(
+        message = message,
+        noMatchingVideo = message.startsWith("No video found"),
+    )
 }
 
 sealed interface VideoPickerUiState {
@@ -109,6 +160,9 @@ class SyncedVideoViewModel @Inject constructor(
 
     private var _playerInitialized = false
     private var pendingInitialPositionMs: Long? = null
+    @Volatile
+    var isFreeRunAfterEnd: Boolean = false
+        private set
 
     @OptIn(UnstableApi::class)
     val player: ExoPlayer by lazy {
@@ -145,9 +199,19 @@ class SyncedVideoViewModel @Inject constructor(
                     .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true)
                     .build()
                 addListener(object : Player.Listener {
+                    override fun onPlaybackStateChanged(playbackState: Int) {
+                        if (playbackState == Player.STATE_ENDED) {
+                            isFreeRunAfterEnd = false
+                            val current = _uiState.value as? SyncedVideoUiState.Ready ?: return
+                            if (!current.isStreamEnded) {
+                                _uiState.value = current.copy(isStreamEnded = true)
+                            }
+                        }
+                    }
+
                     override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
                         Log.w(TAG, "Video ExoPlayer error: ${error.message}")
-                        onVideoPlaybackError()
+                        onVideoPlaybackError(error)
                     }
                 })
             }
@@ -226,6 +290,7 @@ class SyncedVideoViewModel @Inject constructor(
             }
         }
         currentKey = key
+        isFreeRunAfterEnd = false
         linkRefreshesLeft = MAX_LINK_REFRESHES_PER_SONG
         resolveStream(title, artist, genre, durationMs, selectedVideoId)
     }
@@ -239,6 +304,10 @@ class SyncedVideoViewModel @Inject constructor(
     ) {
         loadJob = viewModelScope.launch {
             _uiState.value = SyncedVideoUiState.Loading
+            if (!hasInternetConnection(appContext)) {
+                _uiState.value = SyncedVideoUiState.Error(message = VIDEO_ERROR_OFFLINE)
+                return@launch
+            }
             videoRepository.resolveVideo(
                 trackTitle = title,
                 trackArtist = artist,
@@ -266,11 +335,30 @@ class SyncedVideoViewModel @Inject constructor(
                     prepareMediaItem(activeStream.url, initialPos)
                 }
                 .onFailure { error ->
-                    _uiState.value = SyncedVideoUiState.Error(
-                        message = error.message ?: "Unable to resolve video stream",
-                        noMatchingVideo = error.message?.startsWith("No video found") == true,
-                    )
+                    _uiState.value = mapFetchError(error)
                 }
+        }
+    }
+
+    internal fun mapFetchError(
+        error: Throwable?,
+        fallbackMessage: String = "Unable to resolve video stream",
+    ): SyncedVideoUiState.Error = classifyVideoFetchError(
+        isOnline = hasInternetConnection(appContext),
+        error = error,
+        fallbackMessage = fallbackMessage,
+    )
+
+    private fun hasInternetConnection(context: Context): Boolean {
+        val cm = context.getSystemService(ConnectivityManager::class.java) ?: return true
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            val network = cm.activeNetwork ?: return false
+            val caps = cm.getNetworkCapabilities(network) ?: return false
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        } else {
+            @Suppress("DEPRECATION")
+            cm.activeNetworkInfo?.isConnected == true
         }
     }
 
@@ -346,6 +434,10 @@ class SyncedVideoViewModel @Inject constructor(
         runCatching { okHttpClient.connectionPool.evictAll() }
 
         loadJob = viewModelScope.launch {
+            if (!hasInternetConnection(appContext)) {
+                _uiState.value = SyncedVideoUiState.Error(message = VIDEO_ERROR_OFFLINE)
+                return@launch
+            }
             val selectedVideoId = videoRepository.savedVideoOverride(title, artist)
             videoRepository.resolveVideo(
                 trackTitle = title,
@@ -364,11 +456,13 @@ class SyncedVideoViewModel @Inject constructor(
                     bundle.defaultStream to null
                 }
 
+                isFreeRunAfterEnd = false
                 _uiState.value = SyncedVideoUiState.Ready(
                     bundle = bundle,
                     activeStream = activeStream,
                     selectedHeight = selectedHeight,
                     isRefreshing = false,
+                    isStreamEnded = false,
                 )
 
                 if (_playerInitialized || _isVideoActive.value) {
@@ -380,14 +474,49 @@ class SyncedVideoViewModel @Inject constructor(
                     }
                 }
             }.onFailure { error ->
-                _uiState.value = SyncedVideoUiState.Error(
-                    message = error.message ?: "Unable to refresh video stream",
-                )
+                _uiState.value = mapFetchError(error, "Unable to refresh video stream")
             }
         }
     }
 
-    fun onVideoPlaybackError() {
+    fun restartEndedStream(currentAudioPositionMs: Long) {
+        val current = _uiState.value as? SyncedVideoUiState.Ready ?: return
+        val durationMs = if (_playerInitialized) {
+            player.duration.takeIf { it > 0L && it != C.TIME_UNSET }
+                ?: current.activeStream.durationMs
+                ?: 0L
+        } else {
+            current.activeStream.durationMs ?: 0L
+        }
+        val targetPos = (currentAudioPositionMs + current.bundle.introOffsetMs).coerceAtLeast(0L)
+        val startAtZero = durationMs <= 0L || targetPos >= (durationMs - 1500L)
+        isFreeRunAfterEnd = startAtZero
+        _uiState.value = current.copy(isStreamEnded = false)
+        if (_playerInitialized) {
+            player.seekTo(if (startAtZero) 0L else targetPos)
+            player.playbackParameters = PlaybackParameters(1.0f)
+            player.play()
+        }
+    }
+
+    fun resumeFromBackwardSeek(targetVideoPosMs: Long) {
+        val current = _uiState.value as? SyncedVideoUiState.Ready ?: return
+        isFreeRunAfterEnd = false
+        if (current.isStreamEnded) {
+            _uiState.value = current.copy(isStreamEnded = false)
+        }
+        if (_playerInitialized) {
+            player.seekTo(targetVideoPosMs.coerceAtLeast(0L))
+            player.playbackParameters = PlaybackParameters(1.0f)
+            player.play()
+        }
+    }
+
+    fun clearFreeRunAfterEnd() {
+        isFreeRunAfterEnd = false
+    }
+
+    fun onVideoPlaybackError(error: Throwable? = null) {
         val ready = _uiState.value as? SyncedVideoUiState.Ready ?: return
         if (ready.selectedHeight != null) {
             // Fall back to Auto for this song only without overwriting the saved default preference
@@ -398,7 +527,11 @@ class SyncedVideoViewModel @Inject constructor(
             linkRefreshesLeft--
             refreshCurrentVideoLink()
         } else {
-            _uiState.value = SyncedVideoUiState.Error("Video stream unavailable")
+            _uiState.value = if (!hasInternetConnection(appContext)) {
+                SyncedVideoUiState.Error(VIDEO_ERROR_OFFLINE)
+            } else {
+                mapFetchError(error, "Video stream unavailable")
+            }
         }
     }
 

@@ -10,6 +10,7 @@ import com.drliki.MusicLi.data.explore.SAAVN_SONG_ID_PREFIX
 import com.drliki.MusicLi.data.model.ArtistRef
 import com.drliki.MusicLi.data.model.Song
 import com.drliki.MusicLi.utils.GenreParser
+import com.drliki.MusicLi.utils.splitStreamingArtistNames
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
 import java.io.FileNotFoundException
@@ -94,22 +95,14 @@ class PlaybackStatsRepository @Inject constructor(
     ) {
         fun toSong(): Song {
             val cleanArtist = artist.trim()
-            val parsedArtists = if (cleanArtist.contains(",")) {
-                cleanArtist.split(",")
-                    .map(String::trim)
-                    .filter(String::isNotBlank)
-                    .mapIndexed { index, name ->
-                        ArtistRef(
-                            id = -(name.hashCode().toLong()),
-                            name = name,
-                            isPrimary = index == 0,
-                        )
-                    }
-            } else if (cleanArtist.isNotBlank()) {
-                listOf(ArtistRef(id = -(cleanArtist.hashCode().toLong()), name = cleanArtist, isPrimary = true))
-            } else {
-                emptyList()
-            }
+            val parsedArtists = splitStreamingArtistNames(cleanArtist)
+                .mapIndexed { index, name ->
+                    ArtistRef(
+                        id = -(name.hashCode().toLong()),
+                        name = name,
+                        isPrimary = index == 0,
+                    )
+                }
             val safeAlbum = album.ifBlank { title }
             return Song(
                 id = songId,
@@ -976,7 +969,13 @@ class PlaybackStatsRepository @Inject constructor(
     private fun statsGenresForSong(song: Song?): List<String> {
         if (song == null) return listOf(UNKNOWN_GENRE)
         if (song.id.startsWith(SAAVN_SONG_ID_PREFIX)) return listOf(STREAMING_JIOSAAVN_GENRE)
-        return GenreParser.split(song.genre).ifEmpty { listOf(UNKNOWN_GENRE) }
+        return GenreParser.split(song.genre).ifEmpty {
+            when {
+                song.id.startsWith(NAVIDROME_SONG_ID_PREFIX) -> listOf(STREAMING_SUBSONIC_GENRE)
+                song.id.startsWith(JELLYFIN_SONG_ID_PREFIX) -> listOf(STREAMING_JELLYFIN_GENRE)
+                else -> listOf(UNKNOWN_GENRE)
+            }
+        }
     }
 
     private fun statsArtistNames(song: Song?): List<String> {
@@ -1459,6 +1458,10 @@ class PlaybackStatsRepository @Inject constructor(
         internal const val UNKNOWN_ALBUM = "Unknown Album"
         internal const val UNKNOWN_GENRE = "Unknown Genre"
         internal const val STREAMING_JIOSAAVN_GENRE = "Streaming / JioSaavn"
+        internal const val STREAMING_SUBSONIC_GENRE = "Streaming / Subsonic"
+        internal const val STREAMING_JELLYFIN_GENRE = "Streaming / Jellyfin"
+        private const val NAVIDROME_SONG_ID_PREFIX = "navidrome_"
+        private const val JELLYFIN_SONG_ID_PREFIX = "jellyfin_"
         private const val MAX_STREAMED_SNAPSHOTS = 1_000
 
         /** Entries in each top list of a summary. */
