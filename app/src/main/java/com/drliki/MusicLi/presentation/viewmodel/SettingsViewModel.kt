@@ -96,8 +96,8 @@ data class SettingsUiState(
     val folderBackGestureNavigation: Boolean = true,
     val lyricsSourcePreference: LyricsSourcePreference = LyricsSourcePreference.EMBEDDED_FIRST,
     val autoScanLrcFiles: Boolean = false,
-    val externalLyricsEnabled: Boolean = false,
-    val externalArtistImagesEnabled: Boolean = false,
+    val externalLyricsEnabled: Boolean = true,
+    val externalArtistImagesEnabled: Boolean = true,
     val blockedDirectories: Set<String> = emptySet(),
     val appRebrandDialogShown: Boolean = false,
     val fullPlayerLoadingTweaks: FullPlayerLoadingTweaks = FullPlayerLoadingTweaks(),
@@ -150,12 +150,15 @@ data class SettingsUiState(
     val syncedVideoEnabled: Boolean = true,
     val preferredVideoQuality: Int = 720,
     val showHomePlayQueue: Boolean = true,
+    val exploreEnabled: Boolean = true,
     val exploreApiBaseUrl: String = UserPreferencesRepository.DEFAULT_EXPLORE_API_BASE_URL,
     val exploreStreamQuality: Int = 320,
     val exploreDownloadQuality: Int = 320,
     val exploreDownloadSubfolders: Boolean = true,
     val exploreDownloadLyrics: Boolean = true,
+    val exploreDownloadLanguageAsGenre: Boolean = true,
     val exploreDownloadSafUri: String? = null,
+    val androidAutoOfflineOnly: Boolean = false,
     val lyricsTranslationTargetLang: String = "auto",
     val lyricsSearchStrategy: com.drliki.MusicLi.data.network.lyrics.providers.LyricsSearchStrategy =
         com.drliki.MusicLi.data.network.lyrics.providers.LyricsSearchStrategy.AUTO_FASTEST,
@@ -745,6 +748,24 @@ class SettingsViewModel @Inject constructor(
         }
 
         viewModelScope.launch {
+            userPreferencesRepository.exploreEnabledFlow.collect { enabled ->
+                _uiState.update { it.copy(exploreEnabled = enabled) }
+            }
+        }
+
+        viewModelScope.launch {
+            userPreferencesRepository.exploreDownloadLanguageAsGenreFlow.collect { enabled ->
+                _uiState.update { it.copy(exploreDownloadLanguageAsGenre = enabled) }
+            }
+        }
+
+        viewModelScope.launch {
+            userPreferencesRepository.androidAutoOfflineOnlyFlow.collect { enabled ->
+                _uiState.update { it.copy(androidAutoOfflineOnly = enabled) }
+            }
+        }
+
+        viewModelScope.launch {
             userPreferencesRepository.lyricsSearchStrategyFlow.collect { strategy ->
                 _uiState.update { it.copy(lyricsSearchStrategy = strategy) }
             }
@@ -1310,6 +1331,24 @@ class SettingsViewModel @Inject constructor(
     fun setSyncedVideoEnabled(enabled: Boolean) {
         viewModelScope.launch {
             userPreferencesRepository.setSyncedVideoEnabled(enabled)
+        }
+    }
+
+    fun setExploreEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            userPreferencesRepository.setExploreEnabled(enabled)
+        }
+    }
+
+    fun setExploreDownloadLanguageAsGenre(enabled: Boolean) {
+        viewModelScope.launch {
+            userPreferencesRepository.setExploreDownloadLanguageAsGenre(enabled)
+        }
+    }
+
+    fun setAndroidAutoOfflineOnly(enabled: Boolean) {
+        viewModelScope.launch {
+            userPreferencesRepository.setAndroidAutoOfflineOnly(enabled)
         }
     }
 

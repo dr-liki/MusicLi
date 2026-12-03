@@ -319,14 +319,19 @@ constructor(
         val UPDATE_LAST_NOTIFIED_VERSION = stringPreferencesKey("update_last_notified_version")
 
         val EXPLORE_API_BASE_URL = stringPreferencesKey("explore_api_base_url")
+        val EXPLORE_ENABLED = booleanPreferencesKey("explore_enabled")
         val EXPLORE_MIGRATED_DEFAULT_V131 = booleanPreferencesKey("explore_migrated_default_v131")
         val EXPLORE_ALLOW_MIRROR_FALLBACK = booleanPreferencesKey("explore_allow_mirror_fallback")
         val EXPLORE_STREAM_QUALITY = intPreferencesKey("explore_stream_quality")
         val EXPLORE_DOWNLOAD_QUALITY = intPreferencesKey("explore_download_quality")
         val EXPLORE_DOWNLOAD_SUBFOLDERS = booleanPreferencesKey("explore_download_subfolders")
         val EXPLORE_DOWNLOAD_LYRICS = booleanPreferencesKey("explore_download_lyrics")
+        val EXPLORE_DOWNLOAD_LANGUAGE_AS_GENRE = booleanPreferencesKey("explore_download_language_as_genre")
         val EXPLORE_DOWNLOAD_SAF_URI = stringPreferencesKey("explore_download_saf_uri")
         val EXPLORE_RECENT_SEARCHES = stringPreferencesKey("explore_recent_searches")
+        val ANDROID_AUTO_OFFLINE_ONLY = booleanPreferencesKey("android_auto_offline_only")
+        val STATS_COMBINE_LOCAL_AND_STREAMED = booleanPreferencesKey("stats_combine_local_and_streamed")
+        val STATS_DAILY_GOAL_MINUTES = intPreferencesKey("stats_daily_goal_minutes")
         val LYRICS_TRANSLATION_TARGET_LANG = stringPreferencesKey("lyrics_translation_target_lang")
         val LYRICS_SEARCH_STRATEGY = stringPreferencesKey("lyrics_search_strategy")
         val LYRICS_PREFER_SYNCED = booleanPreferencesKey("lyrics_prefer_synced")
@@ -768,7 +773,7 @@ constructor(
 
     val externalLyricsEnabledFlow: Flow<Boolean> =
             dataStore.data.map { preferences ->
-                preferences[PreferencesKeys.EXTERNAL_LYRICS_ENABLED] ?: false
+                preferences[PreferencesKeys.EXTERNAL_LYRICS_ENABLED] ?: true
             }.distinctUntilChanged()
 
     suspend fun setExternalLyricsEnabled(enabled: Boolean) {
@@ -782,7 +787,7 @@ constructor(
 
     val externalArtistImagesEnabledFlow: Flow<Boolean> =
             dataStore.data.map { preferences ->
-                preferences[PreferencesKeys.EXTERNAL_ARTIST_IMAGES_ENABLED] ?: false
+                preferences[PreferencesKeys.EXTERNAL_ARTIST_IMAGES_ENABLED] ?: true
             }.distinctUntilChanged()
 
     suspend fun setExternalArtistImagesEnabled(enabled: Boolean) {
@@ -1296,6 +1301,56 @@ constructor(
     suspend fun setExploreDownloadLyrics(enabled: Boolean) {
         dataStore.edit { preferences ->
             preferences[PreferencesKeys.EXPLORE_DOWNLOAD_LYRICS] = enabled
+        }
+    }
+
+    val exploreEnabledFlow: Flow<Boolean> = dataStore.data.map { preferences ->
+        preferences[PreferencesKeys.EXPLORE_ENABLED] ?: true
+    }.distinctUntilChanged()
+
+    suspend fun setExploreEnabled(enabled: Boolean) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.EXPLORE_ENABLED] = enabled
+        }
+    }
+
+    val exploreDownloadLanguageAsGenreFlow: Flow<Boolean> = dataStore.data.map { preferences ->
+        preferences[PreferencesKeys.EXPLORE_DOWNLOAD_LANGUAGE_AS_GENRE] ?: true
+    }.distinctUntilChanged()
+
+    suspend fun setExploreDownloadLanguageAsGenre(enabled: Boolean) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.EXPLORE_DOWNLOAD_LANGUAGE_AS_GENRE] = enabled
+        }
+    }
+
+    val androidAutoOfflineOnlyFlow: Flow<Boolean> = dataStore.data.map { preferences ->
+        preferences[PreferencesKeys.ANDROID_AUTO_OFFLINE_ONLY] ?: false
+    }.distinctUntilChanged()
+
+    suspend fun setAndroidAutoOfflineOnly(enabled: Boolean) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.ANDROID_AUTO_OFFLINE_ONLY] = enabled
+        }
+    }
+
+    val statsCombineLocalAndStreamedFlow: Flow<Boolean> = dataStore.data.map { preferences ->
+        preferences[PreferencesKeys.STATS_COMBINE_LOCAL_AND_STREAMED] ?: false
+    }.distinctUntilChanged()
+
+    suspend fun setStatsCombineLocalAndStreamed(enabled: Boolean) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.STATS_COMBINE_LOCAL_AND_STREAMED] = enabled
+        }
+    }
+
+    val statsDailyGoalMinutesFlow: Flow<Int> = dataStore.data.map { preferences ->
+        (preferences[PreferencesKeys.STATS_DAILY_GOAL_MINUTES] ?: 30).coerceIn(0, 600)
+    }.distinctUntilChanged()
+
+    suspend fun setStatsDailyGoalMinutes(minutes: Int) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.STATS_DAILY_GOAL_MINUTES] = minutes.coerceIn(0, 600)
         }
     }
 

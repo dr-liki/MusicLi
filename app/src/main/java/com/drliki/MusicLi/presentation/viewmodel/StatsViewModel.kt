@@ -34,6 +34,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import timber.log.Timber
 import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 
 @HiltViewModel
@@ -51,7 +52,15 @@ class StatsViewModel @Inject constructor(
         val isLoading: Boolean = true,
         val isRefreshing: Boolean = false,
         val summary: PlaybackStatsSummary? = null,
-        val availableRanges: ImmutableList<StatsTimeRange> = StatsTimeRange.entries.toImmutableList()
+        val availableRanges: ImmutableList<StatsTimeRange> =
+            StatsTimeRange.entries.filter { it != StatsTimeRange.CUSTOM }.toImmutableList(),
+        val customRangeStartMs: Long? = null,
+        val customRangeEndMs: Long? = null,
+        val combineLocalAndStreamed: Boolean = false,
+        val dailyGoalMinutes: Int = 30,
+        val forgottenFavorites: ImmutableList<Song> = persistentListOf(),
+        val risingThisWeek: ImmutableList<Song> = persistentListOf(),
+        val statusMessage: String? = null,
     )
 
     private val _uiState = MutableStateFlow(StatsUiState())
@@ -80,6 +89,7 @@ class StatsViewModel @Inject constructor(
 
     init {
         observeStatsRefreshFlow()
+        observeStatsPreferences()
         refreshRange(
             range = StatsTimeRange.WEEK,
             showLoading = true,
@@ -88,8 +98,34 @@ class StatsViewModel @Inject constructor(
         refreshHomeOverview()
     }
 
+    private fun observeStatsPreferences() {
+        val prefs = userPreferencesRepository ?: return
+        viewModelScope.launch {
+            runCatching {
+                prefs.statsCombineLocalAndStreamedFlow.collectLatest { combine ->
+                    val changed = _uiState.value.combineLocalAndStreamed != combine
+                    _uiState.update { it.copy(combineLocalAndStreamed = combine) }
+                    if (changed && !_uiState.value.isLoading) {
+                        refreshRange(
+                            range = _uiState.value.selectedRange,
+                            showLoading = false,
+                            updateWeeklyOverview = _uiState.value.selectedRange == StatsTimeRange.WEEK,
+                        )
+                    }
+                }
+            }.onFailure { if (it is CancellationException) throw it }
+        }
+        viewModelScope.launch {
+            runCatching {
+                prefs.statsDailyGoalMinutesFlow.collectLatest { minutes ->
+                    _uiState.update { it.copy(dailyGoalMinutes = minutes.coerceIn(5, 360)) }
+                }
+            }.onFailure { if (it is CancellationException) throw it }
+        }
+    }
+
     fun onRangeSelected(range: StatsTimeRange) {
-        if (range == _uiState.value.selectedRange && !_uiState.value.isLoading) {
+        if (range == _uiState.value.selectedRange && range != StatsTimeRange.CUSTOM && !_uiState.value.isLoading) {
             return
         }
         refreshRange(
@@ -97,6 +133,87 @@ class StatsViewModel @Inject constructor(
             showLoading = true,
             updateWeeklyOverview = range == StatsTimeRange.WEEK
         )
+    }
+
+    fun selectCustomRange(startMillis: Long, endMillis: Long) {
+        val safeStart = minOf(startMillis, endMillis).coerceAtLeast(0L)
+        val safeEnd = maxOf(startMillis, endMillis).coerceAtLeast(safeStart + 1L)
+        _uiState.update {
+            it.copy(
+                selectedRange = StatsTimeRange.CUSTOM,
+                customRangeStartMs = safeStart,
+                customRangeEndMs = safeEnd,
+            )
+        }
+        refreshRange(
+            range = StatsTimeRange.CUSTOM,
+            showLoading = true,
+            updateWeeklyOverview = false,
+        )
+    }
+
+    fun setCombineLocalAndStreamed(enabled: Boolean) {
+        _uiState.update { it.copy(combineLocalAndStreamed = enabled) }
+        viewModelScope.launch {
+            userPreferencesRepository?.setStatsCombineLocalAndStreamed(enabled)
+        }
+        refreshRange(
+            range = _uiState.value.selectedRange,
+            showLoading = false,
+            updateWeeklyOverview = _uiState.value.selectedRange == StatsTimeRange.WEEK,
+        )
+    }
+
+    fun setDailyGoalMinutes(minutes: Int) {
+        val safe = minutes.coerceIn(5, 360)
+        _uiState.update { it.copy(dailyGoalMinutes = safe) }
+        viewModelScope.launch {
+            userPreferencesRepository?.setStatsDailyGoalMinutes(safe)
+        }
+    }
+
+    suspend fun generateExportPayload(isCsv: Boolean): String = withContext(dispatchers.io) {
+        if (isCsv) {
+            playbackStatsRepository.exportStatsCsv(loadSongs())
+        } else {
+            playbackStatsRepository.exportStatsJson()
+        }
+    }
+
+    fun importHistoryPayload(rawPayload: String, isCsv: Boolean) {
+        viewModelScope.launch {
+            val librarySongs = runCatching {
+                withContext(dispatchers.io) { musicRepository.getAllSongsOnce() }
+            }.getOrDefault(emptyList())
+            val count = runCatching {
+                playbackStatsRepository.importStatsHistory(
+                    rawPayload = rawPayload,
+                    isCsv = isCsv,
+                    librarySongs = librarySongs,
+                )
+            }.getOrDefault(0)
+            _uiState.update {
+                it.copy(
+                    statusMessage = if (count > 0) {
+                        "Imported $count listening entries"
+                    } else {
+                        "No valid listening entries found to import"
+                    }
+                )
+            }
+            if (count > 0) {
+                cachedSongs = null
+                refreshRange(
+                    range = _uiState.value.selectedRange,
+                    showLoading = false,
+                    updateWeeklyOverview = true,
+                )
+            }
+        }
+    }
+
+    fun clearStatusMessage() {
+        _uiState.update { it.copy(statusMessage = null) }
     }
 
     fun refreshWeeklyOverview() {
@@ -153,10 +270,25 @@ class StatsViewModel @Inject constructor(
             } else {
                 _uiState.update { it.copy(isRefreshing = true, selectedRange = range) }
             }
+            val combineVersions = _uiState.value.combineLocalAndStreamed
+            val customStart = _uiState.value.customRangeStartMs
+            val customEnd = _uiState.value.customRangeEndMs
+            var resolvedSongsById: Map<String, Song> = emptyMap()
             val summary = runCatching {
                 withContext(dispatchers.io) {
                     val songs = loadSongs()
-                    playbackStatsRepository.loadSummary(range, songs)
+                    resolvedSongsById = songs.associateBy { it.id }
+                    if (range != StatsTimeRange.CUSTOM && !combineVersions) {
+                        playbackStatsRepository.loadSummary(range, songs)
+                    } else {
+                        playbackStatsRepository.loadSummaryWithOptions(
+                            range = range,
+                            songs = songs,
+                            customStartMs = customStart,
+                            customEndMs = customEnd,
+                            combineLocalAndStreamed = combineVersions,
+                        )
+                    }
                 }
             }
             summary.getOrNull()?.let { loaded ->
@@ -164,12 +296,23 @@ class StatsViewModel @Inject constructor(
                     _weeklyOverview.value = loaded
                 }
             }
+            val loadedSummary = summary.getOrNull()
+            val forgotten = loadedSummary?.discovery?.forgottenFavoriteSongIds
+                ?.mapNotNull { resolvedSongsById[it] }
+                ?.toImmutableList()
+                ?: persistentListOf()
+            val rising = loadedSummary?.discovery?.risingThisWeekSongIds
+                ?.mapNotNull { resolvedSongsById[it] }
+                ?.toImmutableList()
+                ?: persistentListOf()
             _uiState.update { current ->
                 current.copy(
                     isLoading = false,
                     isRefreshing = false,
-                    summary = summary.getOrNull(),
-                    selectedRange = range
+                    summary = loadedSummary,
+                    selectedRange = range,
+                    forgottenFavorites = forgotten,
+                    risingThisWeek = rising,
                 )
             }
             summary.exceptionOrNull()?.let { Timber.e(it, "Failed to load stats for range %s", range) }

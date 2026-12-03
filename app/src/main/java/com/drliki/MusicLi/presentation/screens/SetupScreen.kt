@@ -74,6 +74,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.SmartDisplay
 import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.ArrowForward
@@ -419,7 +420,9 @@ fun SetupScreen(
                     SetupPage.ExternalServices -> ExternalServicesPage(
                         uiState = uiState,
                         onExternalLyricsChanged = setupViewModel::setExternalLyricsEnabled,
-                        onExternalArtistImagesChanged = setupViewModel::setExternalArtistImagesEnabled
+                        onExternalArtistImagesChanged = setupViewModel::setExternalArtistImagesEnabled,
+                        onSyncedVideoChanged = setupViewModel::setSyncedVideoEnabled,
+                        onExploreChanged = setupViewModel::setExploreEnabled,
                     )
                     SetupPage.Finish -> FinishPage()
                     SetupPage.LibraryLayout -> LibraryLayoutPage(
@@ -1346,7 +1349,9 @@ private fun ThemeModeOptionCard(
 fun ExternalServicesPage(
     uiState: SetupUiState,
     onExternalLyricsChanged: (Boolean) -> Unit,
-    onExternalArtistImagesChanged: (Boolean) -> Unit
+    onExternalArtistImagesChanged: (Boolean) -> Unit,
+    onSyncedVideoChanged: (Boolean) -> Unit,
+    onExploreChanged: (Boolean) -> Unit,
 ) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -1394,6 +1399,20 @@ fun ExternalServicesPage(
                 checked = uiState.externalArtistImagesEnabled,
                 onCheckedChange = onExternalArtistImagesChanged,
                 icon = { Icon(painterResource(R.drawable.rounded_artist_24), null) }
+            )
+            ExternalServiceToggleCard(
+                title = stringResource(R.string.setup_external_synced_video_title),
+                description = stringResource(R.string.setup_external_synced_video_description),
+                checked = uiState.syncedVideoEnabled,
+                onCheckedChange = onSyncedVideoChanged,
+                icon = { Icon(Icons.Filled.SmartDisplay, null) }
+            )
+            ExternalServiceToggleCard(
+                title = stringResource(R.string.setup_external_explore_title),
+                description = stringResource(R.string.setup_external_explore_description),
+                checked = uiState.exploreEnabled,
+                onCheckedChange = onExploreChanged,
+                icon = { Icon(painterResource(R.drawable.rounded_explore_24), null) }
             )
 
             Text(

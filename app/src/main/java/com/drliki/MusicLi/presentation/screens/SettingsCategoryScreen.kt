@@ -11,6 +11,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.draw.rotate
 import androidx.compose.material.icons.filled.SmartDisplay
 import androidx.compose.material.icons.rounded.BlurOn
+import androidx.compose.material.icons.rounded.DirectionsCar
 import androidx.compose.material.icons.rounded.Speed
 
 import android.app.Activity
@@ -715,6 +716,22 @@ fun SettingsCategoryScreen(
                                     leadingIcon = { Icon(painterResource(R.drawable.rounded_artist_24), null, tint = MaterialTheme.colorScheme.secondary) },
                                     modifier = Modifier.settingHighlight("item_library_external_artist_images", highlightKey)
                                 )
+                                SwitchSettingItem(
+                                    title = stringResource(R.string.setcat_external_synced_video_title),
+                                    subtitle = stringResource(R.string.setcat_external_synced_video_subtitle),
+                                    checked = uiState.syncedVideoEnabled,
+                                    onCheckedChange = { settingsViewModel.setSyncedVideoEnabled(it) },
+                                    leadingIcon = { Icon(Icons.Filled.SmartDisplay, null, tint = MaterialTheme.colorScheme.secondary) },
+                                    modifier = Modifier.settingHighlight("item_library_external_synced_video", highlightKey)
+                                )
+                                SwitchSettingItem(
+                                    title = stringResource(R.string.setcat_external_explore_title),
+                                    subtitle = stringResource(R.string.setcat_external_explore_subtitle),
+                                    checked = uiState.exploreEnabled,
+                                    onCheckedChange = { settingsViewModel.setExploreEnabled(it) },
+                                    leadingIcon = { Icon(painterResource(R.drawable.rounded_explore_24), null, tint = MaterialTheme.colorScheme.secondary) },
+                                    modifier = Modifier.settingHighlight("item_library_external_explore", highlightKey)
+                                )
                             }
 
                         }
@@ -1361,6 +1378,19 @@ fun SettingsCategoryScreen(
                                     },
                                     leadingIcon = { Icon(androidx.compose.material.icons.Icons.Rounded.HighQuality, null, tint = MaterialTheme.colorScheme.secondary) },
                                     modifier = Modifier.settingHighlight("item_playback_default_video_quality", highlightKey)
+                                )
+                            }
+
+                            SettingsSubsection(
+                                title = stringResource(R.string.setcat_android_auto_section)
+                            ) {
+                                SwitchSettingItem(
+                                    title = stringResource(R.string.setcat_android_auto_offline_only_title),
+                                    subtitle = stringResource(R.string.setcat_android_auto_offline_only_subtitle),
+                                    checked = uiState.androidAutoOfflineOnly,
+                                    onCheckedChange = { settingsViewModel.setAndroidAutoOfflineOnly(it) },
+                                    leadingIcon = { Icon(Icons.Rounded.DirectionsCar, null, tint = MaterialTheme.colorScheme.secondary) },
+                                    modifier = Modifier.settingHighlight("item_playback_android_auto_offline", highlightKey)
                                 )
                             }
 

@@ -9,7 +9,7 @@ Provides lightweight presentation helpers for playback statistics under `present
 
 ## Invariants
 - `[StatsArtistImages.kt:resolveStatsArtistImages]`, `[StatsArtistImages.kt:UNKNOWN_ARTIST_ID]`: Deduplicates `names.distinct()`, uses `-1L` (`UNKNOWN_ARTIST_ID`) when `musicRepository.getArtistIdByName(name)` returns `null`, and omits entries whose resolved URL is `null`, blank, or fails with an exception (`runCatching`).
-- `[StatsTimeRangeUi.kt:displayNameRes]`: Exhaustive `when (this)` mapping every `StatsTimeRange` (`DAY`, `WEEK`, `MONTH`, `YEAR`, `ALL`) to `R.string.presentation_batch_g_stats_range_*`.
+- `[StatsTimeRangeUi.kt:displayNameRes]`: Exhaustive `when (this)` mapping every `StatsTimeRange` (`DAY`, `WEEK`, `MONTH`, `YEAR`, `ALL`, `CUSTOM`) to `R.string.presentation_batch_g_stats_range_*`.
 
 ## Side Effects
 - `[StatsArtistImages.kt:resolveStatsArtistImages]`: Launches concurrent child coroutines via `coroutineScope`/`async`/`awaitAll`, queries `MusicRepository` and `ArtistImageRepository`, and logs failures with `Timber.w`.

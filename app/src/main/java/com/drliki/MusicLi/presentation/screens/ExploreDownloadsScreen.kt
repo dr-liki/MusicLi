@@ -395,6 +395,23 @@ fun ExploreDownloadsScreen(
                         .clickable { viewModel.setDownloadLyrics(!optionsState.downloadLyrics) },
                 )
 
+                ListItem(
+                    headlineContent = { Text(stringResource(R.string.setcat_explore_language_genre_title)) },
+                    supportingContent = { Text(stringResource(R.string.setcat_explore_language_genre_subtitle)) },
+                    leadingContent = { Icon(Icons.Rounded.Public, null) },
+                    trailingContent = {
+                        Switch(
+                            checked = optionsState.downloadLanguageAsGenre,
+                            onCheckedChange = viewModel::setDownloadLanguageAsGenre,
+                        )
+                    },
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(14.dp))
+                        .clickable {
+                            viewModel.setDownloadLanguageAsGenre(!optionsState.downloadLanguageAsGenre)
+                        },
+                )
+
                 val endpointStatus = when {
                     diagnostics.usedFallback -> stringResource(
                         R.string.presentation_batch_g_explore_status_fallback,

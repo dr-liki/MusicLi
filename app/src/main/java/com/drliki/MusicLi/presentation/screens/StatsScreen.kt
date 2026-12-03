@@ -59,6 +59,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Album
 import androidx.compose.material.icons.outlined.AutoGraph
@@ -71,6 +73,7 @@ import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.PlayCircleOutline
 import androidx.compose.material.icons.rounded.Headphones
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.ButtonGroupDefaults
@@ -85,9 +88,12 @@ import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PrimaryScrollableTabRow
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.TabRowDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -257,6 +263,76 @@ fun StatsScreen(
     val tabContentSpacing = 20.dp
     var selectedTimelineMetric by rememberSaveable { mutableStateOf(TimelineMetric.ListeningTime) }
     var selectedRotation by rememberSaveable { mutableStateOf(RotationDimension.Tracks) }
+    var showOverflowMenu by remember { mutableStateOf(false) }
+    var showCustomRangeDialog by remember { mutableStateOf(false) }
+    var showDailyGoalDialog by remember { mutableStateOf(false) }
+    var viewAllDimension by remember { mutableStateOf<RotationDimension?>(null) }
+    val snackbarHostState = remember { SnackbarHostState() }
+    val statsContext = LocalContext.current
+    val statsColorScheme = MaterialTheme.colorScheme
+
+    LaunchedEffect(uiState.statusMessage) {
+        val message = uiState.statusMessage ?: return@LaunchedEffect
+        snackbarHostState.showSnackbar(message)
+        statsViewModel.clearStatusMessage()
+    }
+
+    val exportCsvLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("text/csv")
+    ) { uri ->
+        if (uri != null) {
+            coroutineScope.launch {
+                runCatching {
+                    val payload = statsViewModel.generateExportPayload(isCsv = true)
+                    statsContext.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use {
+                        it.write(payload)
+                    }
+                    snackbarHostState.showSnackbar("Stats exported to CSV")
+                }.onFailure {
+                    snackbarHostState.showSnackbar("Failed to export CSV")
+                }
+            }
+        }
+    }
+
+    val exportJsonLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) {
+            coroutineScope.launch {
+                runCatching {
+                    val payload = statsViewModel.generateExportPayload(isCsv = false)
+                    statsContext.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use {
+                        it.write(payload)
+                    }
+                    snackbarHostState.showSnackbar("Stats exported to JSON")
+                }.onFailure {
+                    snackbarHostState.showSnackbar("Failed to export JSON")
+                }
+            }
+        }
+    }
+
+    val importHistoryLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            coroutineScope.launch {
+                runCatching {
+                    val mime = statsContext.contentResolver.getType(uri).orEmpty()
+                    val isCsv = mime.contains("csv", ignoreCase = true) ||
+                        uri.lastPathSegment.orEmpty().endsWith(".csv", ignoreCase = true)
+                    val payload = statsContext.contentResolver.openInputStream(uri)
+                        ?.bufferedReader()
+                        ?.use { it.readText() }
+                        .orEmpty()
+                    statsViewModel.importHistoryPayload(payload, isCsv = isCsv)
+                }.onFailure {
+                    snackbarHostState.showSnackbar("Failed to read import file")
+                }
+            }
+        }
+    }
     val pullToRefreshState = rememberPullToRefreshState()
     var isPullRefreshAnimating by remember { mutableStateOf(false) }
     var isPullRefreshMinDelayActive by remember { mutableStateOf(false) }
@@ -411,6 +487,14 @@ fun StatsScreen(
                                 modifier = Modifier.padding(horizontal = ScreenGutter)
                             )
                         }
+                        item(key = "hero_insights", contentType = "hero_insights") {
+                            StatsHeroInsightsRow(
+                                summary = summary,
+                                dailyGoalMinutes = uiState.dailyGoalMinutes,
+                                onDailyGoalClick = { showDailyGoalDialog = true },
+                                modifier = Modifier.padding(horizontal = ScreenGutter)
+                            )
+                        }
                         item(key = "timeline", contentType = "timeline") {
                             ListeningTimelineSection(
                                 summary = summary,
@@ -419,6 +503,22 @@ fun StatsScreen(
                                 modifier = Modifier.padding(horizontal = ScreenGutter)
                             )
                         }
+                        if (uiState.forgottenFavorites.isNotEmpty() || uiState.risingThisWeek.isNotEmpty()) {
+                            item(key = "discovery_shelves", contentType = "discovery_shelves") {
+                                DiscoveryShelvesSection(
+                                    forgottenFavorites = uiState.forgottenFavorites,
+                                    risingThisWeek = uiState.risingThisWeek,
+                                    onPlaySong = { song, songs, label ->
+                                        coroutineScope.launch {
+                                            val queue = statsViewModel.refreshExploreSongsIfNeeded(songs)
+                                            val resolvedSong = queue.firstOrNull { it.id == song.id } ?: song
+                                            playerViewModel.showAndPlaySong(resolvedSong, queue, queueName = label)
+                                        }
+                                    },
+                                    modifier = Modifier.padding(horizontal = ScreenGutter)
+                                )
+                            }
+                        }
                         item(key = "heavy_rotation", contentType = "heavy_rotation") {
                             HeavyRotationSection(
                                 summary = summary,
@@ -426,8 +526,23 @@ fun StatsScreen(
                                 selected = selectedRotation,
                                 onSelected = { selectedRotation = it },
                                 onEntryClick = onRotationEntryClick,
+                                onViewAllClick = { viewAllDimension = selectedRotation },
                                 modifier = Modifier.padding(horizontal = ScreenGutter)
                             )
+                        }
+                        item(key = "heatmaps", contentType = "heatmaps") {
+                            ActivityHeatmapsCard(
+                                heatmap = summary.heatmap,
+                                modifier = Modifier.padding(horizontal = ScreenGutter)
+                            )
+                        }
+                        if (summary.completionInsights.totalClassifiedPlays > 0) {
+                            item(key = "completion_insights", contentType = "completion_insights") {
+                                CompletionInsightsCard(
+                                    insights = summary.completionInsights,
+                                    modifier = Modifier.padding(horizontal = ScreenGutter)
+                                )
+                            }
                         }
                         item(key = "habits", contentType = "habits") {
                             ListeningHabitsGrid(
@@ -467,8 +582,7 @@ fun StatsScreen(
                         containerColor = Color.Transparent,
                         actions = {
                             FilledIconButton(
-                                modifier = Modifier
-                                    .padding(end = 12.dp),
+                                modifier = Modifier.padding(end = 6.dp),
                                 onClick = statsViewModel::requestStatsRefresh,
                                 enabled = !uiState.isLoading && !uiState.isRefreshing && !isPullRefreshAnimating,
                                 colors = IconButtonDefaults.filledIconButtonColors(
@@ -479,6 +593,45 @@ fun StatsScreen(
                                 Icon(
                                     imageVector = Icons.Rounded.Refresh,
                                     contentDescription = stringResource(R.string.presentation_batch_g_stats_cd_refresh)
+                                )
+                            }
+                            Box(modifier = Modifier.padding(end = 12.dp)) {
+                                FilledIconButton(
+                                    onClick = { showOverflowMenu = true },
+                                    colors = IconButtonDefaults.filledIconButtonColors(
+                                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                                        contentColor = MaterialTheme.colorScheme.onSurface
+                                    )
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.MoreVert,
+                                        contentDescription = "More listening stats options"
+                                    )
+                                }
+                                StatsOverflowMenu(
+                                    expanded = showOverflowMenu,
+                                    combineLocalAndStreamed = uiState.combineLocalAndStreamed,
+                                    hasSummary = summary != null,
+                                    onDismiss = { showOverflowMenu = false },
+                                    onOpenCustomRange = { showCustomRangeDialog = true },
+                                    onToggleCombineVersions = statsViewModel::setCombineLocalAndStreamed,
+                                    onOpenDailyGoal = { showDailyGoalDialog = true },
+                                    onExportCsv = { exportCsvLauncher.launch("musicli_stats.csv") },
+                                    onExportJson = { exportJsonLauncher.launch("musicli_stats.json") },
+                                    onImportHistory = {
+                                        importHistoryLauncher.launch(
+                                            arrayOf("application/json", "text/csv", "text/comma-separated-values", "*/*")
+                                        )
+                                    },
+                                    onShareCard = {
+                                        summary?.let { s ->
+                                            shareStatsSummaryCardPng(
+                                                context = statsContext,
+                                                summary = s,
+                                                colorScheme = statsColorScheme,
+                                            )
+                                        }
+                                    },
                                 )
                             }
                         }
@@ -493,7 +646,65 @@ fun StatsScreen(
                     )
                 }
             }
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 84.dp)
+            )
         }
+    }
+
+    if (showCustomRangeDialog) {
+        StatsCustomDateRangeDialog(
+            initialStartMs = uiState.customRangeStartMs,
+            initialEndMs = uiState.customRangeEndMs,
+            onDismiss = { showCustomRangeDialog = false },
+            onConfirm = { startMs, endMs ->
+                showCustomRangeDialog = false
+                statsViewModel.selectCustomRange(startMs, endMs)
+            },
+        )
+    }
+
+    if (showDailyGoalDialog) {
+        StatsDailyGoalDialog(
+            currentGoalMinutes = uiState.dailyGoalMinutes,
+            onDismiss = { showDailyGoalDialog = false },
+            onConfirm = { minutes ->
+                showDailyGoalDialog = false
+                statsViewModel.setDailyGoalMinutes(minutes)
+            },
+        )
+    }
+
+    val activeViewAll = viewAllDimension
+    val currentSummary = summary
+    if (activeViewAll != null && currentSummary != null) {
+        val fullEntries = remember(currentSummary, activeViewAll, artistImages) {
+            buildRotationEntries(currentSummary, activeViewAll, artistImages, limit = 100)
+        }
+        HeavyRotationFullSheet(
+            dimensionLabel = stringResource(activeViewAll.labelRes),
+            entries = fullEntries.map { e ->
+                StatsLeaderboardEntry(
+                    key = e.key,
+                    title = e.title,
+                    subtitle = e.artist,
+                    artUri = e.artUri,
+                    durationMs = e.durationMs,
+                    playCount = e.playCount,
+                )
+            },
+            onDismiss = { viewAllDimension = null },
+            onEntryClick = { clicked ->
+                val matched = fullEntries.firstOrNull { it.key == clicked.key }
+                if (matched != null) {
+                    viewAllDimension = null
+                    onRotationEntryClick(matched)
+                }
+            },
+        )
     }
 }
 
@@ -1159,7 +1370,7 @@ private fun rememberStatsSectionTitleStyle(): TextStyle {
 private fun rememberStatsAxisLabelStyle(range: StatsTimeRange): TextStyle {
     val fontSize = when (range) {
         StatsTimeRange.DAY, StatsTimeRange.WEEK -> 10.sp
-        StatsTimeRange.MONTH, StatsTimeRange.ALL -> 11.sp
+        StatsTimeRange.MONTH, StatsTimeRange.ALL, StatsTimeRange.CUSTOM -> 11.sp
         StatsTimeRange.YEAR -> 10.sp
     }
     return remember(range, fontSize) {
@@ -1216,6 +1427,7 @@ private fun ListeningTimelineSection(
     val sectionTitleStyle = rememberStatsSectionTitleStyle()
     val emDash = stringResource(R.string.presentation_batch_g_stats_em_dash)
     val use24Hour = AndroidDateFormat.is24HourFormat(LocalContext.current)
+    var selectedEntry by remember(summary, selectedMetric) { mutableStateOf<PlaybackStatsRepository.TimelineEntry?>(null) }
 
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -1272,7 +1484,7 @@ private fun ListeningTimelineSection(
             val cardColor = when (range) {
                 StatsTimeRange.DAY, StatsTimeRange.WEEK -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
                 StatsTimeRange.MONTH, StatsTimeRange.YEAR -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.42f)
-                StatsTimeRange.ALL -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.40f)
+                StatsTimeRange.ALL, StatsTimeRange.CUSTOM -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.40f)
             }
             Card(
                 shape = RoundedCornerShape(28.dp),
@@ -1301,6 +1513,7 @@ private fun ListeningTimelineSection(
                                     StatsTimeRange.MONTH -> stringResource(R.string.presentation_batch_g_stats_rhythm_monthly)
                                     StatsTimeRange.YEAR -> stringResource(R.string.presentation_batch_g_stats_rhythm_year)
                                     StatsTimeRange.ALL -> stringResource(R.string.presentation_batch_g_stats_rhythm_all_time)
+                                    StatsTimeRange.CUSTOM -> stringResource(R.string.presentation_batch_g_stats_range_custom)
                                 },
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.SemiBold,
@@ -1313,6 +1526,7 @@ private fun ListeningTimelineSection(
                                     StatsTimeRange.MONTH -> stringResource(R.string.presentation_batch_g_stats_grouped_week_of_month)
                                     StatsTimeRange.YEAR -> stringResource(R.string.presentation_batch_g_stats_grouped_by_month)
                                     StatsTimeRange.ALL -> stringResource(R.string.presentation_batch_g_stats_grouped_by_year)
+                                    StatsTimeRange.CUSTOM -> "Selected custom period"
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -1326,9 +1540,22 @@ private fun ListeningTimelineSection(
                         metric = selectedMetric,
                         range = range,
                         blankLabel = emDash,
-                        use24Hour = use24Hour
+                        use24Hour = use24Hour,
+                        selectedEntry = selectedEntry,
+                        onEntryClick = { clicked ->
+                            selectedEntry = if (selectedEntry == clicked) null else clicked
+                        },
                     )
                 }
+            }
+
+            selectedEntry?.let { focused ->
+                HighlightRow(
+                    title = "Selected: ${formatTimelineLabelForRange(focused.label, range, emDash, use24Hour)}",
+                    value = formatListeningDurationCompact(focused.totalDurationMs),
+                    supporting = stringResource(R.string.presentation_batch_g_stats_n_plays, focused.playCount),
+                    icon = Icons.Outlined.AutoGraph
+                )
             }
 
             summary?.peakTimeline?.let { peak ->
@@ -1382,6 +1609,8 @@ private fun TimelineBarChart(
     range: StatsTimeRange,
     blankLabel: String,
     use24Hour: Boolean = false,
+    selectedEntry: PlaybackStatsRepository.TimelineEntry? = null,
+    onEntryClick: (PlaybackStatsRepository.TimelineEntry) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     if (entries.isEmpty()) return
@@ -1395,6 +1624,8 @@ private fun TimelineBarChart(
             spec = spec,
             blankLabel = blankLabel,
             use24Hour = use24Hour,
+            selectedEntry = selectedEntry,
+            onEntryClick = onEntryClick,
             modifier = modifier
         )
 
@@ -1418,6 +1649,8 @@ private fun VerticalTimelineBarChart(
     spec: TimelineChartSpec,
     blankLabel: String,
     use24Hour: Boolean = false,
+    selectedEntry: PlaybackStatsRepository.TimelineEntry? = null,
+    onEntryClick: (PlaybackStatsRepository.TimelineEntry) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val maxMetricValue = entries.maxOfOrNull { metric.extractValue(it) }?.coerceAtLeast(0.0) ?: 0.0
@@ -1428,7 +1661,7 @@ private fun VerticalTimelineBarChart(
     val highlightColor = when (range) {
         StatsTimeRange.DAY, StatsTimeRange.WEEK -> MaterialTheme.colorScheme.primary
         StatsTimeRange.MONTH, StatsTimeRange.YEAR -> MaterialTheme.colorScheme.secondary
-        StatsTimeRange.ALL -> MaterialTheme.colorScheme.tertiary
+        StatsTimeRange.ALL, StatsTimeRange.CUSTOM -> MaterialTheme.colorScheme.tertiary
     }
     val regularColor = highlightColor.copy(alpha = 0.72f)
     val trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f)
@@ -1464,17 +1697,21 @@ private fun VerticalTimelineBarChart(
                         val value = metric.extractValue(entry).coerceAtLeast(0.0)
                         val progress = if (maxMetricValue > 0.0) (value / maxMetricValue).toFloat().coerceIn(0f, 1f) else 0f
                         val isPeak = hasNonZeroValues && (maxMetricValue - value) <= maxMetricValue * 0.01
+                        val isSelected = selectedEntry == entry
                         val label = formatTimelineLabelForRange(entry.label, range, blankLabel, use24Hour)
 
                         Column(
-                            modifier = Modifier.width(itemWidth),
+                            modifier = Modifier
+                                .width(itemWidth)
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable { onEntryClick(entry) },
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Text(
                                 text = metric.formatEntryValue(entry),
                                 style = metricValueStyle,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = if (isSelected) highlightColor else MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -1491,13 +1728,14 @@ private fun VerticalTimelineBarChart(
                                         .fillMaxWidth()
                                         .fillMaxHeight(if (progress == 0f) 0f else progress)
                                         .clip(CircleShape)
-                                        .background(if (isPeak) highlightColor else regularColor)
+                                        .background(if (isSelected || isPeak) highlightColor else regularColor)
                                 )
                             }
                             Text(
                                 text = label,
                                 style = axisLabelStyle,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = if (isSelected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                                 maxLines = spec.labelMaxLines,
                                 overflow = TextOverflow.Ellipsis,
                                 textAlign = TextAlign.Center
@@ -1527,7 +1765,7 @@ private fun HorizontalTimelineBarChart(
     val highlightColor = when (range) {
         StatsTimeRange.DAY, StatsTimeRange.WEEK -> MaterialTheme.colorScheme.primary
         StatsTimeRange.MONTH, StatsTimeRange.YEAR -> MaterialTheme.colorScheme.secondary
-        StatsTimeRange.ALL -> MaterialTheme.colorScheme.tertiary
+        StatsTimeRange.ALL, StatsTimeRange.CUSTOM -> MaterialTheme.colorScheme.tertiary
     }
     val regularColor = highlightColor.copy(alpha = 0.72f)
     val trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f)
@@ -1603,7 +1841,7 @@ private fun timelineSupportingCopy(
             StatsTimeRange.WEEK -> R.string.presentation_batch_g_stats_timeline_support_week
             StatsTimeRange.MONTH -> R.string.presentation_batch_g_stats_timeline_support_month
             StatsTimeRange.YEAR -> R.string.presentation_batch_g_stats_timeline_support_year
-            StatsTimeRange.ALL -> R.string.presentation_batch_g_stats_timeline_support_all
+            StatsTimeRange.ALL, StatsTimeRange.CUSTOM -> R.string.presentation_batch_g_stats_timeline_support_all
         }
     )
     return stringResource(selectedMetric.descriptionRes) + " " + rangeCopy
@@ -1741,7 +1979,7 @@ private fun timelineChartSpecFor(
             horizontalContentPadding = 16.dp
         )
 
-        StatsTimeRange.ALL -> {
+        StatsTimeRange.ALL, StatsTimeRange.CUSTOM -> {
             val isSparse = entryCount <= 4
             TimelineChartSpec(
                 layout = TimelineChartLayout.Vertical,
@@ -1813,10 +2051,13 @@ private data class RotationEntry(
 private fun buildRotationEntries(
     summary: PlaybackStatsSummary,
     dimension: RotationDimension,
-    artistImages: Map<String, String>
+    artistImages: Map<String, String>,
+    limit: Int = HEAVY_ROTATION_LIMIT,
 ): List<RotationEntry> {
     val entries = when (dimension) {
-        RotationDimension.Tracks -> summary.topSongs.ifEmpty { summary.songs }.map {
+        RotationDimension.Tracks -> (if (limit > HEAVY_ROTATION_LIMIT) summary.songs else summary.topSongs)
+            .ifEmpty { summary.songs }
+            .map {
             RotationEntry(
                 key = it.songId,
                 dimension = dimension,
@@ -1877,7 +2118,7 @@ private fun buildRotationEntries(
             )
         }
     }
-    return entries.filter { it.durationMs > 0L }.take(HEAVY_ROTATION_LIMIT)
+    return entries.filter { it.durationMs > 0L }.take(limit)
 }
 
 @Composable
@@ -1895,6 +2136,7 @@ private fun HeavyRotationSection(
     selected: RotationDimension,
     onSelected: (RotationDimension) -> Unit,
     onEntryClick: (RotationEntry) -> Unit,
+    onViewAllClick: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val haptics = LocalHapticFeedback.current
@@ -1902,10 +2144,20 @@ private fun HeavyRotationSection(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        StatsSectionHeader(
-            title = stringResource(R.string.presentation_batch_g_stats_section_heavy_rotation),
-            subtitle = stringResource(R.string.presentation_batch_g_stats_heavy_rotation_subtitle)
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            StatsSectionHeader(
+                title = stringResource(R.string.presentation_batch_g_stats_section_heavy_rotation),
+                subtitle = stringResource(R.string.presentation_batch_g_stats_heavy_rotation_subtitle),
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(onClick = onViewAllClick) {
+                Text("View All")
+            }
+        }
 
         RotationTabSelector(
             selectedTabIndex = selected.ordinal,

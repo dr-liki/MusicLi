@@ -49,6 +49,12 @@ class IndicRomanizerTest {
         assertEquals("kaadhal", IndicRomanizer.romanize("காதல்"))
         assertEquals("mazhai", IndicRomanizer.romanize("மழை"))
         assertEquals("thangam", IndicRomanizer.romanize("தங்கம்"))
+        assertEquals("nee", IndicRomanizer.romanize("நீ"))
+        assertEquals("nee", IndicRomanizer.romanize("நீ", RomanizationStyle.COMPACT))
+        assertEquals("neeyae", IndicRomanizer.romanize("நீயே"))
+        assertEquals("naeram", IndicRomanizer.romanize("நேரம்"))
+        assertEquals("sinna", IndicRomanizer.romanize("சின்ன"))
+        assertEquals("fona", IndicRomanizer.romanize("ஃபோன"))
 
         assertEquals("malayaalam", IndicRomanizer.romanize("മലയാളം"))
         assertEquals("malayalam", IndicRomanizer.romanize("മലയാളം", RomanizationStyle.COMPACT))

@@ -4,6 +4,17 @@ All notable changes to PixelPlayerOSS will be documented in this file.
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-03
+
+### Added
+- **Listening Stats overhaul & Room SQLite migration (`v8`)**: Migrated `playback_history.json` and `streamed_song_metadata.json` automatically to indexed Room tables (`playback_events`, `streamed_song_snapshots`), and added Custom Date Range picker, period-over-period comparisons, active streak + configurable daily goal ring, source split (`Offline` / `Explore` / `Navidrome` / `Jellyfin`), completion vs. early-skip insights, 7×24 & 365-day activity heatmaps, interactive timeline bar selection, Heavy Rotation **View All** (up to 100 items, sort by Time/Plays + search), **Rising This Week** & **Rediscover Favorites** mixes, optional **Combine local & streamed**, CSV/JSON export, JSON/CSV/ListenBrainz import, and shareable Material You summary card PNG.
+- **Setup Step 5 & Online Services toggles**: All four Online Services (`Online lyrics`, `Artist artwork from Deezer`, `Synced music video`, `Song Explore and downloads`) are now available in fresh Setup & Settings and enabled by default, allowing users to opt out cleanly (disabling Explore hides Explore tabs/shortcuts while keeping downloaded files).
+- **Explore download "Save language as genre" toggle**: Enabled by default in Explore Options to write Title-Cased language tags into both M4A tags and Android MediaStore.
+- **Android Auto overhaul**: Updated root branding to `"MusicLi"`, enabled Queue drawer access for Android Auto while keeping Bluetooth AVRCP protected, added playback resumption (`onPlaybackResumption`), contextual parent-queue playback (`Shuffle` header + starting from tapped song), Grid/List content style hints, expanded categories (`For You & Mixes`, `Recently Added`, `Genres`, `Folders`, `Shuffle All`), multi-entity search, and an **Offline library only on Android Auto** toggle in Settings -> Playback.
+
+### Improved
+- **Tamil lyric romanization**: Improved long vowel clarity (`ஈ`/`ீ` -> `ee` across both styles, including `நீ -> nee`), `ஏ`/`ே` (`ae`/`e`), `ஊ`/`ூ` (`oo`), word-initial `ச -> s`, `த்த -> tth`, and Aytham compounds (`ஃப -> f`, `ஃஜ -> j`, `ஃஸ -> x`, `ஃக -> kh`).
+
 ## [1.4.1] - 2026-12-03
 
 ### Added

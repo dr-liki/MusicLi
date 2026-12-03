@@ -42,8 +42,10 @@ data class SetupUiState(
     val libraryNavigationMode: String = "tab_row",
     val navBarStyle: String = "default",
     val navBarCornerRadius: Int = 28,
-    val externalLyricsEnabled: Boolean = false,
-    val externalArtistImagesEnabled: Boolean = false,
+    val externalLyricsEnabled: Boolean = true,
+    val externalArtistImagesEnabled: Boolean = true,
+    val syncedVideoEnabled: Boolean = true,
+    val exploreEnabled: Boolean = true,
     val alarmsPermissionGranted: Boolean = false,
     val appThemeMode: String = AppThemeMode.DARK,
     val isInspectingBackup: Boolean = false,
@@ -116,6 +118,8 @@ class SetupViewModel @Inject constructor(
                 userPreferencesRepository.navBarCornerRadiusFlow,
                 userPreferencesRepository.externalLyricsEnabledFlow,
                 userPreferencesRepository.externalArtistImagesEnabledFlow,
+                userPreferencesRepository.syncedVideoEnabledFlow,
+                userPreferencesRepository.exploreEnabledFlow,
                 themePreferencesRepository.appThemeModeFlow
             ) { values ->
                 @Suppress("UNCHECKED_CAST")
@@ -127,7 +131,9 @@ class SetupViewModel @Inject constructor(
                     radius = values[3] as Int,
                     externalLyricsEnabled = values[4] as Boolean,
                     externalArtistImagesEnabled = values[5] as Boolean,
-                    appThemeMode = values[6] as String
+                    syncedVideoEnabled = values[6] as Boolean,
+                    exploreEnabled = values[7] as Boolean,
+                    appThemeMode = values[8] as String
                 )
             }.collect { update ->
                 _uiState.update { state ->
@@ -138,6 +144,8 @@ class SetupViewModel @Inject constructor(
                         navBarCornerRadius = update.radius,
                         externalLyricsEnabled = update.externalLyricsEnabled,
                         externalArtistImagesEnabled = update.externalArtistImagesEnabled,
+                        syncedVideoEnabled = update.syncedVideoEnabled,
+                        exploreEnabled = update.exploreEnabled,
                         appThemeMode = update.appThemeMode
                     )
                 }
@@ -158,6 +166,8 @@ class SetupViewModel @Inject constructor(
         val radius: Int,
         val externalLyricsEnabled: Boolean,
         val externalArtistImagesEnabled: Boolean,
+        val syncedVideoEnabled: Boolean,
+        val exploreEnabled: Boolean,
         val appThemeMode: String
     )
 
@@ -277,6 +287,18 @@ class SetupViewModel @Inject constructor(
     fun setExternalArtistImagesEnabled(enabled: Boolean) {
         viewModelScope.launch {
             userPreferencesRepository.setExternalArtistImagesEnabled(enabled)
+        }
+    }
+
+    fun setSyncedVideoEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            userPreferencesRepository.setSyncedVideoEnabled(enabled)
+        }
+    }
+
+    fun setExploreEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            userPreferencesRepository.setExploreEnabled(enabled)
         }
     }
 

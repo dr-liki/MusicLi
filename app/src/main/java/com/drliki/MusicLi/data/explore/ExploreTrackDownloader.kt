@@ -411,11 +411,16 @@ class ExploreTrackDownloader @Inject constructor(
             // 4. Embed full M4A metadata via JAudioTagger
             updateItem(downloadId) { it.copy(progress = 0.88f, statusMessage = "Embedding metadata…") }
             showProgressNotification(notifId, resolvedSong.title, "Embedding metadata…", 88, false)
+            val saveLanguageAsGenre = userPreferencesRepository.exploreDownloadLanguageAsGenreFlow.first()
+            val formattedGenre = if (saveLanguageAsGenre) {
+                formatExploreLanguageGenre(resolvedSong.language)
+            } else null
             embedM4aTags(
                 file = tempAudio,
                 song = resolvedSong,
                 artworkFile = tempArtwork.takeIf { it.exists() && it.length() > 0L },
                 lyrics = lyricsContent,
+                genreTag = formattedGenre,
             )
 
             // 5. Save to internal storage (SAF tree URI if set, otherwise MediaStore Music/MusicLi)
@@ -437,6 +442,7 @@ class ExploreTrackDownloader @Inject constructor(
                     song = resolvedSong,
                     audioFile = tempAudio,
                     lyrics = lyricsContent,
+                    genreTag = formattedGenre,
                 )
             }
 
@@ -549,11 +555,20 @@ class ExploreTrackDownloader @Inject constructor(
             ?: song.lyricsText?.takeIf { it.isNotBlank() }
     }
 
+    private fun formatExploreLanguageGenre(rawLanguage: String?): String? {
+        val clean = rawLanguage?.trim().orEmpty()
+        if (clean.isBlank()) return null
+        return clean.replaceFirstChar { ch ->
+            if (ch.isLowerCase()) ch.titlecase() else ch.toString()
+        }
+    }
+
     private fun embedM4aTags(
         file: File,
         song: ExploreSong,
         artworkFile: File?,
         lyrics: String?,
+        genreTag: String? = null,
     ) {
         runCatching {
             val audioFile = AudioFileIO.read(file)
@@ -565,6 +580,7 @@ class ExploreTrackDownloader @Inject constructor(
             if (song.year > 0) tag.setField(FieldKey.YEAR, song.year.toString())
             if (song.trackNumber > 0) tag.setField(FieldKey.TRACK, song.trackNumber.toString())
             if (!song.language.isNullOrBlank()) tag.setField(FieldKey.LANGUAGE, song.language)
+            if (!genreTag.isNullOrBlank()) tag.setField(FieldKey.GENRE, genreTag)
             if (!song.label.isNullOrBlank()) tag.setField(FieldKey.RECORD_LABEL, song.label)
             if (!song.copyright.isNullOrBlank()) tag.setField(FieldKey.COPYRIGHT, song.copyright)
             if (!lyrics.isNullOrBlank()) tag.setField(FieldKey.LYRICS, lyrics)
@@ -597,6 +613,7 @@ class ExploreTrackDownloader @Inject constructor(
         song: ExploreSong,
         audioFile: File,
         lyrics: String?,
+        genreTag: String? = null,
     ): SavedFileResult {
         val folderSuffix = if (!subfolder.isNullOrBlank()) {
             "MusicLi/${sanitizeFilename(subfolder)}"
@@ -613,6 +630,9 @@ class ExploreTrackDownloader @Inject constructor(
             put(MediaStore.Audio.Media.ARTIST, song.artist)
             put(MediaStore.Audio.Media.ALBUM, song.albumName.ifBlank { song.title })
             if (song.year > 0) put(MediaStore.Audio.Media.YEAR, song.year)
+            if (!genreTag.isNullOrBlank() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                put(MediaStore.Audio.Media.GENRE, genreTag)
+            }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 put(MediaStore.Audio.Media.RELATIVE_PATH, relativeAudioDir)
                 put(MediaStore.Audio.Media.IS_PENDING, 1)

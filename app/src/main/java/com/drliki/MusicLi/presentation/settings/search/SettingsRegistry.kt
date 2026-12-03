@@ -248,6 +248,30 @@ object SettingsRegistry {
                 getValue = { it.externalArtistImagesEnabled },
                 onToggle = { viewModel, checked -> viewModel.setExternalArtistImagesEnabled(checked) }
             ),
+            SettingSpec(
+                id = "library_external_synced_video",
+                itemKey = "item_library_external_synced_video",
+                titleRes = R.string.setcat_external_synced_video_title,
+                subtitleRes = R.string.setcat_external_synced_video_subtitle,
+                category = SettingsCategory.LIBRARY,
+                subscreenRoute = Screen.SettingsCategory.createRoute("library"),
+                type = SettingType.SWITCH,
+                keywordsStatic = listOf("youtube", "music video", "synced video", "online services"),
+                getValue = { it.syncedVideoEnabled },
+                onToggle = { viewModel, checked -> viewModel.setSyncedVideoEnabled(checked) }
+            ),
+            SettingSpec(
+                id = "library_external_explore",
+                itemKey = "item_library_external_explore",
+                titleRes = R.string.setcat_external_explore_title,
+                subtitleRes = R.string.setcat_external_explore_subtitle,
+                category = SettingsCategory.LIBRARY,
+                subscreenRoute = Screen.SettingsCategory.createRoute("library"),
+                type = SettingType.SWITCH,
+                keywordsStatic = listOf("explore", "jiosaavn", "saavn", "download", "streaming", "online services"),
+                getValue = { it.exploreEnabled },
+                onToggle = { viewModel, checked -> viewModel.setExploreEnabled(checked) }
+            ),
 
             // --- LYRICS SUBSCREEN (grouped under Playback) ---
             SettingSpec(
@@ -924,6 +948,18 @@ object SettingsRegistry {
                 keywordsStatic = listOf("video", "music video", "youtube", "synced video", "watch video", "mv"),
                 getValue = { it.syncedVideoEnabled },
                 onToggle = { viewModel, checked -> viewModel.setSyncedVideoEnabled(checked) }
+            ),
+            SettingSpec(
+                id = "playback_android_auto_offline",
+                itemKey = "item_playback_android_auto_offline",
+                titleRes = R.string.setcat_android_auto_offline_only_title,
+                subtitleRes = R.string.setcat_android_auto_offline_only_subtitle,
+                category = SettingsCategory.PLAYBACK,
+                subscreenRoute = Screen.SettingsCategory.createRoute("playback"),
+                type = SettingType.SWITCH,
+                keywordsStatic = listOf("android auto", "car", "offline", "driving", "gearhead"),
+                getValue = { it.androidAutoOfflineOnly },
+                onToggle = { viewModel, checked -> viewModel.setAndroidAutoOfflineOnly(checked) }
             ),
 
             // --- BEHAVIOR CATEGORY ---

@@ -228,3 +228,55 @@ val MIGRATION_6_7 = object : Migration(6, 7) {
     }
 }
 
+val MIGRATION_7_8 = object : Migration(7, 8) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            """
+                CREATE TABLE IF NOT EXISTS `playback_events` (
+                    `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                    `song_id` TEXT NOT NULL,
+                    `timestamp` INTEGER NOT NULL,
+                    `duration_ms` INTEGER NOT NULL,
+                    `start_timestamp` INTEGER NOT NULL,
+                    `end_timestamp` INTEGER NOT NULL,
+                    `track_duration_ms` INTEGER NOT NULL,
+                    `source_type` TEXT NOT NULL
+                )
+            """.trimIndent()
+        )
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS `index_playback_events_song_id` ON `playback_events` (`song_id`)"
+        )
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS `index_playback_events_end_timestamp` ON `playback_events` (`end_timestamp`)"
+        )
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS `index_playback_events_start_timestamp` ON `playback_events` (`start_timestamp`)"
+        )
+        db.execSQL(
+            """
+                CREATE TABLE IF NOT EXISTS `streamed_song_snapshots` (
+                    `song_id` TEXT NOT NULL,
+                    `title` TEXT NOT NULL,
+                    `artist` TEXT NOT NULL,
+                    `album` TEXT NOT NULL,
+                    `album_artist` TEXT,
+                    `genre` TEXT,
+                    `album_art_uri` TEXT,
+                    `content_uri` TEXT NOT NULL,
+                    `duration_ms` INTEGER NOT NULL,
+                    `year` INTEGER NOT NULL,
+                    `mime_type` TEXT,
+                    `bitrate` INTEGER,
+                    `sample_rate` INTEGER,
+                    `updated_at_ms` INTEGER NOT NULL,
+                    PRIMARY KEY(`song_id`)
+                )
+            """.trimIndent()
+        )
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS `index_streamed_song_snapshots_updated_at_ms` ON `streamed_song_snapshots` (`updated_at_ms`)"
+        )
+    }
+}
+

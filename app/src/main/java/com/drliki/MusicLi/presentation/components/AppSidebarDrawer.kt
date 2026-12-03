@@ -86,6 +86,7 @@ fun AppSidebarDrawer(
     drawerState: DrawerState,
     selectedRoute: String,
     enabledShortcuts: Set<String>,
+    exploreEnabled: Boolean = true,
     onShortcutsChanged: (Set<String>) -> Unit,
     onDestinationSelected: (DrawerDestination) -> Unit,
     content: @Composable () -> Unit
@@ -139,6 +140,7 @@ fun AppSidebarDrawer(
                 DrawerContent(
                     selectedRoute = selectedRoute,
                     enabledShortcuts = enabledShortcuts,
+                    exploreEnabled = exploreEnabled,
                     onEditShortcutsClick = { showConfigDialog = true },
                     onDestinationSelected = onDestinationSelected
                 )
@@ -155,6 +157,7 @@ fun AppSidebarDrawer(
     if (showConfigDialog) {
         ShortcutsConfigDialog(
             enabledShortcuts = enabledShortcuts,
+            exploreEnabled = exploreEnabled,
             onDismiss = { showConfigDialog = false },
             onSave = onShortcutsChanged
         )
@@ -255,6 +258,7 @@ private fun shortcutLabel(key: String): String = when (key) {
 private fun DrawerContent(
     selectedRoute: String,
     enabledShortcuts: Set<String>,
+    exploreEnabled: Boolean,
     onEditShortcutsClick: () -> Unit,
     onDestinationSelected: (DrawerDestination) -> Unit
 ) {
@@ -317,7 +321,7 @@ private fun DrawerContent(
             )
         }
 
-        if (SidebarShortcutKeys.EXPLORE in enabledShortcuts) {
+        if (exploreEnabled && SidebarShortcutKeys.EXPLORE in enabledShortcuts) {
             DrawerItem(
                 icon = rememberVectorPainter(Icons.Rounded.Explore),
                 label = shortcutLabel(SidebarShortcutKeys.EXPLORE),
@@ -374,6 +378,7 @@ private fun DrawerContent(
 @Composable
 private fun ShortcutsConfigDialog(
     enabledShortcuts: Set<String>,
+    exploreEnabled: Boolean,
     onDismiss: () -> Unit,
     onSave: (Set<String>) -> Unit
 ) {
@@ -391,7 +396,9 @@ private fun ShortcutsConfigDialog(
         onDismiss = onDismiss
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            SidebarShortcutKeys.ALL.forEach { key ->
+            SidebarShortcutKeys.ALL
+                .filter { exploreEnabled || it != SidebarShortcutKeys.EXPLORE }
+                .forEach { key ->
                 val checked = key in tempShortcuts
                 Row(
                     modifier = Modifier

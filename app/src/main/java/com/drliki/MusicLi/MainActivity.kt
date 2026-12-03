@@ -157,6 +157,7 @@ import com.drliki.MusicLi.utils.shouldKeepScreenAwake
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import timber.log.Timber
@@ -854,6 +855,14 @@ class MainActivity : ComponentActivity() {
         }
 
         val showScrollbar by userPreferencesRepository.showScrollbarFlow.collectAsStateWithLifecycle(initialValue = true)
+        val exploreEnabled by userPreferencesRepository.exploreEnabledFlow.collectAsStateWithLifecycle(initialValue = true)
+        val visibleNavItems = remember(exploreEnabled) {
+            if (exploreEnabled) {
+                MainNavItems
+            } else {
+                MainNavItems.filterNot { it.screen == Screen.Explore }.toImmutableList()
+            }
+        }
 
         CompositionLocalProvider(
             LocalAppHapticsConfig provides appHapticsConfig,
@@ -866,6 +875,7 @@ class MainActivity : ComponentActivity() {
                 drawerState = drawerState,
                 selectedRoute = currentRoute ?: Screen.Home.route,
                 enabledShortcuts = sidebarShortcuts,
+                exploreEnabled = exploreEnabled,
                 onShortcutsChanged = { shortcuts ->
                     scope.launch { userPreferencesRepository.setSidebarShortcuts(shortcuts) }
                 },
@@ -984,7 +994,7 @@ class MainActivity : ComponentActivity() {
                             }
                             PlayerNavigationRail(
                                 navController = navController,
-                                navItems = MainNavItems,
+                                navItems = visibleNavItems,
                                 currentRoute = currentRoute,
                                 onSearchIconDoubleTap = onSearchIconDoubleTap
                             )
@@ -1239,7 +1249,7 @@ class MainActivity : ComponentActivity() {
                             ) {
                                 PlayerInternalNavigationBar(
                                     navController = navController,
-                                    navItems = MainNavItems,
+                                    navItems = visibleNavItems,
                                     currentRoute = currentRoute,
                                     navBarStyle = navBarStyle,
                                     compactMode = navBarCompactMode,

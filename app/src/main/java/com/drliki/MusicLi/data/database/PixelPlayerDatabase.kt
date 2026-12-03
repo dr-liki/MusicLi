@@ -26,9 +26,11 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         ListenBrainzPendingListenEntity::class,
         AudioBookmarkEntity::class,
         OfflineTrackEntity::class,
-        SyncedVideoEntity::class
+        SyncedVideoEntity::class,
+        PlaybackEventEntity::class,
+        StreamedSongSnapshotEntity::class
     ],
-    version = 7,
+    version = 8,
     exportSchema = true
 )
 abstract class PixelPlayerDatabase : RoomDatabase() {
@@ -46,6 +48,7 @@ abstract class PixelPlayerDatabase : RoomDatabase() {
     abstract fun audioBookmarkDao(): AudioBookmarkDao
     abstract fun offlineTrackDao(): OfflineTrackDao
     abstract fun syncedVideoDao(): SyncedVideoDao
+    abstract fun statsDao(): StatsDao
 
     companion object {
         fun installFavoriteSyncTriggers(db: SupportSQLiteDatabase) {

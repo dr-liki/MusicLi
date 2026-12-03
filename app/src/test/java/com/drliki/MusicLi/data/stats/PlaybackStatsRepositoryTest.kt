@@ -2,8 +2,12 @@ package com.drliki.MusicLi.data.stats
 
 import com.google.common.truth.Truth.assertThat
 import com.drliki.MusicLi.R
+import com.drliki.MusicLi.data.database.PlaybackEventEntity
+import com.drliki.MusicLi.data.database.StatsDao
+import com.drliki.MusicLi.data.database.StreamedSongSnapshotEntity
 import com.drliki.MusicLi.data.model.ArtistRef
 import com.drliki.MusicLi.data.model.Song
+import java.io.File
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
@@ -15,6 +19,8 @@ import java.util.concurrent.TimeUnit
 import io.mockk.every
 import io.mockk.mockk
 import kotlin.io.path.createTempDirectory
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.Test
@@ -502,6 +508,149 @@ class PlaybackStatsRepositoryTest {
             "Alt Rock",
         )
         assertThat(summary.topGenres.map { it.genre }).doesNotContain(PlaybackStatsRepository.UNKNOWN_GENRE)
+    }
+
+    @Test
+    fun `room dao performs one-time migration from legacy json files cleanly`() = runTest {
+        val uniqueDir = createTempDirectory("stats-migration-test-").toFile()
+        val legacyHistory = File(uniqueDir, "playback_history.json")
+        val legacySnapshots = File(uniqueDir, "streamed_song_metadata.json")
+        val ts = System.currentTimeMillis() - 60_000L
+        legacyHistory.writeText(
+            """[{"songId":"saavn_mig1","timestamp":$ts,"durationMs":120000,"startTimestamp":${ts - 120000},"endTimestamp":$ts}]"""
+        )
+        legacySnapshots.writeText(
+            """[{"songId":"saavn_mig1","title":"Munbe Vaa","artist":"Shreya Ghoshal","album":"Sillunu Oru Kaadhal","durationMs":300000,"updatedAtMs":$ts}]"""
+        )
+
+        val testContext = mockk<android.content.Context>(relaxed = true)
+        every { testContext.filesDir } returns uniqueDir
+        val fakeDao = FakeStatsDao()
+        val repo = PlaybackStatsRepository(testContext, fakeDao)
+
+        val playedIds = repo.loadPlayedSongIds()
+        val snapshots = repo.loadStreamedSongSnapshots()
+
+        assertThat(File(uniqueDir, "playback_history.json.migrated").exists()).isTrue()
+        assertThat(File(uniqueDir, "streamed_song_metadata.json.migrated").exists()).isTrue()
+        assertThat(fakeDao.getAllEvents()).hasSize(1)
+        assertThat(fakeDao.getAllSnapshots()).hasSize(1)
+        assertThat(playedIds).containsExactly("saavn_mig1")
+        assertThat(snapshots["saavn_mig1"]?.title).isEqualTo("Munbe Vaa")
+    }
+
+    @Test
+    fun `buildSummaryFromEvents computes completion rate, source breakdown, and combine versions`() = runTest {
+        val repo = createRepository()
+        val zone = ZoneId.of("UTC")
+        val base = LocalDate.of(2026, Month.MAY, 12).atTime(14, 0).atZone(zone).toInstant().toEpochMilli()
+
+        val localTrack = song(songId = "101", durationMs = 200_000L, artist = "A. R. Rahman").copy(title = "New York Nagaram")
+        val streamedTrack = song(songId = "saavn_101", durationMs = 200_000L, artist = "A. R. Rahman").copy(title = "New York Nagaram")
+
+        val events = listOf(
+            // Full play on local (160s / 200s >= 60%)
+            PlaybackStatsRepository.PlaybackEvent("101", base + 160_000L, 160_000L, base, base + 160_000L, 200_000L),
+            // Early skip on streamed (15s / 200s < 30%)
+            PlaybackStatsRepository.PlaybackEvent("saavn_101", base + 200_000L, 15_000L, base + 185_000L, base + 200_000L, 200_000L),
+        )
+
+        val combined = repo.buildSummaryFromEvents(
+            range = StatsTimeRange.DAY,
+            songs = listOf(localTrack, streamedTrack),
+            nowMillis = base + 250_000L,
+            allEvents = events,
+            zoneId = zone,
+            combineLocalAndStreamed = true,
+        )
+
+        assertThat(combined.completionInsights.fullPlayCount).isEqualTo(1)
+        assertThat(combined.completionInsights.earlySkipCount).isEqualTo(1)
+        assertThat(combined.completionInsights.completionRatePercent).isEqualTo(50)
+        assertThat(combined.sourceBreakdown).hasSize(2)
+        // Both merged under canonical local ID "101"
+        assertThat(combined.songs.map { it.songId }).containsExactly("101")
+    }
+
+    @Test
+    fun `csv export and listenbrainz json import roundtrip accurately`() = runTest {
+        val uniqueDir = createTempDirectory("stats-export-test-").toFile()
+        val testContext = mockk<android.content.Context>(relaxed = true)
+        every { testContext.filesDir } returns uniqueDir
+        val fakeDao = FakeStatsDao()
+        val repo = PlaybackStatsRepository(testContext, fakeDao)
+
+        val localSong = song(songId = "42", durationMs = 210_000L, artist = "Sid Sriram").copy(title = "Thalli Pogathey")
+        val lbJson = """
+            {"payload":{"listens":[{"listened_at":1700000000,"track_metadata":{"track_name":"Thalli Pogathey","artist_name":"Sid Sriram","additional_info":{"duration_ms":210000}}}]}}
+        """.trimIndent()
+
+        val importedCount = repo.importStatsHistory(lbJson, isCsv = false, librarySongs = listOf(localSong))
+        assertThat(importedCount).isEqualTo(1)
+        assertThat(repo.loadPlayedSongIds()).containsExactly("42")
+
+        val csv = repo.exportStatsCsv(listOf(localSong))
+        assertThat(csv).contains("Thalli Pogathey")
+        val reparsed = PlaybackStatsAnalytics.parseEventsFromCsv(csv)
+        assertThat(reparsed).hasSize(1)
+        assertThat(reparsed.first().songId).isEqualTo("42")
+    }
+
+    private class FakeStatsDao : StatsDao {
+        private val events = mutableListOf<PlaybackEventEntity>()
+        private val snapshots = LinkedHashMap<String, StreamedSongSnapshotEntity>()
+        private val snapshotsFlow = MutableStateFlow<List<StreamedSongSnapshotEntity>>(emptyList())
+        private var nextId = 1L
+
+        override suspend fun insertEvent(entity: PlaybackEventEntity): Long {
+            val id = nextId++
+            events += entity.copy(id = id)
+            return id
+        }
+
+        override suspend fun insertEvents(entities: List<PlaybackEventEntity>) {
+            entities.forEach { insertEvent(it) }
+        }
+
+        override suspend fun getAllEvents(): List<PlaybackEventEntity> = events.sortedBy { it.startTimestamp }
+
+        override suspend fun getEventsInWindow(startMs: Long, endMs: Long): List<PlaybackEventEntity> =
+            events.filter { it.endTimestamp >= startMs && it.startTimestamp <= endMs }.sortedBy { it.startTimestamp }
+
+        override suspend fun getDistinctSongIds(): List<String> = events.map { it.songId }.distinct()
+
+        override suspend fun getRecentEvents(limit: Int): List<PlaybackEventEntity> =
+            events.sortedByDescending { it.timestamp }.take(limit)
+
+        override suspend fun deleteEventsBefore(cutoffMs: Long) {
+            events.removeAll { it.endTimestamp < cutoffMs }
+        }
+
+        override suspend fun deleteAllEvents() {
+            events.clear()
+        }
+
+        override suspend fun upsertSnapshots(entities: List<StreamedSongSnapshotEntity>) {
+            entities.forEach { snapshots[it.songId] = it }
+            snapshotsFlow.value = snapshots.values.toList()
+        }
+
+        override suspend fun getAllSnapshots(): List<StreamedSongSnapshotEntity> = snapshots.values.toList()
+
+        override fun observeAllSnapshots(): Flow<List<StreamedSongSnapshotEntity>> = snapshotsFlow
+
+        override suspend fun deleteAllSnapshots() {
+            snapshots.clear()
+            snapshotsFlow.value = emptyList()
+        }
+
+        override suspend fun trimSnapshotsToNewest(limit: Int) {
+            if (snapshots.size <= limit) return
+            val keep = snapshots.values.sortedByDescending { it.updatedAtMs }.take(limit)
+            snapshots.clear()
+            keep.forEach { snapshots[it.songId] = it }
+            snapshotsFlow.value = keep
+        }
     }
 
     private fun withDefaultLocale(locale: Locale, block: () -> Unit) {

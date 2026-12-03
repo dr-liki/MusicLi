@@ -298,6 +298,7 @@ class ListeningStatsTracker @Inject constructor(
                 songId = songId,
                 listened = listened,
                 timestamp = timestamp,
+                trackDurationMs = session.totalDurationMs,
                 forceSynchronous = forceSynchronousPersistence
             )
         }
@@ -323,18 +324,29 @@ class ListeningStatsTracker @Inject constructor(
         songId: String,
         listened: Long,
         timestamp: Long,
+        trackDurationMs: Long = 0L,
         forceSynchronous: Boolean
     ) {
         persistenceScope.launch {
             runCatching {
-                persistPlaybackInternal(songId = songId, listened = listened, timestamp = timestamp)
+                persistPlaybackInternal(
+                    songId = songId,
+                    listened = listened,
+                    timestamp = timestamp,
+                    trackDurationMs = trackDurationMs,
+                )
             }.onFailure { throwable ->
                 Timber.e(throwable, "Failed to persist listening session for song=%s", songId)
             }
         }
     }
 
-    private suspend fun persistPlaybackInternal(songId: String, listened: Long, timestamp: Long) {
+    private suspend fun persistPlaybackInternal(
+        songId: String,
+        listened: Long,
+        timestamp: Long,
+        trackDurationMs: Long = 0L,
+    ) {
         pendingSnapshotJob?.join()
         dailyMixManager.recordPlay(
             songId = songId,
@@ -344,7 +356,8 @@ class ListeningStatsTracker @Inject constructor(
         playbackStatsRepository.recordPlayback(
             songId = songId,
             durationMs = listened,
-            timestamp = timestamp
+            timestamp = timestamp,
+            trackDurationMs = trackDurationMs,
         )
     }
 

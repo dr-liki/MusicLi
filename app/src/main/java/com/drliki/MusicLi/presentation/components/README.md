@@ -88,7 +88,7 @@ Provides the primary Jetpack Compose UI component library for MusicLi (`com.drli
 - `[HomePlayQueueSection.kt:HomePlayQueueSection]` - `@Composable fun HomePlayQueueSection(...)` horizontal home play-queue strip with header locate-current-song button (`MyLocation`) and `OPEN` trigger.
 - `[RecentlyAddedSection.kt:RecentlyAddedSection]` - `@Composable fun RecentlyAddedSection(...)` horizontal recently-added songs section.
 - `[RecentlyPlayedSection.kt:RecentlyPlayedSectionMinSongsToShow]`, `[RecentlyPlayedSection.kt:RecentlyPlayedSection]` - `internal const val` (`4`) and `@Composable fun RecentlyPlayedSection(...)` staggered 3-row pill grid.
-- `[RecentlyPlayedRangeSelector.kt:RecentlyPlayedRangeSelector]` - `@Composable fun RecentlyPlayedRangeSelector(selected: StatsTimeRange, onRangeSelected: (StatsTimeRange) -> Unit, modifier: Modifier = Modifier)`.
+- `[RecentlyPlayedRangeSelector.kt:RecentlyPlayedRangeSelector]` - `@Composable fun RecentlyPlayedRangeSelector(selected: StatsTimeRange, onRangeSelected: (StatsTimeRange) -> Unit, modifier: Modifier = Modifier)` (excluding `StatsTimeRange.CUSTOM`).
 - `[RecentlyPlayedSongOptionsSheet.kt:RecentlyPlayedSongOptionsSheet]` - `@Composable fun RecentlyPlayedSongOptionsSheet(...)` song options host for recently-played items.
 - `[StaggeredPillRows.kt:StaggeredPillRows]` - `internal @Composable fun <Item> StaggeredPillRows(...)`.
 - `[StatsOverviewCard.kt:StatsOverviewCard]` - `@Composable fun StatsOverviewCard(state: HomeStatsOverviewState, onClick: () -> Unit, modifier: Modifier = Modifier)`.

@@ -76,6 +76,7 @@ data class ExploreOptionsState(
     val downloadSafUri: String? = null,
     val downloadSubfolders: Boolean = true,
     val downloadLyrics: Boolean = true,
+    val downloadLanguageAsGenre: Boolean = true,
     val apiBaseUrl: String = UserPreferencesRepository.DEFAULT_EXPLORE_API_BASE_URL,
     val allowMirrorFallback: Boolean = true,
 )
@@ -117,12 +118,14 @@ class ExploreViewModel @Inject constructor(
         combine(
             userPreferencesRepository.exploreDownloadSubfoldersFlow,
             userPreferencesRepository.exploreDownloadLyricsFlow,
+            userPreferencesRepository.exploreDownloadLanguageAsGenreFlow,
             userPreferencesRepository.exploreApiBaseUrlFlow,
             userPreferencesRepository.exploreAllowMirrorFallbackFlow,
-        ) { subfolders, lyrics, apiUrl, allowFallback ->
+        ) { subfolders, lyrics, langAsGenre, apiUrl, allowFallback ->
             ExploreOptionsState(
                 downloadSubfolders = subfolders,
                 downloadLyrics = lyrics,
+                downloadLanguageAsGenre = langAsGenre,
                 apiBaseUrl = apiUrl,
                 allowMirrorFallback = allowFallback,
             )
@@ -153,6 +156,10 @@ class ExploreViewModel @Inject constructor(
 
     fun setDownloadLyrics(enabled: Boolean) {
         viewModelScope.launch { userPreferencesRepository.setExploreDownloadLyrics(enabled) }
+    }
+
+    fun setDownloadLanguageAsGenre(enabled: Boolean) {
+        viewModelScope.launch { userPreferencesRepository.setExploreDownloadLanguageAsGenre(enabled) }
     }
 
     fun setAllowMirrorFallback(enabled: Boolean) {

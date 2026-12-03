@@ -30,10 +30,12 @@ import com.drliki.MusicLi.data.database.MIGRATION_3_4
 import com.drliki.MusicLi.data.database.MIGRATION_4_5
 import com.drliki.MusicLi.data.database.MIGRATION_5_6
 import com.drliki.MusicLi.data.database.MIGRATION_6_7
+import com.drliki.MusicLi.data.database.MIGRATION_7_8
 import com.drliki.MusicLi.data.database.MusicDao
 import com.drliki.MusicLi.data.database.OfflineTrackDao
 import com.drliki.MusicLi.data.database.PixelPlayerDatabase
 import com.drliki.MusicLi.data.database.SearchHistoryDao
+import com.drliki.MusicLi.data.database.StatsDao
 import com.drliki.MusicLi.data.database.SyncedVideoDao
 import com.drliki.MusicLi.data.database.TransitionDao
 import com.drliki.MusicLi.data.preferences.UserPreferencesRepository
@@ -142,6 +144,7 @@ object AppModule {
                 MIGRATION_4_5,
                 MIGRATION_5_6,
                 MIGRATION_6_7,
+                MIGRATION_7_8,
             )
             .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
 
@@ -234,6 +237,12 @@ object AppModule {
     @Provides
     fun provideSyncedVideoDao(database: PixelPlayerDatabase): SyncedVideoDao {
         return database.syncedVideoDao()
+    }
+
+    @Singleton
+    @Provides
+    fun provideStatsDao(database: PixelPlayerDatabase): StatsDao {
+        return database.statsDao()
     }
 
     @Provides

@@ -6,6 +6,7 @@
     <string name="presentation_batch_g_stats_range_month_to_date">Month to Date</string>
     <string name="presentation_batch_g_stats_range_year_to_date">Year to Date</string>
     <string name="presentation_batch_g_stats_range_all_time">All Time</string>
+    <string name="presentation_batch_g_stats_range_custom">Custom Range</string>
     <string name="presentation_batch_g_stats_title">Listening Stats</string>
     <string name="presentation_batch_g_stats_cd_refresh">Refresh listening stats</string>
     <string name="presentation_batch_g_stats_hero_listening">Listening</string>
@@ -503,6 +504,16 @@ Backslash (\) can be used to escape character delimiters.</string>
         <item>More reliable cloud playback: cancelled Navidrome/Jellyfin requests are no longer misreported as network errors when skipping tracks quickly.</item>
         <item>Backup, restore, and setup events can no longer be lost during screen rotation.</item>
         <item>Spring cleaning: dead code removed, deprecated APIs migrated, and dependencies updated.</item>
+    </string-array>
+    <string-array name="presentation_batch_g_changelog_v150_whats_new">
+        <item>Overhauled Listening Stats with Room SQLite storage, custom date ranges, daily goal progress ring, active streaks, completion vs. skip rates, 7×24 &amp; yearly activity heatmaps, Heavy Rotation View All sheet, Rising &amp; Rediscover mixes, CSV/JSON/ListenBrainz export &amp; import, and shareable summary card images.</item>
+        <item>Expanded Setup Step 5 and Online Services with toggles for Online lyrics, Artist artwork from Deezer, Synced music video, and Song Explore &amp; downloads (all ON by default).</item>
+        <item>Upgraded Android Auto with MusicLi root branding, Queue drawer &amp; playback resumption, parent-context track queues, Grid/List styling, For You &amp; Mixes / Genres / Folders / Shuffle All browse trees, multi-entity search, and an Offline library only toggle.</item>
+        <item>Added a Save language as genre toggle in Explore Options (ON by default) to write Title-Cased language metadata into downloaded tracks.</item>
+    </string-array>
+    <string-array name="presentation_batch_g_changelog_v150_improvements">
+        <item>Improved Tamil romanization for long vowels (especially நீ → nee, ஈ/ீ → ee, ஏ/ே → ae/e, ஊ/ூ → oo), word-initial ச → s, geminate த்த → tth, and Aytham compounds.</item>
+        <item>Added optional Combine local &amp; streamed version deduplication in Listening Stats alongside period-over-period comparison deltas and interactive timeline bars.</item>
     </string-array>
     <string-array name="presentation_batch_g_changelog_v141_whats_new">
         <item>Added a Locate Current Song button next to OPEN in Home\'s horizontal Play queue header to align the playing track on the left.</item>

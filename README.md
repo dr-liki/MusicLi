@@ -39,25 +39,26 @@ The app works **100% offline by default**. No ads, no analytics, no telemetry, a
 
 ### Material 3 Expressive UI & Personalization
 - **Dynamic Design System**: Adaptive Material 3 Expressive interface with album-art dynamic palettes, AMOLED, light, and dark themes, custom display/interface typography, blur effects, and high-refresh-rate controls.
-- **Home & Discovery Surfaces**: Endless circular Home Discover carousel, horizontal Home Play Queue strip, adaptive phone/tablet navigation rail, and Glance home widgets.
+- **Home & Discovery Surfaces**: Endless circular Home Discover carousel, horizontal Home Play Queue strip with a quick locate-current-song button, adaptive phone/tablet navigation rail, and Glance home widgets.
 
 ### Playback & Audio Engine
 - **Media3 + FFmpeg Pipeline**: Hardware and Jellyfin FFmpeg decoding for `MP3`, `FLAC`, `AAC`, `OGG`, `WAV`, `M4A`, plus gapless playback, crossfade, custom track transitions, and external audio file opening.
 - **Playback Controls & Effects**: Reorderable queue with swipe-to-dismiss undo, sleep timer, variable playback speed (`0.25×`–`3×`), Equalizer with custom/pinned presets and DSP effects, dual-deck DJ Mashup, and timestamped Audio Bookmarks.
-- **Android Auto**: Built-in Android Auto media browse tree and playback controls.
+- **Android Auto**: Built-in Android Auto media browse tree (*For You & Mixes*, *Recently Played*, *Liked Songs*, *Albums*, *Artists*, *Playlists*, *Genres*, *Folders*, *Shuffle All*), grid/list layout hints, car Queue drawer support, playback resumption, multi-entity search, and an optional offline-library-only mode.
 
 ### Local Library & Management
 - **Structured Browsing & Smart Mixes**: Fast-scrolling Songs, Albums, Artists, Genres, Folders, Favorites, Recently Played, Daily Mix, and offline Smart Mix generation.
-- **Metadata & Maintenance**: Single and batch ID3/Vorbis/MP4 tag + crop-ready cover-art editor, duplicate song scanner, delimiter configuration, directory include/exclude manager, Storage Sense cache analyzer, listening statistics, and annual Recap.
+- **Metadata & Maintenance**: Single and batch ID3/Vorbis/MP4 tag + crop-ready cover-art editor (with multi-artist picker routing across local and streaming tracks), duplicate song scanner, delimiter configuration, directory include/exclude manager, and Storage Sense cache analyzer.
+- **Listening Stats & Recap**: Room-backed listening analytics with custom date ranges, period comparisons, active streak and daily goal progress ring, completion vs. early-skip rates, 7×24 and yearly activity heatmaps, *Rising This Week* and *Rediscover Favorites* mixes, expandable Heavy Rotation leaderboards, CSV/JSON/ListenBrainz export & import, shareable Material You summary cards, and annual Musical Recap.
 
 ### Lyrics, Translation & Romanization
-- **Multi-Format & 9-Provider Lookup**: Reads embedded audio tags and local `.lrc` / TTML files, and searches across `LRCLIB`, `BetterLyrics`, `lrc.red`, `Paxsenix`, `KuGou`, `JioSaavn`, `YouTube`, `NetEase`, and `Lyrics.ovh` with pre-filled Title & Artist search controls.
+- **Multi-Format & 9-Provider Lookup**: Reads embedded audio tags and local `.lrc` / TTML files, and searches across `LRCLIB`, `BetterLyrics`, `lrc.red`, `Paxsenix`, `KuGou`, `JioSaavn`, `YouTube`, `NetEase`, and `Lyrics.ovh` with pre-filled Title & Artist search controls and optional auto-embedding.
 - **Bulk Auto-Embed**: Priority-ordered library-wide synced lyrics fetcher with rate-limit pause/resume and MediaStore permission handling.
-- **Translation & Phonetic Romanization**: On-demand live line translation plus offline Urdu and 7-script Indic phonetic romanization alongside synced word/line highlighting.
+- **Translation & Phonetic Romanization**: On-demand live line translation plus offline Urdu and 7-script Indic phonetic romanization (including natural Tamil long-vowel and Aytham rules) alongside synced word/line highlighting.
 
 ### Explore, Synced Video & Self-Hosted Cloud
-- **Explore Catalog & Offline Downloads**: Browse & Discover 2×2 categories (*New Releases*, *Charts*, *Playlists*, *Artists*), pull-to-refresh rotating feeds, streaming playback with direct artist navigation, and offline M4A + `.lrc` downloads.
-- **Synced Cover Videos**: Synced YouTube cover-video player with SponsorBlock intro-offset alignment, selectable stream quality and automatic and manual stream link/ direct youtube ID fetch , and fullscreen orientation lock.
+- **Explore Catalog & Offline Downloads**: Browse & Discover 2×2 categories (*New Releases*, *Charts*, *Playlists*, *Artists*), pull-to-refresh rotating feeds, streaming playback with direct artist navigation, and offline M4A + `.lrc` downloads with automatic Title-Cased language genre tagging.
+- **Synced Cover Videos**: Synced YouTube cover-video player with SponsorBlock intro-offset alignment, selectable stream quality, automatic and manual YouTube video matching, clear rate-limit/offline prompts, and fullscreen orientation lock.
 - **Self-Hosted Servers & Enrichment**: **Navidrome / Subsonic** and **Jellyfin** account login, multi-library sync, streaming, and offline downloads; optional **ListenBrainz** scrobbling, **MusicBrainz** metadata matching, and **Deezer** artist portrait caching.
 
 ### Overview Matrix
@@ -65,11 +66,11 @@ The app works **100% offline by default**. No ads, no analytics, no telemetry, a
 | Area | Highlights |
 | --- | --- |
 | Playback | Media3 + Jellyfin FFmpeg decoder, gapless playback, crossfade, custom transitions, equalizer, mashup, audio bookmarks, sleep timer, speed (`0.25×`–`3×`) |
-| Library | Local MediaStore scanning (`MP3`, `FLAC`, `AAC`, `OGG`, `WAV`, `M4A`), smart mixes, tag/cover-art editor, duplicate scanner, Storage Sense, listening stats |
+| Library & Stats | Local MediaStore scanning (`MP3`, `FLAC`, `AAC`, `OGG`, `WAV`, `M4A`), smart mixes, tag/cover-art editor, duplicate scanner, Storage Sense, deep Listening Stats & heatmaps, Recap |
 | Self-Hosted | Navidrome/Subsonic and Jellyfin multi-library sync, streaming, resilient cover loading, and app-private offline downloads |
-| Lyrics | Embedded tags, `.lrc`/TTML sidecars, 9-provider lookup, priority-ordered bulk auto-embed, live translation, Urdu & 7-script Indic romanization |
-| Explore & Video | Browse & Discover categories, JioSaavn streaming & offline M4A + LRC downloads, synced YouTube cover videos with SponsorBlock offsets |
-| UI & Platform | Album-art dynamic palette, circular Home carousel, unified `MusicLiDialog` popups, AMOLED theme, Glance widgets, Android Auto, GitHub Releases updater |
+| Lyrics | Embedded tags, `.lrc`/TTML sidecars, 9-provider lookup with optional auto-embed, priority-ordered bulk auto-embed, live translation, Urdu & 7-script Indic romanization |
+| Explore & Video | Browse & Discover categories, JioSaavn streaming & offline M4A + LRC downloads (with optional language-as-genre tagging), synced YouTube cover videos with SponsorBlock offsets |
+| UI & Platform | Album-art dynamic palette, circular Home carousel & locate-in-queue strip, unified `MusicLiDialog` popups, AMOLED theme, Glance widgets, full Android Auto tree & resumption, GitHub Releases updater |
 | Backup & Sync | Encrypted (`AES-256-GCM`) and plain `.pxpl` backup/restore plus `.m3u8` folder sync (compatible with PixelPlayerOSS archives) |
 
 ## Migrating from PixelPlayerOSS
@@ -104,11 +105,11 @@ MusicLi separates offline playback from optional network lookups:
 | Jellyfin | Self-hosted library sync, streaming, and offline downloads | User login required |
 | ListenBrainz | Optional scrobbling & now-playing reporting | Off (token required) |
 | MusicBrainz | On-demand metadata matching and identifier enrichment | Only when requested |
-| Lyrics Providers | 9-provider synced/plain lyrics search & bulk auto-embed | Off / on demand |
+| Online Lyrics | Multi-provider synced/plain lyrics search & optional auto-embed | On (can be disabled in setup/settings) |
 | Google Translate | On-demand live translation of lyric lines | Only when requested |
-| Deezer | Optional missing artist portrait lookup and local caching | Off |
-| Explore (JioSaavn) | Optional Explore discovery, streaming, and offline M4A downloads | Only when opened |
-| YouTube / SponsorBlock | Synced cover-video playback and intro-offset matching | Only when enabled |
+| Deezer | Missing artist portrait lookup and local caching | On (can be disabled in setup/settings) |
+| Song Explore (JioSaavn) | Explore discovery, streaming, and offline M4A downloads | On (can be disabled in setup/settings) |
+| Synced Music Video | Auto/manual YouTube cover-video playback & SponsorBlock offsets | On (can be disabled in setup/settings) |
 | GitHub Releases | In-app Stable & Alpha update checks from `dr-liki/MusicLi` | User-controlled |
 
 ## Requirements
@@ -141,7 +142,7 @@ Build a universal unsigned release APK:
 
 ## System Overview
 
-MusicLi is a multi-module Android Kotlin + Jetpack Compose application (`:app` and `:baselineprofile`) built around Hilt dependency injection, Room SQLite persistence (`PixelPlayerDatabase` v7), AndroidX Media3 playback (`MusicService` + `DualPlayerEngine`), WorkManager background synchronization, and Material 3 Expressive UI.
+MusicLi is a multi-module Android Kotlin + Jetpack Compose application (`:app` and `:baselineprofile`) built around Hilt dependency injection, Room SQLite persistence (`PixelPlayerDatabase` v8), AndroidX Media3 playback (`MusicService` + `DualPlayerEngine`), WorkManager background synchronization, and Material 3 Expressive UI.
 
 ```text
 app/src/main/java/com/drliki/MusicLi/
@@ -162,7 +163,7 @@ baselineprofile/      Macrobenchmark and baseline profile generation
 ## Global Invariants
 
 - **Offline-First Network Gating**: Local playback and MediaStore/Room browsing operate offline by default; optional remote services remain gated behind explicit user preferences, actions, or credentials.
-- **Single-Source Persistence & Concurrency**: Room (`pixelplayer_database`, WAL mode, schema v7) and DataStore preferences serve as the single source of truth; long-lived `@Singleton` state holders coordinate across ViewModel lifecycles via `OwnerStack` and serialize critical disk/database writes (library sync commits, `.pxpl` backup/restore, M3U folder sync, and crash-safe metadata write-back).
+- **Single-Source Persistence & Concurrency**: Room (`pixelplayer_database`, WAL mode, schema v8) and DataStore preferences serve as the single source of truth; long-lived `@Singleton` state holders coordinate across ViewModel lifecycles via `OwnerStack` and serialize critical disk/database writes (library sync commits, `.pxpl` backup/restore, M3U folder sync, and crash-safe metadata write-back).
 - **Media3 & Audio Pipeline Isolation**: `MusicService` wraps playback through `FadingPlayer -> MappingPlayer -> PreviousButtonPlayer`, restricts privileged custom commands, and isolates external `ACTION_VIEW`/`ACTION_SEND` playback through `ExternalPlayerActivity` and `DualPlayerEngine`.
 
 ## Global Side Effects

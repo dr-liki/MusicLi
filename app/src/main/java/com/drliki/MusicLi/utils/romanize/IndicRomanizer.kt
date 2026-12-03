@@ -14,6 +14,7 @@ object IndicRomanizer {
         var implicitSchwa: Boolean,
         val endsWithConsonantOnly: Boolean = false,
         val isGeminated: Boolean = false,
+        val preserveHardOnset: Boolean = false,
         val postmodifiers: MutableList<PostModifier> = mutableListOf()
     )
 
@@ -58,6 +59,16 @@ object IndicRomanizer {
         "ਸੋਹਣਾ" to ("sohnaa" to "sohna"),
         "ਸੋਹਣੀ" to ("sohnee" to "sohni"),
         "ਇਸ਼ਕ" to ("ishq" to "ishq"),
+        // Curated high-frequency Tamil lyric words
+        "நீ" to ("nee" to "nee"),
+        "நீயே" to ("neeyae" to "neeye"),
+        "நீதான்" to ("needhaan" to "needhan"),
+        "நான்" to ("naan" to "nan"),
+        "உன்னை" to ("unnai" to "unnai"),
+        "என்னை" to ("ennai" to "ennai"),
+        "காதல்" to ("kaadhal" to "kadhal"),
+        "உயிரே" to ("uyirae" to "uyire"),
+        "மழை" to ("mazhai" to "mazhai"),
     )
 
     fun containsIndicScript(text: String): Boolean = IndicScript.containsAny(text)
@@ -113,20 +124,27 @@ object IndicRomanizer {
         while (i < token.length) {
             val ch = token[i]
 
+            val isAythamCompound = script == IndicScript.TAMIL &&
+                ch == '\u0B83' &&
+                i + 1 < token.length &&
+                (token[i + 1] == 'ப' || token[i + 1] == 'ஜ' || token[i + 1] == 'ஸ' || token[i + 1] == 'க')
+
             // Digits / standalone symbols
-            table.symbols[ch]?.let { sym ->
-                units.add(
-                    WordSyllable(
-                        stem = sym,
-                        vowel = "",
-                        explicitVowel = true,
-                        hasVirama = false,
-                        implicitSchwa = false,
-                        endsWithConsonantOnly = true
+            if (!isAythamCompound) {
+                table.symbols[ch]?.let { sym ->
+                    units.add(
+                        WordSyllable(
+                            stem = sym,
+                            vowel = "",
+                            explicitVowel = true,
+                            hasVirama = false,
+                            implicitSchwa = false,
+                            endsWithConsonantOnly = true
+                        )
                     )
-                )
-                i++
-                continue
+                    i++
+                    continue
+                }
             }
 
             // Gurmukhi Addak doubles the onset of the next consonant
@@ -154,7 +172,7 @@ object IndicRomanizer {
                     i++
                     continue
                 }
-                table.visarga -> {
+                table.visarga -> if (!isAythamCompound) {
                     if (units.isNotEmpty()) {
                         units.last().postmodifiers.add(PostModifier.VISARGA)
                     } else {
@@ -214,6 +232,25 @@ object IndicRomanizer {
                 continue
             }
 
+            // Tamil Aytham (ஃ) + consonant loan ligatures: ஃப -> f, ஃஜ -> j, ஃஸ -> x, ஃக -> kh
+            var preserveHardOnset = false
+            var baseStem: String? = null
+            var step = 1
+            if (script == IndicScript.TAMIL && ch == '\u0B83' && i + 1 < token.length) {
+                val aythamStem = when (token[i + 1]) {
+                    'ப' -> "f"
+                    'ஜ' -> "z"
+                    'ஸ' -> "x"
+                    'க' -> "kh"
+                    else -> null
+                }
+                if (aythamStem != null) {
+                    baseStem = aythamStem
+                    step = 2
+                    preserveHardOnset = true
+                }
+            }
+
             // Special 4-char Tamil Grantha ligature (ஶ்ரீ / ஸ்ரீ -> shree)
             if (script == IndicScript.TAMIL && i + 3 < token.length &&
                 (token.startsWith("\u0BB6\u0BCD\u0BB0\u0BC0", i) || token.startsWith("\u0BB8\u0BCD\u0BB0\u0BC0", i))
@@ -221,7 +258,7 @@ object IndicRomanizer {
                 units.add(
                     WordSyllable(
                         stem = "shr",
-                        vowel = formatVowel("ee", style),
+                        vowel = formatVowel("ee", style, script),
                         explicitVowel = true,
                         hasVirama = false,
                         implicitSchwa = false
@@ -255,7 +292,7 @@ object IndicRomanizer {
                             i++
                         } else if (table.matras.containsKey(after)) {
                             val rawMatra = table.matras.getValue(after)
-                            vowel = formatVowel(rawMatra, style)
+                            vowel = formatVowel(rawMatra, style, script)
                             explicitVowel = true
                             implicitSchwa = false
                             i++
@@ -276,9 +313,7 @@ object IndicRomanizer {
             }
 
             // Consonant (+ optional Nukta)
-            var baseStem: String? = null
-            var step = 1
-            if (table.nukta != null && i + 1 < token.length && token[i + 1] == table.nukta) {
+            if (baseStem == null && table.nukta != null && i + 1 < token.length && token[i + 1] == table.nukta) {
                 baseStem = table.nuktaConsonants[ch]
                 if (baseStem != null) step = 2
             }
@@ -324,7 +359,7 @@ object IndicRomanizer {
                             // Samvruthokaram ു്
                             i++
                         }
-                        vowel = formatVowel(rawMatra, style)
+                        vowel = formatVowel(rawMatra, style, script)
                         explicitVowel = true
                         implicitSchwa = false
                     }
@@ -346,7 +381,8 @@ object IndicRomanizer {
                         vowel = vowel,
                         explicitVowel = explicitVowel,
                         hasVirama = hasVirama,
-                        implicitSchwa = implicitSchwa
+                        implicitSchwa = implicitSchwa,
+                        preserveHardOnset = preserveHardOnset
                     )
                 )
                 continue
@@ -465,7 +501,13 @@ object IndicRomanizer {
         for (idx in units.indices) {
             val cur = units[idx]
             val prev = units.getOrNull(idx - 1)
+            val next = units.getOrNull(idx + 1)
             val prevKilledSame = prev != null && prev.hasVirama && prev.vowel.isEmpty() && prev.stem == cur.stem
+
+            if (cur.preserveHardOnset) {
+                if (cur.stem == "rr") cur.stem = "r"
+                continue
+            }
 
             if (prev != null && prev.hasVirama && prev.vowel.isEmpty()) {
                 when {
@@ -484,6 +526,9 @@ object IndicRomanizer {
                     prev.stem == "ch" && cur.stem == "ch" -> {
                         prev.stem = "c"; cur.stem = "ch"
                     }
+                    prev.stem == "th" && cur.stem == "th" -> {
+                        prev.stem = "t"; cur.stem = "th"
+                    }
                 }
             } else if (!prevKilledSame && idx > 0 && prev != null && prev.vowel.isNotEmpty()) {
                 // Intervocalic single Tamil stops soften naturally in sing-along pronunciation.
@@ -495,6 +540,9 @@ object IndicRomanizer {
                     "ch" -> "s"
                     else -> cur.stem
                 }
+            } else if (idx == 0 && cur.stem == "ch" && !(cur.hasVirama && next?.stem == "ch")) {
+                // Initial Tamil ச softens naturally to "s" in spoken/lyric Tamil (e.g. சின்ன -> sinna).
+                cur.stem = "s"
             } else if (idx == 0 && cur.stem == "rr") {
                 cur.stem = "r"
             }
@@ -542,8 +590,21 @@ object IndicRomanizer {
         else -> stem.first() + stem
     }
 
-    private fun formatVowel(raw: String, style: RomanizationStyle): String {
+    private fun formatVowel(
+        raw: String,
+        style: RomanizationStyle,
+        script: IndicScript? = null
+    ): String {
         if (style == RomanizationStyle.SING_ALONG) return raw
+        if (script == IndicScript.TAMIL) {
+            return when (raw) {
+                "aa" -> "a"
+                "ae" -> "e"
+                "oo" -> "u"
+                // Preserve "ee" (ஈ/ீ) in Tamil so words like "நீ" -> "nee" never collapse to "ni".
+                else -> raw
+            }
+        }
         return when (raw) {
             "aa" -> "a"
             "ee" -> "i"
@@ -714,12 +775,12 @@ object IndicRomanizer {
             ),
             independentVowels = mapOf(
                 'அ' to "a", 'ஆ' to "aa", 'இ' to "i", 'ஈ' to "ee", 'உ' to "u", 'ஊ' to "oo",
-                'எ' to "e", 'ஏ' to "ee", 'ஐ' to "ai", 'ஒ' to "o", 'ஓ' to "oo", 'ஔ' to "au"
+                'எ' to "e", 'ஏ' to "ae", 'ஐ' to "ai", 'ஒ' to "o", 'ஓ' to "o", 'ஔ' to "au"
             ),
             matras = mapOf(
                 'ா' to "aa", 'ி' to "i", 'ీ' to "ee", 'ு' to "u", 'ூ' to "oo",
-                'ெ' to "e", 'ே' to "ee", 'ை' to "ai",
-                'ொ' to "o", 'ோ' to "oo", 'ௌ' to "au"
+                'ெ' to "e", 'ே' to "ae", 'ை' to "ai",
+                'ொ' to "o", 'ோ' to "o", 'ௌ' to "au"
             ),
             symbols = mapOf(
                 'ஃ' to "h", '௦' to "0", '௧' to "1", '௨' to "2", '௩' to "3", '௪' to "4",

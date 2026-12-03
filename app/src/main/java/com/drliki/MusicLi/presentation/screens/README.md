@@ -41,7 +41,7 @@ Top-level Jetpack Compose presentation screens, tab views, onboarding pages, mod
 - `EqualizerScreen(...)`, `internal resolveVerticalSliderFillColor(active: Color, inactive: Color, enabled: Boolean): Color?` (`[EqualizerScreen.kt:EqualizerScreen]`, `[EqualizerScreen.kt:resolveVerticalSliderFillColor]`).
 - `MashupScreen(...)` (`[MashupScreen.kt:MashupScreen]`).
 - `EditTransitionScreen(...)` (`[EditTransitionScreen.kt:EditTransitionScreen]`).
-- `StatsScreen(...)` (`[StatsScreen.kt:StatsScreen]`).
+- `StatsScreen(...)`, `[StatsEnhancements.kt:StatsLeaderboardEntry]`, `[StatsEnhancements.kt:StatsOverflowMenu]`, `[StatsEnhancements.kt:StatsCustomDateRangeDialog]`, `[StatsEnhancements.kt:StatsDailyGoalDialog]`, `[StatsEnhancements.kt:StatsHeroInsightsRow]`, `[StatsEnhancements.kt:CompletionInsightsCard]`, `[StatsEnhancements.kt:ActivityHeatmapsCard]`, `[StatsEnhancements.kt:DiscoveryShelvesSection]`, `[StatsEnhancements.kt:HeavyRotationFullSheet]`, `[StatsEnhancements.kt:shareStatsSummaryCardPng]` (`[StatsScreen.kt:StatsScreen]`).
 - `DeviceCapabilitiesScreen(...)` (`[DeviceCapabilitiesScreen.kt:DeviceCapabilitiesScreen]`).
 - `StorageSenseScreen(...)` (`[StorageSenseScreen.kt:StorageSenseScreen]`).
 - `DuplicateSongsScreen(...)` (`[DuplicateSongsScreen.kt:DuplicateSongsScreen]`).
