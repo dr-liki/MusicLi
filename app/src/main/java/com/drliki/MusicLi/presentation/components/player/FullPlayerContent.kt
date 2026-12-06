@@ -301,6 +301,7 @@ fun FullPlayerContent(
     val isSyncedVideoActive by syncedVideoViewModel.isVideoActive.collectAsStateWithLifecycle()
     val syncedVideoEnabled by playerViewModel.syncedVideoEnabled.collectAsStateWithLifecycle()
     val stablePlayerState by playerViewModel.stablePlayerState.collectAsStateWithLifecycle()
+    val effectivePlaybackSpeed by playerViewModel.effectivePlaybackSpeed.collectAsStateWithLifecycle()
 
     LaunchedEffect(song.id, isSyncedVideoActive, syncedVideoEnabled) {
         if (syncedVideoEnabled && isSyncedVideoActive) {
@@ -765,6 +766,7 @@ fun FullPlayerContent(
             chipColor = playerOnAccentColor.copy(alpha = 0.8f),
             chipContentColor = playerAccentColor,
             onQueueClick = onSongMetadataQueueClick,
+            onQueueLongClick = { playerViewModel.openQueueSwitcher() },
             onArtistClick = onSongMetadataArtistClick,
             isPlayingProvider = isPlayingProvider,
             isLyricsActive = isFoldableTwoPane && foldableRightPane == FoldableRightPane.LYRICS,
@@ -792,6 +794,7 @@ fun FullPlayerContent(
             chipColor = playerOnAccentColor.copy(alpha = 0.8f),
             chipContentColor = playerAccentColor,
             onQueueClick = onSongMetadataQueueClick,
+            onQueueLongClick = { playerViewModel.openQueueSwitcher() },
             onArtistClick = onSongMetadataArtistClick,
             isPlayingProvider = isPlayingProvider,
             showSyncedVideoButton = syncedVideoEnabled,
@@ -1113,7 +1116,7 @@ fun FullPlayerContent(
                                         currentMediaItemIndex = currentMediaItemIndex,
                                         isPlaying = isPlayingProvider(),
                                         onPlaySong = onAlbumSongSelected,
-                                        onRemoveSong = { playerViewModel.removeSongFromQueue(it) },
+                                        onRemoveSong = { id, idx -> playerViewModel.removeSongFromQueue(id, idx) },
                                         onReorder = { from, to -> playerViewModel.reorderQueueItem(from, to) },
                                         onSongInfoClick = onSongInfoClick,
                                         onClose = { foldableRightPane = null },
@@ -1150,6 +1153,7 @@ fun FullPlayerContent(
                                         onRepeatToggle = onRepeatToggle,
                                         onFavoriteToggle = onFavoriteToggle,
                                         isPlayerExpanded = currentSheetState == PlayerSheetState.EXPANDED,
+                                        effectivePlaybackSpeedOverride = effectivePlaybackSpeed,
                                         modifier = rightPaneModifier
                                     )
                                 }
@@ -1225,7 +1229,8 @@ fun FullPlayerContent(
             onRepeatToggle = onRepeatToggle,
             onFavoriteToggle = onFavoriteToggle,
             isTranslatingLyrics = isTranslatingLyrics,
-            onTranslateLyrics = { playerViewModel.translateLyricsForCurrentSong() }
+            onTranslateLyrics = { playerViewModel.translateLyricsForCurrentSong() },
+            effectivePlaybackSpeedOverride = effectivePlaybackSpeed,
         )
     }
 
@@ -1628,6 +1633,7 @@ private fun FullPlayerSongMetadataSection(
     chipColor: Color,
     chipContentColor: Color,
     onQueueClick: () -> Unit,
+    onQueueLongClick: () -> Unit = {},
     onArtistClick: () -> Unit,
     isPlayingProvider: () -> Boolean = { true },
     isLyricsActive: Boolean = false,
@@ -1677,6 +1683,7 @@ private fun FullPlayerSongMetadataSection(
             chipContentColor = chipContentColor,
             showQueueButton = isLandscape,
             onClickQueue = onQueueClick,
+            onQueueLongClick = onQueueLongClick,
             onClickArtist = onArtistClick,
             isPlayingProvider = isPlayingProvider,
             isLyricsActive = isLyricsActive,
@@ -1915,6 +1922,7 @@ private fun SongMetadataDisplaySection(
     onClickLyrics: () -> Unit,
     showQueueButton: Boolean,
     onClickQueue: () -> Unit,
+    onQueueLongClick: () -> Unit = {},
     onClickArtist: () -> Unit,
     modifier: Modifier = Modifier,
     isPlayingProvider: () -> Boolean = { true },
@@ -2061,7 +2069,10 @@ private fun SongMetadataDisplaySection(
                                 )
                             )
                             .background(chipColor)
-                            .clickable { onClickQueue() },
+                            .combinedClickable(
+                                onClick = { onClickQueue() },
+                                onLongClick = onQueueLongClick
+                            ),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
@@ -2110,7 +2121,10 @@ private fun SongMetadataDisplaySection(
                             )
                         )
                         .background(chipColor)
-                        .clickable { onClickQueue() },
+                        .combinedClickable(
+                            onClick = { onClickQueue() },
+                            onLongClick = onQueueLongClick
+                        ),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(

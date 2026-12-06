@@ -168,6 +168,7 @@ import com.drliki.MusicLi.presentation.components.SmartImage
 import com.drliki.MusicLi.presentation.components.SmartImageCompactListTargetSize
 import com.drliki.MusicLi.presentation.navigation.Screen
 import com.drliki.MusicLi.presentation.navigation.navigateSafely
+import com.drliki.MusicLi.presentation.components.queue.QueueResumePill
 import com.drliki.MusicLi.presentation.recap.RecapStatsCard
 import com.drliki.MusicLi.presentation.stats.displayNameRes
 import com.drliki.MusicLi.presentation.viewmodel.PlayerViewModel
@@ -403,7 +404,17 @@ fun StatsScreen(
                     val resolvedQueue = statsViewModel.resolveSongs(playedSongIds.ifEmpty { listOf(entry.key) })
                     val queue = statsViewModel.refreshExploreSongsIfNeeded(resolvedQueue)
                     val song = queue.firstOrNull { it.id == entry.key } ?: return@launch
-                    playerViewModel.showAndPlaySong(song, queue, queueName = heavyRotationQueueName)
+                    playerViewModel.showAndPlaySong(
+                        song = song,
+                        contextSongs = queue,
+                        queueName = heavyRotationQueueName,
+                        queueDescriptor = QueueContextDescriptor(
+                            queueId = QueueKey.mixHeavyRotation(),
+                            title = heavyRotationQueueName,
+                            sourceType = QueueSourceType.MIX,
+                            contextRef = "heavy_rotation",
+                        ),
+                    )
                 }
 
                 RotationDimension.Artists -> {
@@ -509,50 +520,86 @@ fun StatsScreen(
                         }
                         if (uiState.forgottenFavorites.isNotEmpty() || uiState.risingThisWeek.isNotEmpty()) {
                             item(key = "discovery_shelves", contentType = "discovery_shelves") {
-                                DiscoveryShelvesSection(
-                                    forgottenFavorites = uiState.forgottenFavorites,
-                                    risingThisWeek = uiState.risingThisWeek,
-                                    onPlaySong = { song, songs, label ->
-                                        coroutineScope.launch {
-                                            val queue = statsViewModel.refreshExploreSongsIfNeeded(songs)
-                                            val resolvedSong = queue.firstOrNull { it.id == song.id } ?: song
-                                            val descriptor = when (label) {
-                                                "Rising This Week" -> QueueContextDescriptor(
-                                                    queueId = QueueKey.mixRising(),
-                                                    title = label,
-                                                    sourceType = QueueSourceType.MIX,
-                                                    contextRef = "rising_this_week",
+                                val allQueues by playerViewModel.allQueues.collectAsStateWithLifecycle()
+                                val activeQueueSummary by playerViewModel.activeQueueSummary.collectAsStateWithLifecycle()
+                                val discoveryResumeQueues = remember(allQueues, activeQueueSummary) {
+                                    allQueues.filter {
+                                        (it.queueId == QueueKey.mixRising() || it.queueId == QueueKey.mixRediscover()) &&
+                                            it.trackCount > 0 &&
+                                            it.queueId != activeQueueSummary?.queueId
+                                    }
+                                }
+                                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    discoveryResumeQueues.forEach { savedMix ->
+                                        QueueResumePill(
+                                            summary = savedMix,
+                                            onClick = { playerViewModel.resumeQueue(savedMix.queueId) },
+                                            modifier = Modifier.padding(horizontal = ScreenGutter),
+                                        )
+                                    }
+                                    DiscoveryShelvesSection(
+                                        forgottenFavorites = uiState.forgottenFavorites,
+                                        risingThisWeek = uiState.risingThisWeek,
+                                        onPlaySong = { song, songs, label ->
+                                            coroutineScope.launch {
+                                                val queue = statsViewModel.refreshExploreSongsIfNeeded(songs)
+                                                val resolvedSong = queue.firstOrNull { it.id == song.id } ?: song
+                                                val descriptor = when (label) {
+                                                    "Rising This Week" -> QueueContextDescriptor(
+                                                        queueId = QueueKey.mixRising(),
+                                                        title = label,
+                                                        sourceType = QueueSourceType.MIX,
+                                                        contextRef = "rising_this_week",
+                                                    )
+                                                    "Rediscover Favorites" -> QueueContextDescriptor(
+                                                        queueId = QueueKey.mixRediscover(),
+                                                        title = label,
+                                                        sourceType = QueueSourceType.MIX,
+                                                        contextRef = "rediscover_favorites",
+                                                    )
+                                                    else -> null
+                                                }
+                                                playerViewModel.showAndPlaySong(
+                                                    song = resolvedSong,
+                                                    contextSongs = queue,
+                                                    queueName = label,
+                                                    queueDescriptor = descriptor,
                                                 )
-                                                "Rediscover Favorites" -> QueueContextDescriptor(
-                                                    queueId = QueueKey.mixRediscover(),
-                                                    title = label,
-                                                    sourceType = QueueSourceType.MIX,
-                                                    contextRef = "rediscover_favorites",
-                                                )
-                                                else -> null
                                             }
-                                            playerViewModel.showAndPlaySong(
-                                                song = resolvedSong,
-                                                contextSongs = queue,
-                                                queueName = label,
-                                                queueDescriptor = descriptor,
-                                            )
-                                        }
-                                    },
-                                    modifier = Modifier.padding(horizontal = ScreenGutter)
-                                )
+                                        },
+                                        modifier = Modifier.padding(horizontal = ScreenGutter)
+                                    )
+                                }
                             }
                         }
                         item(key = "heavy_rotation", contentType = "heavy_rotation") {
-                            HeavyRotationSection(
-                                summary = summary,
-                                artistImages = artistImages,
-                                selected = selectedRotation,
-                                onSelected = { selectedRotation = it },
-                                onEntryClick = onRotationEntryClick,
-                                onViewAllClick = { viewAllDimension = selectedRotation },
-                                modifier = Modifier.padding(horizontal = ScreenGutter)
-                            )
+                            val allQueues by playerViewModel.allQueues.collectAsStateWithLifecycle()
+                            val activeQueueSummary by playerViewModel.activeQueueSummary.collectAsStateWithLifecycle()
+                            val savedHeavyQueue = remember(allQueues, activeQueueSummary) {
+                                allQueues.firstOrNull {
+                                    it.queueId == QueueKey.mixHeavyRotation() &&
+                                        it.trackCount > 0 &&
+                                        it.queueId != activeQueueSummary?.queueId
+                                }
+                            }
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                if (savedHeavyQueue != null) {
+                                    QueueResumePill(
+                                        summary = savedHeavyQueue,
+                                        onClick = { playerViewModel.resumeQueue(savedHeavyQueue.queueId) },
+                                        modifier = Modifier.padding(horizontal = ScreenGutter),
+                                    )
+                                }
+                                HeavyRotationSection(
+                                    summary = summary,
+                                    artistImages = artistImages,
+                                    selected = selectedRotation,
+                                    onSelected = { selectedRotation = it },
+                                    onEntryClick = onRotationEntryClick,
+                                    onViewAllClick = { viewAllDimension = selectedRotation },
+                                    modifier = Modifier.padding(horizontal = ScreenGutter)
+                                )
+                            }
                         }
                         item(key = "heatmaps", contentType = "heatmaps") {
                             ActivityHeatmapsCard(

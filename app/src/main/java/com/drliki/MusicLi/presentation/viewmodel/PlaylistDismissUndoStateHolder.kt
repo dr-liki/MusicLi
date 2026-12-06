@@ -2,6 +2,7 @@ package com.drliki.MusicLi.presentation.viewmodel
 
 import android.content.Context
 import com.drliki.MusicLi.R
+import com.drliki.MusicLi.data.model.QueueContextDescriptor
 import com.drliki.MusicLi.data.model.Song
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.android.scopes.ViewModelScoped
@@ -29,6 +30,8 @@ class PlaylistDismissUndoStateHolder @Inject constructor(
         queue: List<Song>,
         queueName: String,
         position: Long,
+        queueDescriptor: QueueContextDescriptor? = null,
+        playlistId: String? = null,
         getUiState: () -> PlayerUiState,
         updateUiState: (((PlayerUiState) -> PlayerUiState) -> Unit),
         disconnectRemoteIfNeeded: suspend () -> Unit,
@@ -46,6 +49,8 @@ class PlaylistDismissUndoStateHolder @Inject constructor(
                     dismissedQueue = queue.toImmutableList(),
                     dismissedQueueName = queueName,
                     dismissedPosition = position,
+                    dismissedQueueDescriptor = queueDescriptor,
+                    dismissedPlaylistId = playlistId,
                     showDismissUndoBar = true
                 )
             }
@@ -89,7 +94,9 @@ class PlaylistDismissUndoStateHolder @Inject constructor(
                 dismissedSong = null,
                 dismissedQueue = persistentListOf(),
                 dismissedQueueName = "",
-                dismissedPosition = 0L
+                dismissedPosition = 0L,
+                dismissedQueueDescriptor = null,
+                dismissedPlaylistId = null,
             )
         }
     }
@@ -121,7 +128,7 @@ class PlaylistDismissUndoStateHolder @Inject constructor(
         scope: CoroutineScope,
         getUiState: () -> PlayerUiState,
         updateUiState: (((PlayerUiState) -> PlayerUiState) -> Unit),
-        playSongs: (songs: List<Song>, startSong: Song, queueName: String) -> Unit,
+        playSongs: (songs: List<Song>, startSong: Song, queueName: String, playlistId: String?, descriptor: QueueContextDescriptor?) -> Unit,
         seekTo: (Long) -> Unit,
         setSheetVisible: (Boolean) -> Unit,
         setSheetCollapsed: () -> Unit,
@@ -133,9 +140,17 @@ class PlaylistDismissUndoStateHolder @Inject constructor(
             val queueToRestore = uiState.dismissedQueue
             val queueNameToRestore = uiState.dismissedQueueName
             val positionToRestore = uiState.dismissedPosition
+            val descriptorToRestore = uiState.dismissedQueueDescriptor
+            val playlistIdToRestore = uiState.dismissedPlaylistId
 
             if (songToRestore != null && queueToRestore.isNotEmpty()) {
-                playSongs(queueToRestore.toList(), songToRestore, queueNameToRestore)
+                playSongs(
+                    queueToRestore.toList(),
+                    songToRestore,
+                    queueNameToRestore,
+                    playlistIdToRestore,
+                    descriptorToRestore
+                )
                 delay(500)
                 seekTo(positionToRestore)
 
@@ -145,7 +160,9 @@ class PlaylistDismissUndoStateHolder @Inject constructor(
                         dismissedSong = null,
                         dismissedQueue = persistentListOf(),
                         dismissedQueueName = "",
-                        dismissedPosition = 0L
+                        dismissedPosition = 0L,
+                        dismissedQueueDescriptor = null,
+                        dismissedPlaylistId = null,
                     )
                 }
                 setSheetVisible(true)

@@ -59,6 +59,8 @@ data class PlaybackQueueEntity(
     val finishAction: String = "stop",
     @ColumnInfo(name = "chain_target_queue_id")
     val chainTargetQueueId: String? = null,
+    @ColumnInfo(name = "playback_speed")
+    val playbackSpeed: Float? = null,
     @ColumnInfo(name = "is_active")
     val isActive: Boolean = false,
     @ColumnInfo(name = "has_streaming_items")

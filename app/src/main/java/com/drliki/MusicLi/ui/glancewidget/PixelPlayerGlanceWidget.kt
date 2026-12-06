@@ -49,6 +49,7 @@ import com.drliki.MusicLi.R
 import androidx.core.graphics.scale
 import androidx.glance.unit.ColorProvider
 import com.drliki.MusicLi.data.model.QueueItem
+import com.drliki.MusicLi.data.model.WidgetQueueSummary
 import com.drliki.MusicLi.utils.createScalableBackgroundBitmap
 import java.util.Locale
 import timber.log.Timber
@@ -105,12 +106,8 @@ class PixelPlayerGlanceWidget : GlanceAppWidget() {
         context: Context
     ) {
         val title = playerInfo.songTitle.ifEmpty { context.getString(R.string.app_name) }
-        val baseArtist = playerInfo.artistName.ifEmpty { context.getString(R.string.widget_tap_to_open) }
-        val artist = if (playerInfo.songTitle.isNotEmpty() && playerInfo.queueSourceName.isNotBlank()) {
-            "$baseArtist • ${playerInfo.queueSourceName}"
-        } else {
-            baseArtist
-        }
+        val artist = playerInfo.artistName.ifEmpty { context.getString(R.string.widget_tap_to_open) }
+        val queueSourceName = if (playerInfo.songTitle.isNotEmpty()) playerInfo.queueSourceName else ""
         val isPlaying = playerInfo.isPlaying
         val isFavorite = playerInfo.isFavorite
         val albumArtBitmapData = playerInfo.albumArtBitmapData
@@ -192,7 +189,9 @@ class PixelPlayerGlanceWidget : GlanceAppWidget() {
                         albumArtUri = albumArtUri,
                         isPlaying = isPlaying,
                         textColor = onBackgroundColor,
-                        context = context
+                        context = context,
+                        queueSourceName = queueSourceName,
+                        queueSourceType = playerInfo.queueSourceType
                     )
                 }
             } else {
@@ -216,7 +215,9 @@ class PixelPlayerGlanceWidget : GlanceAppWidget() {
                         textColor = onBackgroundColor,
                         context = context,
                         backgroundColor = actualBackgroundColor,
-                        bgCornerRadius = 28.dp
+                        bgCornerRadius = 28.dp,
+                        queueSourceName = queueSourceName,
+                        queueSourceType = playerInfo.queueSourceType
                     )
                     size.width < EXTRA_LARGE_LAYOUT_SIZE.width || size.height < EXTRA_LARGE_LAYOUT_SIZE.height -> LargeWidgetLayout(
                         modifier = baseModifier,
@@ -229,7 +230,9 @@ class PixelPlayerGlanceWidget : GlanceAppWidget() {
                         isPlaying = isPlaying,
                         isFavorite = isFavorite,
                         textColor = onBackgroundColor,
-                        context = context
+                        context = context,
+                        queueSourceName = queueSourceName,
+                        queueSourceType = playerInfo.queueSourceType
                     )
                     else -> ExtraLargeWidgetLayout(
                         modifier = baseModifier,
@@ -242,7 +245,11 @@ class PixelPlayerGlanceWidget : GlanceAppWidget() {
                         bgCornerRadius = 28.dp,
                         textColor = onBackgroundColor,
                         context = context,
-                        queue = playerInfo.queue
+                        queue = playerInfo.queue,
+                        queueSourceName = queueSourceName,
+                        queueSourceType = playerInfo.queueSourceType,
+                        activeQueueId = playerInfo.activeQueueId,
+                        savedQueues = playerInfo.savedQueues
                     )
                 }
             }
@@ -337,7 +344,9 @@ class PixelPlayerGlanceWidget : GlanceAppWidget() {
         albumArtUri: String?,
         isPlaying: Boolean,
         textColor: ColorProvider,
-        context: Context
+        context: Context,
+        queueSourceName: String = "",
+        queueSourceType: String? = null
     ) {
         val secondaryColor = GlanceTheme.colors.secondaryContainer
         val onSecondaryColor = GlanceTheme.colors.onSecondaryContainer
@@ -374,6 +383,16 @@ class PixelPlayerGlanceWidget : GlanceAppWidget() {
                     Text(text = title, style = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.Bold, color = textColor), maxLines = 1)
                     if (artist.isNotEmpty() && artist != context.getString(R.string.widget_tap_to_open)) {
                         Text(text = artist, style = TextStyle(fontSize = 14.sp, color = textColor), maxLines = 1)
+                    }
+                    if (queueSourceName.isNotBlank()) {
+                        Spacer(GlanceModifier.height(2.dp))
+                        WidgetQueueSourcePill(
+                            context = context,
+                            queueSourceName = queueSourceName,
+                            sourceTypeKey = queueSourceType,
+                            backgroundColor = GlanceTheme.colors.secondaryContainer,
+                            contentColor = GlanceTheme.colors.onSecondaryContainer
+                        )
                     }
                 }
                 Spacer(GlanceModifier.width(8.dp))
@@ -723,7 +742,9 @@ class PixelPlayerGlanceWidget : GlanceAppWidget() {
         albumArtUri: String?,
         isPlaying: Boolean,
         textColor: ColorProvider,
-        context: Context
+        context: Context,
+        queueSourceName: String = "",
+        queueSourceType: String? = null
     ) {
         val secondaryColor = GlanceTheme.colors.secondaryContainer
         val onSecondaryColor = GlanceTheme.colors.onSecondaryContainer
@@ -762,14 +783,24 @@ class PixelPlayerGlanceWidget : GlanceAppWidget() {
                                 fontWeight = FontWeight.Bold,
                                 color = textColor
                             ),
-                            maxLines = 2
+                            maxLines = if (queueSourceName.isNotBlank()) 1 else 2
                         )
-                        Spacer(GlanceModifier.height(4.dp))
+                        Spacer(GlanceModifier.height(if (queueSourceName.isNotBlank()) 2.dp else 4.dp))
                         Text(
                             text = artist,
                             style = TextStyle(fontSize = 13.sp, color = textColor),
-                            maxLines = 2
+                            maxLines = if (queueSourceName.isNotBlank()) 1 else 2
                         )
+                        if (queueSourceName.isNotBlank()) {
+                            Spacer(GlanceModifier.height(4.dp))
+                            WidgetQueueSourcePill(
+                                context = context,
+                                queueSourceName = queueSourceName,
+                                sourceTypeKey = queueSourceType,
+                                backgroundColor = GlanceTheme.colors.secondaryContainer,
+                                contentColor = GlanceTheme.colors.onSecondaryContainer
+                            )
+                        }
                     }
                 }
 
@@ -825,7 +856,9 @@ class PixelPlayerGlanceWidget : GlanceAppWidget() {
         isPlaying: Boolean,
         isFavorite: Boolean,
         textColor: ColorProvider,
-        context: Context
+        context: Context,
+        queueSourceName: String = "",
+        queueSourceType: String? = null
     ) {
         Box(
             modifier = modifier
@@ -846,6 +879,16 @@ class PixelPlayerGlanceWidget : GlanceAppWidget() {
                     Column(modifier = GlanceModifier.defaultWeight()) {
                         Text(text = title, style = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.Bold, color = textColor), maxLines = 1)
                         Text(text = artist, style = TextStyle(fontSize = 13.sp, color = textColor), maxLines = 1)
+                        if (queueSourceName.isNotBlank()) {
+                            Spacer(GlanceModifier.height(4.dp))
+                            WidgetQueueSourcePill(
+                                context = context,
+                                queueSourceName = queueSourceName,
+                                sourceTypeKey = queueSourceType,
+                                backgroundColor = GlanceTheme.colors.secondaryContainer,
+                                contentColor = GlanceTheme.colors.onSecondaryContainer
+                            )
+                        }
                     }
                     Spacer(GlanceModifier.width(4.dp))
                     Image(
@@ -914,7 +957,11 @@ class PixelPlayerGlanceWidget : GlanceAppWidget() {
         isPlaying: Boolean, backgroundColor: ColorProvider, bgCornerRadius: Dp,
         textColor: ColorProvider,
         context: Context,
-        queue: List<QueueItem>
+        queue: List<QueueItem>,
+        queueSourceName: String = "",
+        queueSourceType: String? = null,
+        activeQueueId: String = "",
+        savedQueues: List<WidgetQueueSummary> = emptyList()
     ) {
         val playButtonCornerRadius = if (isPlaying) 16.dp else 60.dp
 
@@ -941,13 +988,23 @@ class PixelPlayerGlanceWidget : GlanceAppWidget() {
                         Text(
                             text = title,
                             style = TextStyle(fontSize = 20.sp, fontWeight = FontWeight.Bold, color = textColor),
-                            maxLines = 2
+                            maxLines = if (queueSourceName.isNotBlank()) 1 else 2
                         )
                         Text(
                             text = artist,
                             style = TextStyle(fontSize = 16.sp, color = textColor),
                             maxLines = 1
                         )
+                        if (queueSourceName.isNotBlank()) {
+                            Spacer(GlanceModifier.height(4.dp))
+                            WidgetQueueSourcePill(
+                                context = context,
+                                queueSourceName = queueSourceName,
+                                sourceTypeKey = queueSourceType,
+                                backgroundColor = GlanceTheme.colors.secondaryContainer,
+                                contentColor = GlanceTheme.colors.onSecondaryContainer
+                            )
+                        }
                     }
                 }
 
@@ -1012,12 +1069,25 @@ class PixelPlayerGlanceWidget : GlanceAppWidget() {
 
                 }
 
-                Spacer(GlanceModifier.height(12.dp))
+                Spacer(GlanceModifier.height(if (savedQueues.isNotEmpty()) 8.dp else 12.dp))
+
+                if (savedQueues.isNotEmpty()) {
+                    WidgetSavedQueuesStrip(
+                        context = context,
+                        savedQueues = savedQueues,
+                        activeQueueId = activeQueueId,
+                        activeContainer = GlanceTheme.colors.primaryContainer,
+                        activeContent = GlanceTheme.colors.onPrimaryContainer,
+                        idleContainer = GlanceTheme.colors.secondaryContainer,
+                        idleContent = GlanceTheme.colors.onSecondaryContainer
+                    )
+                    Spacer(GlanceModifier.height(6.dp))
+                }
 
                 Row(
                     modifier = GlanceModifier
                         .fillMaxWidth()
-                        .height(58.dp),
+                        .height(if (savedQueues.isNotEmpty()) 50.dp else 58.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     val items = queue.take(4)

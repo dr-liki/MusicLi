@@ -52,6 +52,19 @@ data class NewQueueDialogRequest(
     val playImmediately: Boolean = false,
 )
 
+data class SplitQueueDialogRequest(
+    val sourceQueueId: String,
+    val sourceTitle: String,
+    val splitIndex: Int,
+    val includeSplitTrack: Boolean = true,
+    val defaultTitle: String = "",
+)
+
+data class UnpinEvictConfirmRequest(
+    val queueId: String,
+    val queueTitle: String,
+)
+
 /**
  * Coordinates multi-queue UI overlays (Queue Switcher, Peek/Edit mode, Lock prompts,
  * Target Queue picker, New Queue creation, Explore Search tap prompt) and repository operations
@@ -85,6 +98,12 @@ class MultiQueueCoordinator @Inject constructor(
 
     private val _exploreSearchTapSong = MutableStateFlow<Song?>(null)
     val exploreSearchTapSong: StateFlow<Song?> = _exploreSearchTapSong.asStateFlow()
+
+    private val _splitQueueDialog = MutableStateFlow<SplitQueueDialogRequest?>(null)
+    val splitQueueDialog: StateFlow<SplitQueueDialogRequest?> = _splitQueueDialog.asStateFlow()
+
+    private val _unpinEvictConfirm = MutableStateFlow<UnpinEvictConfirmRequest?>(null)
+    val unpinEvictConfirm: StateFlow<UnpinEvictConfirmRequest?> = _unpinEvictConfirm.asStateFlow()
 
     private var pendingLockedAction: LockedQueueBlockedAction? = null
 
@@ -163,6 +182,34 @@ class MultiQueueCoordinator @Inject constructor(
         _exploreSearchTapSong.value = null
     }
 
+    fun openSplitQueueDialog(
+        sourceQueueId: String,
+        sourceTitle: String,
+        splitIndex: Int,
+        includeSplitTrack: Boolean = true,
+        defaultTitle: String = "",
+    ) {
+        _splitQueueDialog.value = SplitQueueDialogRequest(
+            sourceQueueId = sourceQueueId,
+            sourceTitle = sourceTitle,
+            splitIndex = splitIndex,
+            includeSplitTrack = includeSplitTrack,
+            defaultTitle = defaultTitle.ifBlank { "$sourceTitle (Split)" },
+        )
+    }
+
+    fun dismissSplitQueueDialog() {
+        _splitQueueDialog.value = null
+    }
+
+    fun requestUnpinEvictConfirm(queueId: String, queueTitle: String) {
+        _unpinEvictConfirm.value = UnpinEvictConfirmRequest(queueId, queueTitle)
+    }
+
+    fun dismissUnpinEvictConfirm() {
+        _unpinEvictConfirm.value = null
+    }
+
     fun showLockPrompt(
         queueId: String,
         queueTitle: String,
@@ -231,6 +278,25 @@ class MultiQueueCoordinator @Inject constructor(
     suspend fun setFinishAction(queueId: String, finishAction: QueueFinishAction, targetId: String?) =
         multiQueueRepository.setFinishAction(queueId, finishAction, targetId)
 
+    suspend fun setPlaybackSpeed(queueId: String, playbackSpeed: Float?) =
+        multiQueueRepository.setPlaybackSpeed(queueId, playbackSpeed)
+
+    suspend fun splitQueueAt(
+        sourceQueueId: String,
+        splitIndex: Int,
+        includeSplitTrack: Boolean = true,
+        newTitle: String? = null,
+        removeFromSource: Boolean = true,
+        bypassLock: Boolean = false,
+    ) = multiQueueRepository.splitQueueAt(
+        sourceQueueId = sourceQueueId,
+        splitIndex = splitIndex,
+        includeSplitTrack = includeSplitTrack,
+        newTitle = newTitle,
+        removeFromSource = removeFromSource,
+        bypassLock = bypassLock,
+    )
+
     suspend fun checkLockedContextPlay(
         descriptor: QueueContextDescriptor,
         song: Song,
@@ -258,7 +324,7 @@ class MultiQueueCoordinator @Inject constructor(
     suspend fun guardQueueMutation(
         queueId: String,
         actionLabel: String,
-        onProceedAfterUnlock: suspend () -> Unit,
+        onProceedAfterUnlock: suspend (targetQueueId: String) -> Unit,
     ): Boolean {
         val existing = multiQueueRepository.getQueueSummary(queueId) ?: return false
         if (!existing.isLocked) return false
@@ -267,6 +333,7 @@ class MultiQueueCoordinator @Inject constructor(
             queueTitle = existing.title,
             actionLabel = actionLabel,
             action = LockedQueueBlockedAction.MutateQueue(
+                queueId = existing.queueId,
                 label = actionLabel,
                 onProceedAfterUnlock = onProceedAfterUnlock,
             ),

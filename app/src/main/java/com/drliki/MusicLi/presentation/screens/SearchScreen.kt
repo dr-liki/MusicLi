@@ -1,9 +1,5 @@
 package com.drliki.MusicLi.presentation.screens
 
-import com.drliki.MusicLi.data.model.QueueContextDescriptor
-import com.drliki.MusicLi.data.model.QueueKey
-import com.drliki.MusicLi.data.model.QueueSourceType
-
 import com.drliki.MusicLi.presentation.components.scoped.navigateToSongAlbum
 import com.drliki.MusicLi.presentation.components.scoped.navigateToSongArtist
 import com.drliki.MusicLi.presentation.navigation.navigateSafely
@@ -82,10 +78,14 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import com.drliki.MusicLi.data.model.Album
 import com.drliki.MusicLi.data.model.Artist
 import com.drliki.MusicLi.data.model.Playlist
+import com.drliki.MusicLi.data.model.QueueContextDescriptor
+import com.drliki.MusicLi.data.model.QueueKey
+import com.drliki.MusicLi.data.model.QueueSourceType
 import com.drliki.MusicLi.data.model.SearchFilterType
 import com.drliki.MusicLi.data.model.SearchHistoryItem
 import com.drliki.MusicLi.data.model.SearchResultItem
 import com.drliki.MusicLi.data.model.Song
+import com.drliki.MusicLi.presentation.components.queue.QueueResumePill
 import com.drliki.MusicLi.presentation.components.SmartImage
 import com.drliki.MusicLi.presentation.components.SmartImageListTargetSize
 import com.drliki.MusicLi.presentation.components.SongInfoBottomSheet
@@ -608,61 +608,80 @@ fun SearchScreen(
                             )
                         }
                         Box(modifier = Modifier.fillMaxSize()) {
-                            Crossfade(
-                                targetState = searchResults.isEmpty(),
-                                animationSpec = tween(durationMillis = 190),
-                                label = "search_results_fade"
-                            ) { isEmpty ->
-                                if (isEmpty) {
-                                    EmptySearchResults(
-                                        searchQuery = searchQuery,
-                                        colorScheme = colorScheme
+                            Column(modifier = Modifier.fillMaxSize()) {
+                                val allQueues by playerViewModel.allQueues.collectAsStateWithLifecycle()
+                                val activeQueueSummary by playerViewModel.activeQueueSummary.collectAsStateWithLifecycle()
+                                val savedSearchQueue = remember(allQueues, activeQueueSummary) {
+                                    allQueues.firstOrNull {
+                                        it.queueId == QueueKey.search() &&
+                                            it.trackCount > 0 &&
+                                            it.queueId != activeQueueSummary?.queueId
+                                    }
+                                }
+                                if (savedSearchQueue != null) {
+                                    QueueResumePill(
+                                        summary = savedSearchQueue,
+                                        onClick = { playerViewModel.resumeQueue(savedSearchQueue.queueId) },
+                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
                                     )
-                                } else {
-                                    SearchResultsList(
-                                        results = searchResults,
-                                        searchQuery = searchQuery,
-                                        selectedFilter = currentFilter,
-                                        playerViewModel = playerViewModel,
-                                        onItemSelected = {
-                                            if (searchQuery.isNotBlank()) {
-                                                playerViewModel.onSearchQuerySubmitted(searchQuery)
-                                            }
-                                        },
-                                        currentPlayingSongId = stablePlayerState.currentSong?.id,
-                                        isPlaying = stablePlayerState.isPlaying,
-                                        onSongMoreOptionsClick = handleSongMoreOptionsClick,
-                                        navController = navController,
-                                        isSongSelectionMode = isSongSelectionMode,
-                                        selectedSongIds = selectedSongIds,
-                                        getSongSelectionIndex = multiSelectionState::getSelectionIndex,
-                                        onSongLongPress = { song ->
-                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                            multiSelectionState.toggleSelection(song)
-                                        },
-                                        currentSelectedSongIds = multiSelectionState.selectedSongIds::value,
-                                        onSongDragSelectionChange = multiSelectionState::applyDragSelection,
-                                        bottomBarHeight = bottomBarHeightDp,
-                                        isAlbumSelectionMode = isAlbumSelectionMode,
-                                        selectedAlbumIds = selectedAlbumIds,
-                                        getAlbumSelectionIndex = { albumId ->
-                                            val idx = selectedAlbums.indexOfFirst { it.id == albumId }
-                                            if (idx >= 0) idx + 1 else null
-                                        },
-                                        onAlbumLongPress = { album ->
-                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                            toggleAlbumSelection(album)
-                                        },
-                                        onAlbumSelectionToggle = toggleAlbumSelection,
-                                        isPlaylistSelectionMode = isPlaylistSelectionMode,
-                                        selectedPlaylistIds = selectedPlaylistIds,
-                                        getPlaylistSelectionIndex = playlistSelectionState::getSelectionIndex,
-                                        onPlaylistLongPress = { playlist ->
-                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                            playlistSelectionState.toggleSelection(playlist)
-                                        },
-                                        onPlaylistSelectionToggle = playlistSelectionState::toggleSelection
-                                    )
+                                }
+                                Crossfade(
+                                    targetState = searchResults.isEmpty(),
+                                    animationSpec = tween(durationMillis = 190),
+                                    label = "search_results_fade",
+                                    modifier = Modifier.weight(1f)
+                                ) { isEmpty ->
+                                    if (isEmpty) {
+                                        EmptySearchResults(
+                                            searchQuery = searchQuery,
+                                            colorScheme = colorScheme
+                                        )
+                                    } else {
+                                        SearchResultsList(
+                                            results = searchResults,
+                                            searchQuery = searchQuery,
+                                            selectedFilter = currentFilter,
+                                            playerViewModel = playerViewModel,
+                                            onItemSelected = {
+                                                if (searchQuery.isNotBlank()) {
+                                                    playerViewModel.onSearchQuerySubmitted(searchQuery)
+                                                }
+                                            },
+                                            currentPlayingSongId = stablePlayerState.currentSong?.id,
+                                            isPlaying = stablePlayerState.isPlaying,
+                                            onSongMoreOptionsClick = handleSongMoreOptionsClick,
+                                            navController = navController,
+                                            isSongSelectionMode = isSongSelectionMode,
+                                            selectedSongIds = selectedSongIds,
+                                            getSongSelectionIndex = multiSelectionState::getSelectionIndex,
+                                            onSongLongPress = { song ->
+                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                multiSelectionState.toggleSelection(song)
+                                            },
+                                            currentSelectedSongIds = multiSelectionState.selectedSongIds::value,
+                                            onSongDragSelectionChange = multiSelectionState::applyDragSelection,
+                                            bottomBarHeight = bottomBarHeightDp,
+                                            isAlbumSelectionMode = isAlbumSelectionMode,
+                                            selectedAlbumIds = selectedAlbumIds,
+                                            getAlbumSelectionIndex = { albumId ->
+                                                val idx = selectedAlbums.indexOfFirst { it.id == albumId }
+                                                if (idx >= 0) idx + 1 else null
+                                            },
+                                            onAlbumLongPress = { album ->
+                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                toggleAlbumSelection(album)
+                                            },
+                                            onAlbumSelectionToggle = toggleAlbumSelection,
+                                            isPlaylistSelectionMode = isPlaylistSelectionMode,
+                                            selectedPlaylistIds = selectedPlaylistIds,
+                                            getPlaylistSelectionIndex = playlistSelectionState::getSelectionIndex,
+                                            onPlaylistLongPress = { playlist ->
+                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                playlistSelectionState.toggleSelection(playlist)
+                                            },
+                                            onPlaylistSelectionToggle = playlistSelectionState::toggleSelection
+                                        )
+                                    }
                                 }
                             }
 
@@ -713,7 +732,25 @@ fun SearchScreen(
                 },
                 onDismiss = { showSongInfoBottomSheet = false },
                 onPlaySong = {
-                    playerViewModel.showAndPlaySong(currentSong)
+                    val contextSongs = searchResults
+                        .filterIsInstance<SearchResultItem.SongItem>()
+                        .map { it.song }
+                        .ifEmpty { listOf(currentSong) }
+                    val qName = searchQuery.trim()
+                        .takeIf { it.isNotEmpty() }
+                        ?.let { "Search: $it" }
+                        ?: "Search Results"
+                    playerViewModel.showAndPlaySong(
+                        song = currentSong,
+                        contextSongs = contextSongs,
+                        queueName = qName,
+                        queueDescriptor = QueueContextDescriptor(
+                            queueId = QueueKey.search(),
+                            title = qName,
+                            sourceType = QueueSourceType.SEARCH,
+                            contextRef = "search",
+                        ),
+                    )
                     showSongInfoBottomSheet = false
                 },
                 onAddToQueue = {
@@ -1422,8 +1459,8 @@ fun SearchResultsList(
                                                 queueName = item.playlist.name,
                                                 playlistId = item.playlist.id,
                                                 queueDescriptor = QueueKey.playlistDescriptor(item.playlist.id, item.playlist.name),
+                                                forceShuffleOff = true,
                                             )
-                                            if (playerStableState.isShuffleEnabled) playerViewModel.toggleShuffle()
                                         } else {
                                             playerViewModel.sendToast("Empty playlist")
                                         }

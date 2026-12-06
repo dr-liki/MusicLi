@@ -694,7 +694,15 @@ fun AlbumDetailScreen(
                     },
                     onDismiss = { showSongInfoBottomSheet = false },
                     onPlaySong = {
-                        playerViewModel.showAndPlaySong(currentSong)
+                        val album = uiState.album
+                        val songs = uiState.songs
+                        val albumQueueDescriptor = album?.let { QueueKey.albumDescriptor(it.id, it.title) }
+                        playerViewModel.showAndPlaySong(
+                            song = currentSong,
+                            contextSongs = songs.ifEmpty { listOf(currentSong) },
+                            queueName = album?.title ?: currentSong.album,
+                            queueDescriptor = albumQueueDescriptor,
+                        )
                         showSongInfoBottomSheet = false
                     },
                     onAddToQueue = {

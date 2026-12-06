@@ -73,7 +73,7 @@ internal fun UnifiedPlayerQueueLayer(
     onDismissQueue: () -> Unit,
     onSongInfoClick: (Song) -> Unit,
     onPlaySong: (Song, Int) -> Unit,
-    onRemoveSong: (String) -> Unit,
+    onRemoveSong: (String, Int) -> Unit,
     onReorder: (Int, Int) -> Unit,
     onToggleRepeat: () -> Unit,
     onToggleShuffle: () -> Unit,
@@ -188,8 +188,17 @@ internal fun UnifiedPlayerSongInfoLayer(
         val liveSongState by remember(playerViewModel, staticSong.id) {
             playerViewModel.observeSong(staticSong.id).map { it ?: staticSong }
         }.collectAsStateWithLifecycle(initialValue = staticSong)
+        val peekedQueueDetail by playerViewModel.peekedQueueDetail.collectAsStateWithLifecycle()
+        val playerUiState by playerViewModel.playerUiState.collectAsStateWithLifecycle()
 
         val liveSong = liveSongState
+        val activeOrPeeked = peekedQueueDetail?.takeIf {
+            it.summary.queueId.isNotBlank() && it.summary.queueId != playerUiState.currentQueueId
+        }
+        val effectiveQueueId = activeOrPeeked?.summary?.queueId ?: playerUiState.currentQueueId
+        val effectiveQueueTitle = activeOrPeeked?.summary?.title ?: currentQueueSourceNameProvider()
+        val effectiveSongs = activeOrPeeked?.songs ?: currentPlaybackQueueProvider()
+        val effectiveSongIndex = effectiveSongs.indexOfFirst { it.id == liveSong.id }
 
         MaterialTheme(
             colorScheme = albumColorScheme,
@@ -205,11 +214,15 @@ internal fun UnifiedPlayerSongInfoLayer(
                     onDismissSongInfo()
                 },
                 onPlaySong = {
-                    playerViewModel.showAndPlaySong(
-                        song = liveSong,
-                        contextSongs = currentPlaybackQueueProvider(),
-                        queueName = currentQueueSourceNameProvider()
-                    )
+                    if (activeOrPeeked != null && effectiveSongIndex >= 0) {
+                        playerViewModel.playFromPeekedQueue(liveSong, effectiveSongIndex)
+                    } else {
+                        playerViewModel.showAndPlaySong(
+                            song = liveSong,
+                            contextSongs = currentPlaybackQueueProvider(),
+                            queueName = currentQueueSourceNameProvider()
+                        )
+                    }
                     onDismissSongInfo()
                 },
                 onAddToQueue = {
@@ -238,17 +251,23 @@ internal fun UnifiedPlayerSongInfoLayer(
                         artistName = artistName
                     )
                 } else null,
-                onMoveToAnotherQueue = {
-                    val uiState = playerViewModel.playerUiState.value
-                    val peeked = uiState.peekedQueueDetail
-                    val sourceId = peeked?.summary?.queueId ?: uiState.currentQueueId
-                    val sourceSongs = peeked?.songs ?: currentPlaybackQueueProvider()
-                    val idx = sourceSongs.indexOfFirst { it.id == liveSong.id }
-                    onDismissSongInfo()
-                    if (idx >= 0) {
+                onCopyToAnotherQueue = if (effectiveQueueId.isNotBlank() && effectiveSongIndex >= 0) {
+                    {
+                        onDismissSongInfo()
                         playerViewModel.requestMoveOrCopySong(
-                            sourceQueueId = sourceId,
-                            songIndex = idx,
+                            sourceQueueId = effectiveQueueId,
+                            songIndex = effectiveSongIndex,
+                            songTitle = liveSong.title,
+                            removeFromSource = false,
+                        )
+                    }
+                } else null,
+                onMoveToAnotherQueue = {
+                    onDismissSongInfo()
+                    if (effectiveQueueId.isNotBlank() && effectiveSongIndex >= 0) {
+                        playerViewModel.requestMoveOrCopySong(
+                            sourceQueueId = effectiveQueueId,
+                            songIndex = effectiveSongIndex,
                             songTitle = liveSong.title,
                             removeFromSource = true,
                         )
@@ -256,6 +275,18 @@ internal fun UnifiedPlayerSongInfoLayer(
                         playerViewModel.requestAddSongsToAnotherQueue(listOf(liveSong), titleHint = liveSong.title)
                     }
                 },
+                onSplitQueueFromHere = if (effectiveQueueId.isNotBlank() && effectiveSongIndex >= 0 && effectiveSongs.size > 1) {
+                    {
+                        onDismissSongInfo()
+                        playerViewModel.openSplitQueueDialog(
+                            sourceQueueId = effectiveQueueId,
+                            sourceTitle = effectiveQueueTitle,
+                            splitIndex = effectiveSongIndex,
+                            includeSplitTrack = true,
+                            defaultTitle = context.getString(R.string.queue_split_part_suffix, effectiveQueueTitle),
+                        )
+                    }
+                } else null,
                 onNavigateToGenre = { onNavigateToGenre(liveSong) },
                 onEditSong = { title, artist, album, albumArtist, composer, genre, lyrics, trackNumber, discNumber, replayGainTrackGainDb, replayGainAlbumGainDb, coverArtUpdate, customMetadataChanges ->
                     playerViewModel.editSongMetadata(
@@ -277,7 +308,18 @@ internal fun UnifiedPlayerSongInfoLayer(
                     onDismissSongInfo()
                 },
                 removeFromListTrigger = {
-                    playerViewModel.removeSongFromQueue(liveSong.id)
+                    if (activeOrPeeked != null) {
+                        playerViewModel.removeSongFromAnyQueue(
+                            queueId = activeOrPeeked.summary.queueId,
+                            songId = liveSong.id,
+                            index = effectiveSongIndex.takeIf { it >= 0 },
+                        )
+                    } else {
+                        playerViewModel.removeSongFromQueue(
+                            songId = liveSong.id,
+                            exactIndex = effectiveSongIndex,
+                        )
+                    }
                     onDismissSongInfo()
                 }
             )
@@ -378,7 +420,7 @@ internal fun UnifiedPlayerQueueAndSongInfoHost(
                 }
             }
             val onRemoveQueueSong = remember(playerViewModel) {
-                { id: String -> playerViewModel.removeSongFromQueue(id) }
+                { id: String, exactIndex: Int -> playerViewModel.removeSongFromQueue(id, exactIndex) }
             }
             val onReorderQueue = remember(playerViewModel) {
                 { from: Int, to: Int -> playerViewModel.reorderQueueItem(from, to) }

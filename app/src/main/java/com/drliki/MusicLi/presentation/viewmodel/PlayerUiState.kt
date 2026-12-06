@@ -6,6 +6,7 @@ import com.drliki.MusicLi.data.model.Artist
 import com.drliki.MusicLi.data.model.FolderSource
 import com.drliki.MusicLi.data.model.MusicFolder
 import com.drliki.MusicLi.data.model.PlaybackQueueDetail
+import com.drliki.MusicLi.data.model.QueueContextDescriptor
 import com.drliki.MusicLi.data.model.QueueKey
 import com.drliki.MusicLi.data.model.QueueLockPromptState
 import com.drliki.MusicLi.data.model.QueueSourceType
@@ -25,6 +26,7 @@ data class PlayerUiState(
     val currentQueueSourceType: QueueSourceType = QueueSourceType.LIBRARY,
     val currentQueueIsPinned: Boolean = false,
     val currentQueueIsLocked: Boolean = false,
+    val currentQueuePlaybackSpeed: Float? = null,
     val peekedQueueDetail: PlaybackQueueDetail? = null,
     val queueLockPrompt: QueueLockPromptState? = null,
     val searchResults: ImmutableList<SearchResultItem> = persistentListOf(),
@@ -39,6 +41,8 @@ data class PlayerUiState(
     val dismissedQueue: ImmutableList<Song> = persistentListOf(),
     val dismissedQueueName: String = "",
     val dismissedPosition: Long = 0L,
+    val dismissedQueueDescriptor: QueueContextDescriptor? = null,
+    val dismissedPlaylistId: String? = null,
     val currentFolder: MusicFolder? = null,
     val currentFolderPath: String? = null,
     val folderSource: FolderSource = FolderSource.INTERNAL,
@@ -67,5 +71,6 @@ data class PlayerUiState(
     val hideLocalMedia: Boolean = false,
     val showQueueItemUndoBar: Boolean = false,
     val lastRemovedQueueSong: Song? = null,
-    val lastRemovedQueueIndex: Int = -1
+    val lastRemovedQueueIndex: Int = -1,
+    val lastRemovedQueueId: String = "",
 )

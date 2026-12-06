@@ -60,6 +60,17 @@ data class WidgetThemeColors(
 )
 
 @Serializable
+data class WidgetQueueSummary(
+    val queueId: String,
+    val title: String,
+    val sourceType: String = "custom",
+    val trackCount: Int = 0,
+    val currentIndex: Int = 0,
+    val isPinned: Boolean = false,
+    val isActive: Boolean = false,
+)
+
+@Serializable
 data class PlayerInfo(
     val songTitle: String = "",
     val artistName: String = "",
@@ -76,6 +87,10 @@ data class PlayerInfo(
     val isShuffleEnabled: Boolean = false,
     val repeatMode: Int = 0,
     val queueSourceName: String = "",
+    val activeQueueId: String = "",
+    val queueSourceType: String = "",
+    val playbackSpeed: Float = 1f,
+    val savedQueues: List<WidgetQueueSummary> = emptyList(),
 ) {
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
@@ -101,6 +116,10 @@ data class PlayerInfo(
         if (isShuffleEnabled != other.isShuffleEnabled) return false
         if (repeatMode != other.repeatMode) return false
         if (queueSourceName != other.queueSourceName) return false
+        if (activeQueueId != other.activeQueueId) return false
+        if (queueSourceType != other.queueSourceType) return false
+        if (playbackSpeed != other.playbackSpeed) return false
+        if (savedQueues != other.savedQueues) return false
 
         return true
     }
@@ -121,6 +140,10 @@ data class PlayerInfo(
         result = 31 * result + isShuffleEnabled.hashCode()
         result = 31 * result + repeatMode
         result = 31 * result + queueSourceName.hashCode()
+        result = 31 * result + activeQueueId.hashCode()
+        result = 31 * result + queueSourceType.hashCode()
+        result = 31 * result + playbackSpeed.hashCode()
+        result = 31 * result + savedQueues.hashCode()
         return result
     }
 }

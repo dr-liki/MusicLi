@@ -163,7 +163,8 @@ fun EmbeddedLyricsPane(
     modifier: Modifier = Modifier,
     highlightZoneFraction: Float = 0.08f,
     highlightOffsetDp: Dp = 32.dp,
-    autoscrollAnimationSpec: AnimationSpec<Float>? = null
+    autoscrollAnimationSpec: AnimationSpec<Float>? = null,
+    effectivePlaybackSpeedOverride: Float? = null,
 ) {
     val stablePlayerState by stablePlayerStateFlow.collectAsStateWithLifecycle()
     val sheetColors = remember(colorScheme) { lyricsSheetColors(colorScheme) }
@@ -281,7 +282,8 @@ fun EmbeddedLyricsPane(
     val playbackSpeedFlow = remember(context) {
         context.dataStore.data.map { it[floatPreferencesKey("playback_speed")] ?: 1f }
     }
-    val playbackSpeed by playbackSpeedFlow.collectAsStateWithLifecycle(initialValue = 1f)
+    val persistedPlaybackSpeed by playbackSpeedFlow.collectAsStateWithLifecycle(initialValue = 1f)
+    val playbackSpeed = effectivePlaybackSpeedOverride ?: persistedPlaybackSpeed
 
     val animatedLyricsBlurEnabledFlow = remember(context) {
         context.dataStore.data.map { it[booleanPreferencesKey("animated_lyrics_blur_enabled")] ?: true }

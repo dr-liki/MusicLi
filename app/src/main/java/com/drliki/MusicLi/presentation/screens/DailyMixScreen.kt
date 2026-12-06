@@ -291,8 +291,8 @@ fun DailyMixScreen(
                                         startSong = dailyMixSongs.first(),
                                         queueName = dailyMixTitle,
                                         queueDescriptor = dailyMixDescriptor,
+                                        forceShuffleOff = true,
                                     )
-                                    if (isShuffleEnabled) playerViewModel.toggleShuffle()
                                 }
                             },
                             modifier = Modifier

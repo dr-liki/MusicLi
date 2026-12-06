@@ -75,6 +75,9 @@ import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Sync
 import com.drliki.MusicLi.data.model.ExploreSearchTapBehavior
 import com.drliki.MusicLi.data.model.QueueFinishAction
+import com.drliki.MusicLi.data.model.QueuesNavigationMode
+import com.drliki.MusicLi.data.model.ResumeQueueTileAction
+import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material.icons.outlined.Album
 import androidx.compose.material.icons.outlined.ClearAll
 import androidx.compose.material.icons.outlined.Folder
@@ -1053,6 +1056,36 @@ fun SettingsCategoryScreen(
                                     leadingIcon = { Icon(painterResource(R.drawable.rounded_library_music_24), null, tint = MaterialTheme.colorScheme.secondary) },
                                     modifier = Modifier.settingHighlight("item_appearance_library_navigation", highlightKey)
                                 )
+                                ThemeSelectorItem(
+                                    label = stringResource(R.string.setcat_queues_nav_mode_label),
+                                    description = stringResource(R.string.setcat_queues_nav_mode_desc),
+                                    options = linkedMapOf(
+                                        QueuesNavigationMode.DEDICATED_SCREEN.storageKey to
+                                            stringResource(R.string.setcat_queues_nav_dedicated),
+                                        QueuesNavigationMode.MODAL_SHEET.storageKey to
+                                            stringResource(R.string.setcat_queues_nav_modal)
+                                    ),
+                                    optionDescriptions = mapOf(
+                                        QueuesNavigationMode.DEDICATED_SCREEN.storageKey to
+                                            stringResource(R.string.setcat_queues_nav_dedicated_desc),
+                                        QueuesNavigationMode.MODAL_SHEET.storageKey to
+                                            stringResource(R.string.setcat_queues_nav_modal_desc)
+                                    ),
+                                    selectedKey = uiState.queuesNavigationMode.storageKey,
+                                    onSelectionChanged = { key ->
+                                        settingsViewModel.setQueuesNavigationMode(
+                                            QueuesNavigationMode.fromStorageKey(key)
+                                        )
+                                    },
+                                    leadingIcon = {
+                                        Icon(
+                                            Icons.AutoMirrored.Rounded.QueueMusic,
+                                            null,
+                                            tint = MaterialTheme.colorScheme.secondary
+                                        )
+                                    },
+                                    modifier = Modifier.settingHighlight("item_appearance_queues_nav_mode", highlightKey)
+                                )
                             }
 
                             val blurSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
@@ -1400,10 +1433,11 @@ fun SettingsCategoryScreen(
                                     label = stringResource(R.string.setcat_multi_queue_lru_cap_label),
                                     description = stringResource(R.string.setcat_multi_queue_lru_cap_desc),
                                     options = linkedMapOf(
-                                        "15" to "15 queues",
-                                        "25" to "25 queues (Default)",
-                                        "40" to "40 queues",
-                                        "60" to "60 queues",
+                                        "15" to stringResource(R.string.setcat_lru_15),
+                                        "25" to stringResource(R.string.setcat_lru_25),
+                                        "40" to stringResource(R.string.setcat_lru_40),
+                                        "60" to stringResource(R.string.setcat_lru_60),
+                                        "0" to stringResource(R.string.setcat_lru_unlimited),
                                     ),
                                     selectedKey = uiState.multiQueueLruCap.toString(),
                                     onSelectionChanged = { key ->
@@ -1416,10 +1450,16 @@ fun SettingsCategoryScreen(
                                     label = stringResource(R.string.setcat_explore_search_tap_label),
                                     description = stringResource(R.string.setcat_explore_search_tap_desc),
                                     options = linkedMapOf(
-                                        ExploreSearchTapBehavior.ASK.storageKey to "Ask each time",
-                                        ExploreSearchTapBehavior.REPLACE.storageKey to "Replace Explore queue",
-                                        ExploreSearchTapBehavior.PLAY_NEXT.storageKey to "Play next in Explore",
-                                        ExploreSearchTapBehavior.ADD_TO_END.storageKey to "Add to Explore queue",
+                                        ExploreSearchTapBehavior.ASK.storageKey to stringResource(R.string.setcat_explore_tap_ask),
+                                        ExploreSearchTapBehavior.REPLACE.storageKey to stringResource(R.string.setcat_explore_tap_replace),
+                                        ExploreSearchTapBehavior.PLAY_NEXT.storageKey to stringResource(R.string.setcat_explore_tap_play_next),
+                                        ExploreSearchTapBehavior.ADD_TO_END.storageKey to stringResource(R.string.setcat_explore_tap_add_end),
+                                    ),
+                                    optionDescriptions = mapOf(
+                                        ExploreSearchTapBehavior.ASK.storageKey to stringResource(R.string.setcat_explore_tap_ask_desc),
+                                        ExploreSearchTapBehavior.REPLACE.storageKey to stringResource(R.string.setcat_explore_tap_replace_desc),
+                                        ExploreSearchTapBehavior.PLAY_NEXT.storageKey to stringResource(R.string.setcat_explore_tap_play_next_desc),
+                                        ExploreSearchTapBehavior.ADD_TO_END.storageKey to stringResource(R.string.setcat_explore_tap_add_end_desc),
                                     ),
                                     selectedKey = uiState.exploreSearchTapBehavior.storageKey,
                                     onSelectionChanged = { key ->
@@ -1438,14 +1478,28 @@ fun SettingsCategoryScreen(
                                     leadingIcon = { Icon(Icons.Rounded.Sync, null, tint = MaterialTheme.colorScheme.secondary) },
                                     modifier = Modifier.settingHighlight("item_playback_folder_live_sync", highlightKey)
                                 )
+                                SwitchSettingItem(
+                                    title = stringResource(R.string.setcat_per_queue_speed_title),
+                                    subtitle = stringResource(R.string.setcat_per_queue_speed_subtitle),
+                                    checked = uiState.perQueuePlaybackSpeedEnabled,
+                                    onCheckedChange = { settingsViewModel.setPerQueuePlaybackSpeedEnabled(it) },
+                                    leadingIcon = { Icon(Icons.Rounded.Speed, null, tint = MaterialTheme.colorScheme.secondary) },
+                                    modifier = Modifier.settingHighlight("item_playback_per_queue_speed", highlightKey)
+                                )
                                 ThemeSelectorItem(
                                     label = stringResource(R.string.setcat_queue_finish_action_label),
                                     description = stringResource(R.string.setcat_queue_finish_action_desc),
                                     options = linkedMapOf(
-                                        QueueFinishAction.STOP.storageKey to "Stop playback",
-                                        QueueFinishAction.CHAIN_NEXT_QUEUE.storageKey to "Play next saved queue",
-                                        QueueFinishAction.CONTINUE_SMART_MIX.storageKey to "Continue with Smart Mix",
-                                        QueueFinishAction.CONTINUE_ALL_SONGS.storageKey to "Continue with All Songs",
+                                        QueueFinishAction.STOP.storageKey to stringResource(R.string.setcat_finish_stop),
+                                        QueueFinishAction.CHAIN_NEXT_QUEUE.storageKey to stringResource(R.string.setcat_finish_chain),
+                                        QueueFinishAction.CONTINUE_SMART_MIX.storageKey to stringResource(R.string.setcat_finish_smart_mix),
+                                        QueueFinishAction.CONTINUE_ALL_SONGS.storageKey to stringResource(R.string.setcat_finish_all_songs),
+                                    ),
+                                    optionDescriptions = mapOf(
+                                        QueueFinishAction.STOP.storageKey to stringResource(R.string.setcat_finish_stop_desc),
+                                        QueueFinishAction.CHAIN_NEXT_QUEUE.storageKey to stringResource(R.string.setcat_finish_chain_desc),
+                                        QueueFinishAction.CONTINUE_SMART_MIX.storageKey to stringResource(R.string.setcat_finish_smart_mix_desc),
+                                        QueueFinishAction.CONTINUE_ALL_SONGS.storageKey to stringResource(R.string.setcat_finish_all_songs_desc),
                                     ),
                                     selectedKey = uiState.defaultQueueFinishAction.storageKey,
                                     onSelectionChanged = { key ->
@@ -1455,6 +1509,26 @@ fun SettingsCategoryScreen(
                                     },
                                     leadingIcon = { Icon(Icons.Rounded.History, null, tint = MaterialTheme.colorScheme.secondary) },
                                     modifier = Modifier.settingHighlight("item_playback_queue_finish_action", highlightKey)
+                                )
+                                ThemeSelectorItem(
+                                    label = stringResource(R.string.setcat_resume_tile_action_label),
+                                    description = stringResource(R.string.setcat_resume_tile_action_desc),
+                                    options = linkedMapOf(
+                                        ResumeQueueTileAction.QUEUE_PICKER.storageKey to stringResource(R.string.setcat_resume_tile_picker),
+                                        ResumeQueueTileAction.INSTANT_PLAY_PAUSE.storageKey to stringResource(R.string.setcat_resume_tile_instant),
+                                    ),
+                                    optionDescriptions = mapOf(
+                                        ResumeQueueTileAction.QUEUE_PICKER.storageKey to stringResource(R.string.setcat_resume_tile_picker_desc),
+                                        ResumeQueueTileAction.INSTANT_PLAY_PAUSE.storageKey to stringResource(R.string.setcat_resume_tile_instant_desc),
+                                    ),
+                                    selectedKey = uiState.resumeQueueTileAction.storageKey,
+                                    onSelectionChanged = { key ->
+                                        settingsViewModel.setResumeQueueTileAction(
+                                            ResumeQueueTileAction.fromStorageKey(key)
+                                        )
+                                    },
+                                    leadingIcon = { Icon(Icons.Rounded.Widgets, null, tint = MaterialTheme.colorScheme.secondary) },
+                                    modifier = Modifier.settingHighlight("item_playback_resume_tile_action", highlightKey)
                                 )
                             }
 

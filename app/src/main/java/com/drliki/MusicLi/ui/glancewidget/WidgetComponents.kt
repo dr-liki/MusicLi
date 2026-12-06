@@ -1,11 +1,13 @@
 package com.drliki.MusicLi.ui.glancewidget
 
 import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.glance.ColorFilter
 import androidx.glance.LocalContext
 import androidx.glance.GlanceModifier
@@ -16,15 +18,27 @@ import androidx.glance.action.Action
 import androidx.glance.action.actionParametersOf
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.action.actionRunCallback
+import androidx.glance.appwidget.action.actionStartActivity
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.background
 import androidx.glance.layout.Alignment
 import androidx.glance.layout.Box
 import androidx.glance.layout.ContentScale
+import androidx.glance.layout.Row
+import androidx.glance.layout.Spacer
 import androidx.glance.layout.fillMaxSize
+import androidx.glance.layout.fillMaxWidth
+import androidx.glance.layout.padding
 import androidx.glance.layout.size
+import androidx.glance.layout.width
+import androidx.glance.text.FontWeight
+import androidx.glance.text.Text
+import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
+import com.drliki.MusicLi.MainActivity
+import com.drliki.MusicLi.MainActivityIntentContract
 import com.drliki.MusicLi.R
+import com.drliki.MusicLi.data.model.WidgetQueueSummary
 import timber.log.Timber
 
 @Composable
@@ -273,4 +287,124 @@ fun RepeatButton(
         contentDescription = context.getString(R.string.cd_repeat),
         cornerRadius = cornerRadius
     )
+}
+
+fun queueSourceDrawableRes(sourceTypeKey: String?): Int = when (sourceTypeKey) {
+    "library" -> R.drawable.rounded_library_music_24
+    "liked" -> R.drawable.rounded_favorite_24
+    "folder" -> R.drawable.rounded_folder_24
+    "album" -> R.drawable.rounded_album_24
+    "artist" -> R.drawable.rounded_person_24
+    "playlist" -> R.drawable.rounded_playlist_play_24
+    "genre" -> R.drawable.rounded_category_24
+    "mix" -> R.drawable.rounded_instant_mix_24
+    "explore" -> R.drawable.rounded_explore_24
+    "search" -> R.drawable.rounded_search_24
+    else -> R.drawable.rounded_queue_music_24
+}
+
+fun openQueueSwitcherGlanceAction(context: Context): Action {
+    val intent = Intent(context, MainActivity::class.java).apply {
+        action = MainActivityIntentContract.ACTION_OPEN_QUEUE_SWITCHER
+        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+    }
+    return actionStartActivity(intent)
+}
+
+@Composable
+fun WidgetQueueSourcePill(
+    context: Context,
+    queueSourceName: String,
+    sourceTypeKey: String?,
+    backgroundColor: ColorProvider,
+    contentColor: ColorProvider,
+    modifier: GlanceModifier = GlanceModifier,
+) {
+    Row(
+        modifier = modifier
+            .background(backgroundColor)
+            .cornerRadius(99.dp)
+            .padding(horizontal = 8.dp, vertical = 3.dp)
+            .clickable(openQueueSwitcherGlanceAction(context)),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Image(
+            provider = ImageProvider(queueSourceDrawableRes(sourceTypeKey)),
+            contentDescription = context.getString(R.string.widget_switch_queue_cd),
+            modifier = GlanceModifier.size(12.dp),
+            colorFilter = ColorFilter.tint(contentColor),
+        )
+        Spacer(GlanceModifier.width(4.dp))
+        Text(
+            text = queueSourceName,
+            style = TextStyle(
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium,
+                color = contentColor,
+            ),
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+fun WidgetSavedQueuesStrip(
+    context: Context,
+    savedQueues: List<WidgetQueueSummary>,
+    activeQueueId: String,
+    activeContainer: ColorProvider,
+    activeContent: ColorProvider,
+    idleContainer: ColorProvider,
+    idleContent: ColorProvider,
+    modifier: GlanceModifier = GlanceModifier,
+) {
+    val visibleQueues = savedQueues.filter { it.trackCount > 0 }.take(3)
+    if (visibleQueues.isEmpty()) return
+
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        visibleQueues.forEachIndexed { index, summary ->
+            val isCurrent = summary.isActive || summary.queueId == activeQueueId
+            val chipBg = if (isCurrent) activeContainer else idleContainer
+            val chipFg = if (isCurrent) activeContent else idleContent
+            Row(
+                modifier = GlanceModifier
+                    .defaultWeight()
+                    .background(chipBg)
+                    .cornerRadius(14.dp)
+                    .padding(horizontal = 8.dp, vertical = 6.dp)
+                    .clickable(
+                        actionRunCallback<PlayerControlActionCallback>(
+                            actionParametersOf(
+                                PlayerActions.key to PlayerActions.SWITCH_QUEUE,
+                                PlayerActions.queueIdKey to summary.queueId,
+                            )
+                        )
+                    ),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Image(
+                    provider = ImageProvider(queueSourceDrawableRes(summary.sourceType)),
+                    contentDescription = summary.title,
+                    modifier = GlanceModifier.size(13.dp),
+                    colorFilter = ColorFilter.tint(chipFg),
+                )
+                Spacer(GlanceModifier.width(4.dp))
+                Text(
+                    text = summary.title,
+                    style = TextStyle(
+                        fontSize = 11.sp,
+                        fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
+                        color = chipFg,
+                    ),
+                    maxLines = 1,
+                )
+            }
+            if (index < visibleQueues.lastIndex) {
+                Spacer(GlanceModifier.width(6.dp))
+            }
+        }
+    }
 }

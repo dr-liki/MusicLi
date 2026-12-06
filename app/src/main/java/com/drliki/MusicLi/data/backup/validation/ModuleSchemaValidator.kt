@@ -421,6 +421,20 @@ class ModuleSchemaValidator @Inject constructor(
                     )
                 )
             }
+            val rawSpeed = obj.get("playbackSpeed")
+            if (rawSpeed != null && !rawSpeed.isJsonNull) {
+                val speed = runCatching { rawSpeed.asFloat }.getOrNull()
+                if (speed == null || !speed.isFinite() || speed <= 0f) {
+                    errors.add(
+                        ValidationError(
+                            "INVALID_QUEUE_PLAYBACK_SPEED",
+                            "PlaybackQueues[$i]: invalid playbackSpeed '$rawSpeed'",
+                            module = BackupSection.PLAYBACK_QUEUES.key,
+                            severity = Severity.WARNING,
+                        )
+                    )
+                }
+            }
         }
     }
 

@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationRailItem
@@ -35,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavHostController
 import com.drliki.MusicLi.BottomNavItem
+import com.drliki.MusicLi.R
 import com.drliki.MusicLi.presentation.navigation.Screen
 import com.drliki.MusicLi.presentation.navigation.navigateToTopLevelSafely
 import kotlinx.collections.immutable.ImmutableList
@@ -56,7 +59,8 @@ fun PlayerNavigationRail(
     navItems: ImmutableList<BottomNavItem>,
     currentRoute: String?,
     modifier: Modifier = Modifier,
-    onSearchIconDoubleTap: () -> Unit = {}
+    onSearchIconDoubleTap: () -> Unit = {},
+    onQueuesClick: (() -> Unit)? = null,
 ) {
     val latestCurrentRoute by rememberUpdatedState(currentRoute)
     val latestOnSearchIconDoubleTap by rememberUpdatedState(onSearchIconDoubleTap)
@@ -152,6 +156,41 @@ fun PlayerNavigationRail(
                             style = MaterialTheme.typography.labelMedium.copy(
                                 fontSize = 12.sp,
                                 fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium
+                            )
+                        )
+                    },
+                    alwaysShowLabel = true,
+                    colors = NavigationRailItemDefaults.colors(
+                        selectedIconColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                        selectedTextColor = MaterialTheme.colorScheme.primary,
+                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        indicatorColor = MaterialTheme.colorScheme.secondaryContainer
+                    )
+                )
+            }
+
+            if (onQueuesClick != null) {
+                val isQueuesSelected = currentRoute == Screen.Queues.route
+                val queuesLabel = stringResource(R.string.drawer_saved_queues)
+                NavigationRailItem(
+                    selected = isQueuesSelected,
+                    onClick = onQueuesClick,
+                    enabled = currentRoute != null,
+                    icon = {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
+                            contentDescription = queuesLabel,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    },
+                    label = {
+                        Text(
+                            text = queuesLabel,
+                            maxLines = 1,
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontSize = 11.sp,
+                                fontWeight = if (isQueuesSelected) FontWeight.SemiBold else FontWeight.Medium
                             )
                         )
                     },

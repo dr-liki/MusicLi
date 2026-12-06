@@ -250,7 +250,7 @@ private fun DrawerItem(
 private fun shortcutLabel(key: String): String = when (key) {
     SidebarShortcutKeys.HOME -> stringResource(R.string.tab_home)
     SidebarShortcutKeys.EXPLORE -> stringResource(R.string.tab_explore)
-    SidebarShortcutKeys.QUEUES -> "Saved Queues"
+    SidebarShortcutKeys.QUEUES -> stringResource(R.string.drawer_saved_queues)
     SidebarShortcutKeys.STATS -> stringResource(R.string.presentation_batch_g_stats_title)
     SidebarShortcutKeys.EQUALIZER -> stringResource(R.string.settings_category_equalizer_title)
     SidebarShortcutKeys.AUDIO_BOOKMARKS -> stringResource(R.string.audio_bookmarks_title)
@@ -337,7 +337,7 @@ private fun DrawerContent(
             DrawerItem(
                 icon = rememberVectorPainter(Icons.AutoMirrored.Rounded.QueueMusic),
                 label = shortcutLabel(SidebarShortcutKeys.QUEUES),
-                selected = false,
+                selected = selectedRoute == DrawerDestination.Queues.route,
                 onClick = { onDestinationSelected(DrawerDestination.Queues) }
             )
         }

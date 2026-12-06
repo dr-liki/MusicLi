@@ -1884,7 +1884,49 @@ fun LibraryScreen(
                 },
                 onDismiss = { showSongInfoBottomSheet = false },
                 onPlaySong = {
-                    playerViewModel.showAndPlaySong(currentSong)
+                    val tabId = visibleCurrentTabId
+                    scope.launch {
+                        when (tabId) {
+                            LibraryTabId.FOLDERS -> {
+                                val state = playerViewModel.playerUiState.value
+                                val folder = state.currentFolder
+                                val songs = sortFolderSongs(
+                                    folder?.songs ?: emptyList(),
+                                    state.currentFolderSongSortOption
+                                ).ifEmpty { listOf(currentSong) }
+                                val songDir = currentSong.path.substringBeforeLast('/', "")
+                                val folderName = folder?.name
+                                    ?: songDir.substringAfterLast('/').ifBlank { "Folder" }
+                                val folderPath = folder?.path ?: songDir
+                                playerViewModel.showAndPlaySong(
+                                    song = currentSong,
+                                    contextSongs = songs,
+                                    queueName = folderName,
+                                    queueDescriptor = QueueKey.folderDescriptor(state.folderSource, folderPath, folderName),
+                                )
+                            }
+                            LibraryTabId.LIKED -> {
+                                val songs = playerViewModel.getSongsForCurrentFavoriteSelection()
+                                    .ifEmpty { listOf(currentSong) }
+                                playerViewModel.showAndPlaySong(
+                                    song = currentSong,
+                                    contextSongs = songs,
+                                    queueName = "Liked Songs",
+                                    queueDescriptor = QueueKey.likedDescriptor("Liked Songs"),
+                                )
+                            }
+                            else -> {
+                                val songs = playerViewModel.getSongsForCurrentLibrarySelection()
+                                    .ifEmpty { listOf(currentSong) }
+                                playerViewModel.showAndPlaySong(
+                                    song = currentSong,
+                                    contextSongs = songs,
+                                    queueName = "All Songs",
+                                    queueDescriptor = QueueKey.libraryDescriptor("All Songs"),
+                                )
+                            }
+                        }
+                    }
                     showSongInfoBottomSheet = false
                 },
                 onAddToQueue = {
@@ -3134,7 +3176,12 @@ fun LibraryFoldersTab(
             if (savedFolderQueue != null && !shouldShowLoading) {
                 QueueResumePill(
                     summary = savedFolderQueue,
-                    onClick = { playerViewModel.resumeQueue(savedFolderQueue.queueId) },
+                    onClick = {
+                        playerViewModel.resumeQueue(
+                            queueId = savedFolderQueue.queueId,
+                            latestContextSongs = songsToShow,
+                        )
+                    },
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
                 )
             }

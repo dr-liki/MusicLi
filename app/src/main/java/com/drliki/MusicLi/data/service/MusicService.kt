@@ -45,6 +45,7 @@ import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.SettableFuture
 import com.drliki.MusicLi.PixelPlayerApplication
 import com.drliki.MusicLi.MainActivity
+import com.drliki.MusicLi.MainActivityIntentContract
 import com.drliki.MusicLi.R
 import com.drliki.MusicLi.data.diagnostics.AdvancedPerformanceDiagnostics
 import com.drliki.MusicLi.data.explore.ExploreRepository
@@ -220,10 +221,18 @@ class MusicService : MediaLibraryService() {
     @Inject
     lateinit var queueStateHolder: com.drliki.MusicLi.presentation.viewmodel.QueueStateHolder
     @Inject
+    lateinit var dailyMixManager: com.drliki.MusicLi.data.DailyMixManager
+    @Inject
+    lateinit var appShortcutManager: com.drliki.MusicLi.utils.AppShortcutManager
+    @Inject
     @AppScope
     lateinit var appScope: CoroutineScope
 
     private var userPlaybackSpeed = 1f
+    @Volatile
+    private var activeQueuePlaybackSpeed: Float? = null
+    @Volatile
+    private var perQueuePlaybackSpeedEnabled = true
 
     // ReplayGain volume-normalization state + logic, extracted to a standalone
     // component. Lazily built so the Hilt-injected engine/replayGainManager and the
@@ -265,7 +274,15 @@ class MusicService : MediaLibraryService() {
     @Volatile
     private var activeQueueTitle: String = ""
     @Volatile
+    private var activeQueueSourceType: String = ""
+    @Volatile
     private var isHandlingQueueFinishAction = false
+    @Volatile
+    private var lastPersistedOrderQueueId: String? = null
+    @Volatile
+    private var lastPersistedOrderHash: Int = 0
+    @Volatile
+    private var pendingAsyncPlaybackActionCount: Int = 0
     private val audioManager by lazy {
         getSystemService(Context.AUDIO_SERVICE) as AudioManager
     }
@@ -280,6 +297,9 @@ class MusicService : MediaLibraryService() {
         private const val TAG = "MusicService_PixelPlayer"
         const val NOTIFICATION_ID = 101
         const val ACTION_SLEEP_TIMER_EXPIRED = "com.drliki.MusicLi.ACTION_SLEEP_TIMER_EXPIRED"
+        const val ACTION_TILE_RESUME_QUEUE = "com.drliki.MusicLi.ACTION_TILE_RESUME_QUEUE"
+        const val ACTION_TILE_TOGGLE_PLAY_PAUSE = "com.drliki.MusicLi.ACTION_TILE_TOGGLE_PLAY_PAUSE"
+        const val ACTION_CLEAR_ACTIVE_QUEUE_SESSION = "com.drliki.MusicLi.ACTION_CLEAR_ACTIVE_QUEUE_SESSION"
         const val EXTRA_FORCE_FOREGROUND_ON_START =
             "com.drliki.MusicLi.extra.FORCE_FOREGROUND_ON_START"
         private const val PLAYBACK_SNAPSHOT_DEBOUNCE_MS = 1500L
@@ -576,6 +596,15 @@ class MusicService : MediaLibraryService() {
             userPreferencesRepository.playbackSpeedFlow.collect { speed ->
                 userPlaybackSpeed = speed
                 applyPlaybackSpeed(mediaSession?.player ?: engine.masterPlayer)
+                requestWidgetFullUpdate(force = false)
+            }
+        }
+
+        serviceScope.launch {
+            userPreferencesRepository.perQueuePlaybackSpeedEnabledFlow.collect { enabled ->
+                perQueuePlaybackSpeedEnabled = enabled
+                applyPlaybackSpeed(mediaSession?.player ?: engine.masterPlayer)
+                requestWidgetFullUpdate(force = false)
             }
         }
 
@@ -621,6 +650,7 @@ class MusicService : MediaLibraryService() {
                         MusicNotificationProvider.CUSTOM_COMMAND_SET_SLEEP_TIMER_END_OF_TRACK,
                         MusicNotificationProvider.CUSTOM_COMMAND_CANCEL_SLEEP_TIMER,
                         MusicNotificationProvider.CUSTOM_COMMAND_RESUME_QUEUE_BY_ID,
+                        MusicNotificationProvider.CUSTOM_COMMAND_CLEAR_ACTIVE_QUEUE,
                     ).map { SessionCommand(it, Bundle.EMPTY) }
                     customCommands.forEach { sessionCommandsBuilder.add(it) }
                 }
@@ -759,6 +789,14 @@ class MusicService : MediaLibraryService() {
                                 playSavedQueueInService(queueId)
                             }
                         }
+                    }
+                    MusicNotificationProvider.CUSTOM_COMMAND_CLEAR_ACTIVE_QUEUE -> {
+                        activeQueueId = null
+                        activeQueueTitle = ""
+                        activeQueueSourceType = ""
+                        activeQueuePlaybackSpeed = null
+                        applyPlaybackSpeed(session.player)
+                        requestWidgetFullUpdate(force = true)
                     }
                 }
                 return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
@@ -987,6 +1025,12 @@ class MusicService : MediaLibraryService() {
                 if (summary != null) {
                     activeQueueId = summary.queueId
                     activeQueueTitle = summary.title
+                    activeQueueSourceType = summary.sourceType.storageKey
+                    val nextQueueSpeed = if (perQueuePlaybackSpeedEnabled) summary.playbackSpeed else null
+                    if (activeQueuePlaybackSpeed != nextQueueSpeed) {
+                        activeQueuePlaybackSpeed = nextQueueSpeed
+                        applyPlaybackSpeed(mediaSession?.player ?: engine.masterPlayer)
+                    }
                     requestWidgetFullUpdate(force = false)
                 }
             }
@@ -1164,6 +1208,71 @@ class MusicService : MediaLibraryService() {
                     Timber.tag(TAG).d("Sleep timer backstop alarm received.")
                     sleepTimerController.onDurationExpired()
                 }
+                PlayerActions.SWITCH_QUEUE -> {
+                    val targetQueueId = intent.getStringExtra(PlayerActions.EXTRA_QUEUE_ID)
+                    if (!targetQueueId.isNullOrBlank()) {
+                        pendingAsyncPlaybackActionCount++
+                        serviceScope.launch {
+                            try {
+                                handleTileOrWidgetResumeQueue(
+                                    queueId = targetQueueId,
+                                    toggleIfActive = false,
+                                    allowTempForegroundCleanup = needsTemporaryForeground || startedTemporaryForegroundInOnCreate,
+                                    startId = startId,
+                                )
+                            } finally {
+                                pendingAsyncPlaybackActionCount = (pendingAsyncPlaybackActionCount - 1).coerceAtLeast(0)
+                            }
+                        }
+                    }
+                }
+                ACTION_TILE_RESUME_QUEUE -> {
+                    val targetQueueId = intent.getStringExtra(MainActivityIntentContract.EXTRA_QUEUE_ID)
+                    pendingAsyncPlaybackActionCount++
+                    serviceScope.launch {
+                        try {
+                            handleTileOrWidgetResumeQueue(
+                                queueId = targetQueueId,
+                                toggleIfActive = false,
+                                allowTempForegroundCleanup = needsTemporaryForeground || startedTemporaryForegroundInOnCreate,
+                                startId = startId,
+                            )
+                        } finally {
+                            pendingAsyncPlaybackActionCount = (pendingAsyncPlaybackActionCount - 1).coerceAtLeast(0)
+                        }
+                    }
+                }
+                ACTION_TILE_TOGGLE_PLAY_PAUSE -> {
+                    if (player.mediaItemCount > 0) {
+                        if (player.playbackState == Player.STATE_IDLE) {
+                            player.prepare()
+                        }
+                        player.playWhenReady = !player.playWhenReady
+                        requestWidgetFullUpdate(force = true)
+                    } else {
+                        pendingAsyncPlaybackActionCount++
+                        serviceScope.launch {
+                            try {
+                                handleTileOrWidgetResumeQueue(
+                                    queueId = null,
+                                    toggleIfActive = true,
+                                    allowTempForegroundCleanup = needsTemporaryForeground || startedTemporaryForegroundInOnCreate,
+                                    startId = startId,
+                                )
+                            } finally {
+                                pendingAsyncPlaybackActionCount = (pendingAsyncPlaybackActionCount - 1).coerceAtLeast(0)
+                            }
+                        }
+                    }
+                }
+                ACTION_CLEAR_ACTIVE_QUEUE_SESSION -> {
+                    activeQueueId = null
+                    activeQueueTitle = ""
+                    activeQueueSourceType = ""
+                    activeQueuePlaybackSpeed = null
+                    applyPlaybackSpeed(player)
+                    requestWidgetFullUpdate(force = true)
+                }
             }
         }
         val startCommandResult = try {
@@ -1180,7 +1289,7 @@ class MusicService : MediaLibraryService() {
             return START_NOT_STICKY
         }
         if (needsTemporaryForeground || startedTemporaryForegroundInOnCreate) {
-            if (mediaSession?.player?.hasForegroundPlaybackIntent() != true) {
+            if (mediaSession?.player?.hasForegroundPlaybackIntent() != true && pendingAsyncPlaybackActionCount == 0) {
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 clearTemporaryForegroundNotification()
                 if (needsTemporaryForeground) {
@@ -1387,6 +1496,17 @@ class MusicService : MediaLibraryService() {
             requestWidgetFullUpdate(force = true)
             mediaSession?.let { refreshMediaSessionUi(it) }
             schedulePlaybackSnapshotPersist()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                runCatching {
+                    android.service.quicksettings.TileService.requestListeningState(
+                        this@MusicService,
+                        android.content.ComponentName(
+                            this@MusicService,
+                            com.drliki.MusicLi.data.service.tile.ResumeQueueTileService::class.java
+                        )
+                    )
+                }
+            }
         }
 
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
@@ -1403,6 +1523,17 @@ class MusicService : MediaLibraryService() {
             requestWidgetFullUpdate(force = true)
             mediaSession?.let { refreshMediaSessionUi(it) }
             schedulePlaybackSnapshotPersist()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                runCatching {
+                    android.service.quicksettings.TileService.requestListeningState(
+                        this@MusicService,
+                        android.content.ComponentName(
+                            this@MusicService,
+                            com.drliki.MusicLi.data.service.tile.ResumeQueueTileService::class.java
+                        )
+                    )
+                }
+            }
         }
 
         override fun onAvailableCommandsChanged(availableCommands: Player.Commands) {
@@ -1543,6 +1674,17 @@ class MusicService : MediaLibraryService() {
             requestWidgetFullUpdate(force = true)
             mediaSession?.let { refreshMediaSessionUi(it) }
             schedulePlaybackSnapshotPersist()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                runCatching {
+                    android.service.quicksettings.TileService.requestListeningState(
+                        this@MusicService,
+                        android.content.ComponentName(
+                            this@MusicService,
+                            com.drliki.MusicLi.data.service.tile.ResumeQueueTileService::class.java
+                        )
+                    )
+                }
+            }
         }
 
         override fun onRepeatModeChanged(repeatMode: Int) {
@@ -1550,6 +1692,17 @@ class MusicService : MediaLibraryService() {
             requestWidgetFullUpdate(force = true)
             mediaSession?.let { refreshMediaSessionUi(it) }
             schedulePlaybackSnapshotPersist()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                runCatching {
+                    android.service.quicksettings.TileService.requestListeningState(
+                        this@MusicService,
+                        android.content.ComponentName(
+                            this@MusicService,
+                            com.drliki.MusicLi.data.service.tile.ResumeQueueTileService::class.java
+                        )
+                    )
+                }
+            }
         }
 
         override fun onPlayerError(error: PlaybackException) {
@@ -1620,10 +1773,45 @@ class MusicService : MediaLibraryService() {
         ).show()
     }
 
-    /** Applies the user's playback speed to [player], preserving pitch (time-stretch). */
+    /** Applies the effective queue or global playback speed to [player], preserving pitch (time-stretch). */
+    private fun effectivePlaybackSpeed(): Float {
+        val queueOverride = if (perQueuePlaybackSpeedEnabled) activeQueuePlaybackSpeed else null
+        return queueOverride ?: userPlaybackSpeed
+    }
+
     private fun applyPlaybackSpeed(player: Player) {
-        if (abs(player.playbackParameters.speed - userPlaybackSpeed) > 0.001f) {
-            player.setPlaybackSpeed(userPlaybackSpeed)
+        val targetSpeed = effectivePlaybackSpeed()
+        if (abs(player.playbackParameters.speed - targetSpeed) > 0.001f) {
+            player.setPlaybackSpeed(targetSpeed)
+        }
+    }
+
+    private suspend fun handleTileOrWidgetResumeQueue(
+        queueId: String?,
+        toggleIfActive: Boolean,
+        allowTempForegroundCleanup: Boolean,
+        startId: Int,
+    ) {
+        val player = mediaSession?.player ?: engine.masterPlayer
+        val resolvedId = queueId?.takeIf { it.isNotBlank() }
+            ?: withContext(Dispatchers.IO) {
+                multiQueueRepository.getAllQueuesOnce().firstOrNull { it.trackCount > 0 }?.queueId
+            }
+        if (resolvedId != null && resolvedId == activeQueueId && player.mediaItemCount > 0) {
+            withContext(Dispatchers.Main.immediate) {
+                if (player.playbackState == Player.STATE_IDLE) {
+                    player.prepare()
+                }
+                player.playWhenReady = if (toggleIfActive) !player.playWhenReady else true
+                requestWidgetFullUpdate(force = true)
+            }
+        } else if (resolvedId != null) {
+            playSavedQueueInService(resolvedId)
+        }
+        if (allowTempForegroundCleanup && mediaSession?.player?.hasForegroundPlaybackIntent() != true) {
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            clearTemporaryForegroundNotification()
+            stopSelfResult(startId)
         }
     }
 
@@ -1724,11 +1912,23 @@ class MusicService : MediaLibraryService() {
 
     private suspend fun persistSnapshotToMultiQueue(snapshot: PlaybackQueueSnapshot?) {
         if (snapshot == null || snapshot.items.isEmpty()) return
-        val targetQueueId = activeQueueId ?: com.drliki.MusicLi.data.model.QueueKey.library()
+        val targetQueueId = activeQueueId ?: return
         val existing = multiQueueRepository.getQueueSummary(targetQueueId)
+        if (existing == null && isPlaybackUnloadInProgress) return
         val currentSnapItem = snapshot.items.getOrNull(snapshot.currentIndex)
+        val orderHash = computeMediaOrderHash(snapshot.items)
+        val isSameOrder = existing != null &&
+            existing.trackCount == snapshot.items.size &&
+            lastPersistedOrderQueueId == targetQueueId &&
+            lastPersistedOrderHash == orderHash
+        val existingDetail = if (!isSameOrder && existing != null) {
+            multiQueueRepository.getQueueDetail(targetQueueId)
+        } else {
+            null
+        }
+        val existingSongById = existingDetail?.songs?.associateBy { it.id }.orEmpty()
         val currentSong = currentSnapItem?.let { snap ->
-            snapshotItemToSong(snap)
+            existingSongById[snap.mediaId] ?: snapshotItemToSong(snap)
         }
         val remainingDuration = snapshot.items
             .drop(snapshot.currentIndex.coerceAtLeast(0))
@@ -1738,7 +1938,14 @@ class MusicService : MediaLibraryService() {
             }
             .sum()
 
-        if (existing != null && existing.trackCount == snapshot.items.size) {
+        val dbOrderMatches = isSameOrder || (
+            existingDetail != null &&
+                existingDetail.songs.size == snapshot.items.size &&
+                existingDetail.songs.indices.all { idx -> existingDetail.songs[idx].id == snapshot.items[idx].mediaId }
+            )
+        if (existing != null && dbOrderMatches) {
+            lastPersistedOrderQueueId = targetQueueId
+            lastPersistedOrderHash = orderHash
             multiQueueRepository.updateCursor(
                 queueId = targetQueueId,
                 currentIndex = snapshot.currentIndex,
@@ -1752,8 +1959,8 @@ class MusicService : MediaLibraryService() {
             return
         }
 
-        // Preserve any existing items metadata when structure changed from external controller / notification.
-        val songs = snapshot.items.map(::snapshotItemToSong)
+        // Preserve existing full Song metadata when items match known entries in the queue.
+        val songs = snapshot.items.map { snap -> existingSongById[snap.mediaId] ?: snapshotItemToSong(snap) }
         val playlistIds = snapshot.items.map { it.playlistId }
         val originalSongs = if (snapshot.shuffleEnabled && queueStateHolder.hasOriginalQueue()) {
             queueStateHolder.originalQueueOrder
@@ -1793,8 +2000,18 @@ class MusicService : MediaLibraryService() {
             markActive = true,
             preserveExistingFlags = true,
         )
+        lastPersistedOrderQueueId = targetQueueId
+        lastPersistedOrderHash = orderHash
         activeQueueId = targetQueueId
         activeQueueTitle = descriptor.title
+    }
+
+    private fun computeMediaOrderHash(items: List<PlaybackQueueItemSnapshot>): Int {
+        var result = items.size
+        items.forEach { item ->
+            result = 31 * result + item.mediaId.hashCode()
+        }
+        return result
     }
 
     private fun snapshotItemToSong(snap: PlaybackQueueItemSnapshot): Song = Song(
@@ -1957,6 +2174,8 @@ class MusicService : MediaLibraryService() {
         )
         activeQueueId = detail.summary.queueId
         activeQueueTitle = detail.summary.title
+        activeQueueSourceType = detail.summary.sourceType.storageKey
+        activeQueuePlaybackSpeed = if (perQueuePlaybackSpeedEnabled) detail.summary.playbackSpeed else null
 
         withContext(Dispatchers.Main.immediate) {
             val player = engine.masterPlayer
@@ -1984,6 +2203,7 @@ class MusicService : MediaLibraryService() {
                 player.repeatMode = safeRepeatMode
                 player.shuffleModeEnabled = false
                 isManualShuffleEnabled = detail.summary.isShuffleEnabled
+                applyPlaybackSpeed(player)
                 player.playWhenReady = shouldRestorePlaying
             } finally {
                 isRestoringPlaybackSnapshot = false
@@ -2021,9 +2241,27 @@ class MusicService : MediaLibraryService() {
                         }
                     }
                     com.drliki.MusicLi.data.model.QueueFinishAction.CONTINUE_SMART_MIX -> {
-                        val mixQueue = multiQueueRepository.getQueueSummary(com.drliki.MusicLi.data.model.QueueKey.mixDaily())
+                        val dailyId = com.drliki.MusicLi.data.model.QueueKey.mixDaily()
+                        val mixQueue = multiQueueRepository.getQueueSummary(dailyId)
                         if (mixQueue != null && mixQueue.queueId != finishedQueueId && mixQueue.trackCount > 0) {
                             playSavedQueueInService(mixQueue.queueId)
+                        } else if (dailyId != finishedQueueId) {
+                            val allSongs = withContext(Dispatchers.IO) { musicRepository.getAllSongsOnce() }
+                            if (allSongs.isNotEmpty()) {
+                                val generatedMix = withContext(Dispatchers.Default) {
+                                    dailyMixManager.generateDailyMix(allSongs, favoriteSongIds)
+                                }
+                                if (generatedMix.isNotEmpty()) {
+                                    val descriptor = com.drliki.MusicLi.data.model.QueueContextDescriptor(
+                                        queueId = dailyId,
+                                        title = "Daily Mix",
+                                        sourceType = com.drliki.MusicLi.data.model.QueueSourceType.MIX,
+                                        contextRef = "daily_mix",
+                                    )
+                                    multiQueueRepository.saveOrUpdateQueue(descriptor, generatedMix, markActive = true)
+                                    playSavedQueueInService(dailyId)
+                                }
+                            }
                         }
                     }
                     com.drliki.MusicLi.data.model.QueueFinishAction.CONTINUE_ALL_SONGS -> {
@@ -2056,9 +2294,10 @@ class MusicService : MediaLibraryService() {
         if (detail.songs.isEmpty()) return
 
         val resolvedIndex = detail.summary.safeCurrentIndex.coerceIn(0, detail.songs.lastIndex)
+        val refreshTargets = setOf(resolvedIndex, resolvedIndex + 1)
         val items = detail.songs.mapIndexed { idx, song ->
             val playlistId = detail.originalPlaylistIds.getOrNull(idx) ?: detail.summary.playlistId
-            val targetSong = if (idx == resolvedIndex && song.id.startsWith("saavn_")) {
+            val targetSong = if (idx in refreshTargets && song.id.startsWith("saavn_")) {
                 refreshSaavnSongIfNeeded(song.id, song) ?: song
             } else {
                 song
@@ -2077,6 +2316,8 @@ class MusicService : MediaLibraryService() {
         )
         activeQueueId = detail.summary.queueId
         activeQueueTitle = detail.summary.title
+        activeQueueSourceType = detail.summary.sourceType.storageKey
+        activeQueuePlaybackSpeed = if (perQueuePlaybackSpeedEnabled) detail.summary.playbackSpeed else null
 
         withContext(Dispatchers.Main.immediate) {
             engine.cancelNext()
@@ -2087,13 +2328,24 @@ class MusicService : MediaLibraryService() {
                 player.repeatMode = detail.summary.repeatMode.coerceIn(Player.REPEAT_MODE_OFF, Player.REPEAT_MODE_ALL)
                 player.shuffleModeEnabled = false
                 isManualShuffleEnabled = detail.summary.isShuffleEnabled
+                applyPlaybackSpeed(player)
                 player.prepare()
                 player.play()
             } finally {
                 isRestoringPlaybackSnapshot = false
             }
         }
-        mediaSession?.let { refreshMediaSessionUi(it) }
+        appShortcutManager.updateActiveQueueShortcut(detail.summary.queueId, detail.summary.title)
+        mediaSession?.let { session ->
+            val args = Bundle().apply {
+                putBoolean(MusicNotificationProvider.EXTRA_SHUFFLE_ENABLED, detail.summary.isShuffleEnabled)
+            }
+            session.broadcastCustomCommand(
+                SessionCommand(MusicNotificationProvider.CUSTOM_COMMAND_SET_SHUFFLE_STATE, Bundle.EMPTY),
+                args
+            )
+            refreshMediaSessionUi(session)
+        }
         requestWidgetFullUpdate(force = true)
     }
 
@@ -2194,6 +2446,10 @@ class MusicService : MediaLibraryService() {
         if (old.repeatMode != new.repeatMode) return true
         if (old.totalDurationMs != new.totalDurationMs) return true
         if (old.queueSourceName != new.queueSourceName) return true
+        if (old.activeQueueId != new.activeQueueId) return true
+        if (old.queueSourceType != new.queueSourceType) return true
+        if (abs(old.playbackSpeed - new.playbackSpeed) > 0.001f) return true
+        if (old.savedQueues != new.savedQueues) return true
 
         val drift = kotlin.math.abs(old.currentPositionMs - new.currentPositionMs)
         return drift > 3000L
@@ -2372,6 +2628,27 @@ class MusicService : MediaLibraryService() {
             }
         }
 
+        val widgetQueues = runCatching {
+            withContext(Dispatchers.IO) {
+                multiQueueRepository.getAllQueuesOnce()
+                    .asSequence()
+                    .filter { it.trackCount > 0 }
+                    .take(4)
+                    .map { summary ->
+                        com.drliki.MusicLi.data.model.WidgetQueueSummary(
+                            queueId = summary.queueId,
+                            title = summary.title,
+                            sourceType = summary.sourceType.storageKey,
+                            trackCount = summary.trackCount,
+                            currentIndex = summary.safeCurrentIndex,
+                            isPinned = summary.isPinned,
+                            isActive = summary.queueId == activeQueueId || summary.isActive,
+                        )
+                    }
+                    .toList()
+            }
+        }.getOrDefault(emptyList())
+
         return PlayerInfo(
             songTitle = title,
             artistName = artist,
@@ -2386,6 +2663,10 @@ class MusicService : MediaLibraryService() {
             isShuffleEnabled = shuffleEnabled,
             repeatMode = repeatMode,
             queueSourceName = activeQueueTitle,
+            activeQueueId = activeQueueId.orEmpty(),
+            queueSourceType = activeQueueSourceType,
+            playbackSpeed = effectivePlaybackSpeed(),
+            savedQueues = widgetQueues,
         )
     }
 

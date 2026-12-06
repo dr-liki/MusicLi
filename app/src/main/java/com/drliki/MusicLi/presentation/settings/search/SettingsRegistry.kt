@@ -789,6 +789,16 @@ object SettingsRegistry {
                 type = SettingType.NAVIGABLE_CARD,
                 keywordsStatic = listOf("library tabs", "pill", "navigation mode", "tab row")
             ),
+            SettingSpec(
+                id = "appearance_queues_nav_mode",
+                itemKey = "item_appearance_queues_nav_mode",
+                titleRes = R.string.setcat_queues_nav_mode_label,
+                subtitleRes = R.string.setcat_queues_nav_mode_desc,
+                category = SettingsCategory.APPEARANCE,
+                subscreenRoute = Screen.SettingsCategory.createRoute("appearance"),
+                type = SettingType.NAVIGABLE_CARD,
+                keywordsStatic = listOf("saved queues", "queues screen", "bottom sheet", "drawer", "rail")
+            ),
 
             // --- PLAYBACK CATEGORY ---
             SettingSpec(
@@ -969,7 +979,7 @@ object SettingsRegistry {
                 category = SettingsCategory.PLAYBACK,
                 subscreenRoute = Screen.SettingsCategory.createRoute("playback"),
                 type = SettingType.NAVIGABLE_CARD,
-                keywordsStatic = listOf("multi queue", "multiple queues", "retention", "limit", "cap", "pinned")
+                keywordsStatic = listOf("multi queue", "multiple queues", "retention", "limit", "cap", "pinned", "unlimited")
             ),
             SettingSpec(
                 id = "playback_explore_search_tap",
@@ -994,6 +1004,18 @@ object SettingsRegistry {
                 onToggle = { viewModel, checked -> viewModel.setFolderPlaylistLiveSyncDefault(checked) }
             ),
             SettingSpec(
+                id = "playback_per_queue_speed",
+                itemKey = "item_playback_per_queue_speed",
+                titleRes = R.string.setcat_per_queue_speed_title,
+                subtitleRes = R.string.setcat_per_queue_speed_subtitle,
+                category = SettingsCategory.PLAYBACK,
+                subscreenRoute = Screen.SettingsCategory.createRoute("playback"),
+                type = SettingType.SWITCH,
+                keywordsStatic = listOf("playback speed", "per queue", "remember speed", "multi queue"),
+                getValue = { it.perQueuePlaybackSpeedEnabled },
+                onToggle = { viewModel, checked -> viewModel.setPerQueuePlaybackSpeedEnabled(checked) }
+            ),
+            SettingSpec(
                 id = "playback_queue_finish_action",
                 itemKey = "item_playback_queue_finish_action",
                 titleRes = R.string.setcat_queue_finish_action_label,
@@ -1002,6 +1024,16 @@ object SettingsRegistry {
                 subscreenRoute = Screen.SettingsCategory.createRoute("playback"),
                 type = SettingType.NAVIGABLE_CARD,
                 keywordsStatic = listOf("queue finish", "chaining", "auto resume", "next queue", "multi queue")
+            ),
+            SettingSpec(
+                id = "playback_resume_tile_action",
+                itemKey = "item_playback_resume_tile_action",
+                titleRes = R.string.setcat_resume_tile_action_label,
+                subtitleRes = R.string.setcat_resume_tile_action_desc,
+                category = SettingsCategory.PLAYBACK,
+                subscreenRoute = Screen.SettingsCategory.createRoute("playback"),
+                type = SettingType.NAVIGABLE_CARD,
+                keywordsStatic = listOf("quick settings", "tile", "resume queue", "picker", "play pause")
             ),
             SettingSpec(
                 id = "playback_android_auto_offline",

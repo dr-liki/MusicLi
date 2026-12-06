@@ -50,12 +50,12 @@ fun HomeOptionsBottomSheet(
                 .clickable { onToggleShowHomePlayQueue(!showHomePlayQueue) }
         )
         ListItem(
-            headlineContent = { Text("Show Resume Queues shelf") },
-            supportingContent = { Text("Display saved queues from folders, albums, artists, playlists, and Mixes on Home") },
+            headlineContent = { Text(stringResource(R.string.setcat_home_resume_queues_title)) },
+            supportingContent = { Text(stringResource(R.string.setcat_home_resume_queues_subtitle)) },
             leadingContent = {
                 Icon(
                     imageVector = Icons.Rounded.History,
-                    contentDescription = "Show Resume Queues shelf"
+                    contentDescription = stringResource(R.string.setcat_home_resume_queues_title)
                 )
             },
             trailingContent = {

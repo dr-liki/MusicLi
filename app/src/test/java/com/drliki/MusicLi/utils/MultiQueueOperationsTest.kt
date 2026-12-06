@@ -153,4 +153,47 @@ class MultiQueueOperationsTest {
         )
         assertEquals(210_000L, remaining)
     }
+
+    @Test
+    fun `splitAt divides queue cleanly and adjusts kept cursor`() {
+        val songs = listOf(song("1", "One"), song("2", "Two"), song("3", "Three"), song("4", "Four"))
+        val afterTwo = MultiQueueOperations.splitAt(songs, currentIndex = 0, splitIndex = 2, includeSplitTrack = true)
+        assertEquals(listOf("1", "2"), afterTwo.keptSongs.map { it.id })
+        assertEquals(listOf("3", "4"), afterTwo.splitSongs.map { it.id })
+        assertEquals(0, afterTwo.keptCurrentIndex)
+
+        val splitAfterCurrent = MultiQueueOperations.splitAt(songs, currentIndex = 2, splitIndex = 0, includeSplitTrack = true)
+        assertTrue(splitAfterCurrent.keptSongs.isEmpty())
+        assertEquals(0, splitAfterCurrent.keptCurrentIndex)
+        assertEquals(4, splitAfterCurrent.splitSongs.size)
+    }
+
+    @Test
+    fun `reconcileLiveSync preserves duplicate song occurrences and newly added duplicates`() {
+        val s1a = song("1", "One A")
+        val s1b = song("1", "One B")
+        val s2 = song("2", "Two")
+        val latest = listOf(s1a, s2, s1b)
+        val reconciled = MultiQueueOperations.reconcileLiveSync(
+            savedSongs = listOf(song("2", "Old Two"), song("1", "Old One")),
+            latestContextSongs = latest,
+            currentIndex = 1,
+            currentMediaId = "1",
+        )
+        assertEquals(listOf("2", "1", "1"), reconciled.songs.map { it.id })
+        assertEquals("One A", reconciled.songs[1].title)
+        assertEquals("One B", reconciled.songs[2].title)
+    }
+
+    @Test
+    fun `QueueKey decodes folder_playlist URI paths and supports Explore collections`() {
+        val folderKey = QueueKey.folder(FolderSource.INTERNAL, "/storage/emulated/0/Tamil Songs")
+        val encodedPlaylistKey = QueueKey.playlist("folder_playlist:%2Fstorage%2Femulated%2F0%2FTamil%20Songs")
+        assertEquals(folderKey, encodedPlaylistKey)
+
+        val exploreAlbumDesc = QueueKey.exploreAlbumDescriptor("alb_123", "Vikram")
+        assertEquals(QueueKey.exploreAlbum("alb_123"), exploreAlbumDesc.queueId)
+        assertEquals(QueueSourceType.EXPLORE, exploreAlbumDesc.sourceType)
+        assertEquals(QueueKey.mixHeavyRotation(), QueueKey.inferFromSongs(emptyList(), "Heavy Rotation").queueId)
+    }
 }

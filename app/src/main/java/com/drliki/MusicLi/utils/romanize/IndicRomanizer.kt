@@ -61,13 +61,13 @@ object IndicRomanizer {
         "ਇਸ਼ਕ" to ("ishq" to "ishq"),
         // Curated high-frequency Tamil lyric words
         "நீ" to ("nee" to "nee"),
-        "நீயே" to ("neeyae" to "neeye"),
+        "நீயே" to ("neeyae" to "neeyae"),
         "நீதான்" to ("needhaan" to "needhan"),
         "நான்" to ("naan" to "nan"),
         "உன்னை" to ("unnai" to "unnai"),
         "என்னை" to ("ennai" to "ennai"),
         "காதல்" to ("kaadhal" to "kadhal"),
-        "உயிரே" to ("uyirae" to "uyire"),
+        "உயிரே" to ("uyirae" to "uyirae"),
         "மழை" to ("mazhai" to "mazhai"),
     )
 
@@ -207,7 +207,7 @@ object IndicRomanizer {
                     units.add(
                         WordSyllable(
                             stem = "",
-                            vowel = formatVowel(matraVowel, style),
+                            vowel = formatVowel(matraVowel, style, script),
                             explicitVowel = true,
                             hasVirama = false,
                             implicitSchwa = false
@@ -222,7 +222,7 @@ object IndicRomanizer {
                 units.add(
                     WordSyllable(
                         stem = "",
-                        vowel = formatVowel(v, style),
+                        vowel = formatVowel(v, style, script),
                         explicitVowel = true,
                         hasVirama = false,
                         implicitSchwa = false
@@ -391,10 +391,10 @@ object IndicRomanizer {
             // Orphaned matra / virama / unknown mark inside script block
             table.matras[ch]?.let { matra ->
                 if (units.isNotEmpty() && units.last().implicitSchwa) {
-                    units.last().vowel = formatVowel(matra, style)
+                    units.last().vowel = formatVowel(matra, style, script)
                     units.last().implicitSchwa = false
                 } else {
-                    units.add(WordSyllable("", formatVowel(matra, style), true, false, false))
+                    units.add(WordSyllable("", formatVowel(matra, style, script), true, false, false))
                 }
                 i++
                 continue
@@ -599,9 +599,8 @@ object IndicRomanizer {
         if (script == IndicScript.TAMIL) {
             return when (raw) {
                 "aa" -> "a"
-                "ae" -> "e"
                 "oo" -> "u"
-                // Preserve "ee" (ஈ/ீ) in Tamil so words like "நீ" -> "nee" never collapse to "ni".
+                // Preserve long vowel clarity ("ee" for ஈ/ீ and "ae" for ஏ/ே) across both styles.
                 else -> raw
             }
         }
@@ -778,7 +777,7 @@ object IndicRomanizer {
                 'எ' to "e", 'ஏ' to "ae", 'ஐ' to "ai", 'ஒ' to "o", 'ஓ' to "o", 'ஔ' to "au"
             ),
             matras = mapOf(
-                'ா' to "aa", 'ி' to "i", 'ీ' to "ee", 'ு' to "u", 'ூ' to "oo",
+                'ா' to "aa", 'ி' to "i", '\u0BC0' to "ee", 'ு' to "u", 'ூ' to "oo",
                 'ெ' to "e", 'ே' to "ae", 'ை' to "ai",
                 'ொ' to "o", 'ோ' to "o", 'ௌ' to "au"
             ),

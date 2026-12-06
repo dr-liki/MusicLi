@@ -58,6 +58,7 @@ import com.drliki.MusicLi.presentation.screens.MashupScreen
 import com.drliki.MusicLi.presentation.screens.NavBarCornerRadiusScreen
 import com.drliki.MusicLi.presentation.screens.PaletteStyleSettingsScreen
 import com.drliki.MusicLi.presentation.screens.PlaylistDetailScreen
+import com.drliki.MusicLi.presentation.screens.QueuesScreen
 import com.drliki.MusicLi.presentation.screens.RecentlyPlayedScreen
 
 import com.drliki.MusicLi.presentation.screens.AboutScreen
@@ -839,6 +840,20 @@ fun AppNavigation(
                     navController = navController,
                     playerViewModel = playerViewModel
                 )
+            }
+            composable(
+                Screen.Queues.route,
+                enterTransition = { enterTransition() },
+                exitTransition = { exitTransition() },
+                popEnterTransition = { popEnterTransition() },
+                popExitTransition = { popExitTransition() },
+            ) {
+                ScreenWrapper(navController = navController, playerViewModel = playerViewModel) {
+                    QueuesScreen(
+                        navController = navController,
+                        playerViewModel = playerViewModel
+                    )
+                }
             }
         }
     }

@@ -215,6 +215,7 @@ class MainActivity : ComponentActivity() {
     private val _pendingPlaylistNavigation = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
     private val _pendingShuffleAll = kotlinx.coroutines.flow.MutableStateFlow(false)
     private val _pendingUpdatesNavigation = kotlinx.coroutines.flow.MutableStateFlow(false)
+    private val _pendingQueueSwitcherNavigation = kotlinx.coroutines.flow.MutableStateFlow<Boolean?>(null)
 
     /** Flips when the system splash view is removed; PixelPlayerSplash starts animating then. */
     private val systemSplashGone = mutableStateOf(false)
@@ -505,6 +506,12 @@ class MainActivity : ComponentActivity() {
                 intent.action = null
             }
 
+            intent.action == MainActivityIntentContract.ACTION_OPEN_QUEUE_SWITCHER -> {
+                val preferScreen = intent.getBooleanExtra("EXTRA_PREFER_QUEUES_SCREEN", false)
+                _pendingQueueSwitcherNavigation.value = preferScreen
+                intent.action = null
+            }
+
             intent.action == MainActivityIntentContract.ACTION_OPEN_UPDATES -> {
                 _pendingUpdatesNavigation.value = true
                 intent.action = null
@@ -675,6 +682,24 @@ class MainActivity : ComponentActivity() {
                 delay(100)
             }
             _pendingUpdatesNavigation.value = false
+        }
+
+        val queuesNavigationMode by playerViewModel.queuesNavigationMode.collectAsStateWithLifecycle()
+        val pendingQueueSwitcherMode by _pendingQueueSwitcherNavigation.collectAsStateWithLifecycle()
+        LaunchedEffect(pendingQueueSwitcherMode, isMediaControllerReady) {
+            val preferScreen = pendingQueueSwitcherMode ?: return@LaunchedEffect
+            if (!isMediaControllerReady) return@LaunchedEffect
+            if (preferScreen && queuesNavigationMode == com.drliki.MusicLi.data.model.QueuesNavigationMode.DEDICATED_SCREEN) {
+                repeat(20) {
+                    if (navController.navigateSafely(Screen.Queues.route) { launchSingleTop = true }) {
+                        _pendingQueueSwitcherNavigation.value = null
+                        return@LaunchedEffect
+                    }
+                    delay(80)
+                }
+            }
+            playerViewModel.openQueueSwitcher()
+            _pendingQueueSwitcherNavigation.value = null
         }
 
         var canShowLoadingIndicator by remember { mutableStateOf(false) }
@@ -879,6 +904,7 @@ class MainActivity : ComponentActivity() {
         ) {
             val sidebarShortcuts by userPreferencesRepository.sidebarShortcutsFlow
                 .collectAsStateWithLifecycle(initialValue = SidebarShortcutKeys.DEFAULT)
+            val queuesNavigationMode by playerViewModel.queuesNavigationMode.collectAsStateWithLifecycle()
             AppSidebarDrawer(
                 drawerState = drawerState,
                 selectedRoute = currentRoute ?: Screen.Home.route,
@@ -906,7 +932,15 @@ class MainActivity : ComponentActivity() {
                             launchSingleTop = true
                             restoreState = true
                         }
-                        DrawerDestination.Queues -> playerViewModel.openQueueSwitcher()
+                        DrawerDestination.Queues -> {
+                            if (queuesNavigationMode == com.drliki.MusicLi.data.model.QueuesNavigationMode.DEDICATED_SCREEN) {
+                                navController.navigateSafely(Screen.Queues.route) {
+                                    launchSingleTop = true
+                                }
+                            } else {
+                                playerViewModel.openQueueSwitcher()
+                            }
+                        }
                         DrawerDestination.Stats -> navController.navigateSafely(Screen.Stats.route)
                         DrawerDestination.Equalizer -> navController.navigateSafely(Screen.Equalizer.route)
                         DrawerDestination.Bookmarks -> navController.navigateSafely(Screen.AudioBookmarks.route)
@@ -1001,11 +1035,24 @@ class MainActivity : ComponentActivity() {
                             val onSearchIconDoubleTap = remember(playerViewModel) {
                                 { playerViewModel.onSearchNavIconDoubleTapped() }
                             }
+                            val onQueuesClick = remember(queuesNavigationMode, navController, playerViewModel) {
+                                {
+                                    if (queuesNavigationMode == com.drliki.MusicLi.data.model.QueuesNavigationMode.DEDICATED_SCREEN) {
+                                        navController.navigateSafely(Screen.Queues.route) {
+                                            launchSingleTop = true
+                                        }
+                                    } else {
+                                        playerViewModel.openQueueSwitcher()
+                                    }
+                                    Unit
+                                }
+                            }
                             PlayerNavigationRail(
                                 navController = navController,
                                 navItems = visibleNavItems,
                                 currentRoute = currentRoute,
-                                onSearchIconDoubleTap = onSearchIconDoubleTap
+                                onSearchIconDoubleTap = onSearchIconDoubleTap,
+                                onQueuesClick = onQueuesClick,
                             )
                         }
                     }

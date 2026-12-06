@@ -157,6 +157,11 @@ data class SettingsUiState(
     val exploreSearchTapBehavior: ExploreSearchTapBehavior = ExploreSearchTapBehavior.ASK,
     val folderPlaylistLiveSyncDefault: Boolean = true,
     val defaultQueueFinishAction: QueueFinishAction = QueueFinishAction.STOP,
+    val perQueuePlaybackSpeedEnabled: Boolean = true,
+    val queuesNavigationMode: com.drliki.MusicLi.data.model.QueuesNavigationMode =
+        com.drliki.MusicLi.data.model.QueuesNavigationMode.DEFAULT,
+    val resumeQueueTileAction: com.drliki.MusicLi.data.model.ResumeQueueTileAction =
+        com.drliki.MusicLi.data.model.ResumeQueueTileAction.DEFAULT,
     val exploreEnabled: Boolean = true,
     val exploreApiBaseUrl: String = UserPreferencesRepository.DEFAULT_EXPLORE_API_BASE_URL,
     val exploreStreamQuality: Int = 320,
@@ -252,6 +257,7 @@ class SettingsViewModel @Inject constructor(
     private val lyricsRepository: LyricsRepository,
     private val musicRepository: MusicRepository,
     private val backupManager: BackupManager,
+    private val multiQueueRepository: com.drliki.MusicLi.data.repository.MultiQueueRepository,
     private val folderArtworkSettingsCoordinator: FolderArtworkSettingsCoordinator,
     @ApplicationContext private val context: Context,
     @AppScope private val appScope: CoroutineScope
@@ -408,6 +414,24 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             userPreferencesRepository.defaultQueueFinishActionFlow.collect { action ->
                 _uiState.update { it.copy(defaultQueueFinishAction = action) }
+            }
+        }
+
+        viewModelScope.launch {
+            userPreferencesRepository.perQueuePlaybackSpeedEnabledFlow.collect { enabled ->
+                _uiState.update { it.copy(perQueuePlaybackSpeedEnabled = enabled) }
+            }
+        }
+
+        viewModelScope.launch {
+            userPreferencesRepository.queuesNavigationModeFlow.collect { mode ->
+                _uiState.update { it.copy(queuesNavigationMode = mode) }
+            }
+        }
+
+        viewModelScope.launch {
+            userPreferencesRepository.resumeQueueTileActionFlow.collect { action ->
+                _uiState.update { it.copy(resumeQueueTileAction = action) }
             }
         }
 
@@ -1050,6 +1074,7 @@ class SettingsViewModel @Inject constructor(
     fun setMultiQueueLruCap(cap: Int) {
         viewModelScope.launch {
             userPreferencesRepository.setMultiQueueLruCap(cap)
+            multiQueueRepository.enforceLruCap(cap)
         }
     }
 
@@ -1068,6 +1093,24 @@ class SettingsViewModel @Inject constructor(
     fun setDefaultQueueFinishAction(action: QueueFinishAction) {
         viewModelScope.launch {
             userPreferencesRepository.setDefaultQueueFinishAction(action)
+        }
+    }
+
+    fun setPerQueuePlaybackSpeedEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            userPreferencesRepository.setPerQueuePlaybackSpeedEnabled(enabled)
+        }
+    }
+
+    fun setQueuesNavigationMode(mode: com.drliki.MusicLi.data.model.QueuesNavigationMode) {
+        viewModelScope.launch {
+            userPreferencesRepository.setQueuesNavigationMode(mode)
+        }
+    }
+
+    fun setResumeQueueTileAction(action: com.drliki.MusicLi.data.model.ResumeQueueTileAction) {
+        viewModelScope.launch {
+            userPreferencesRepository.setResumeQueueTileAction(action)
         }
     }
 

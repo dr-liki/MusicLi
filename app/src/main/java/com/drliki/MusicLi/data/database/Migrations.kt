@@ -372,3 +372,14 @@ val MIGRATION_8_9 = object : Migration(8, 9) {
     }
 }
 
+/**
+ * v9 -> v10: Per-queue playback speed override column on `playback_queues`.
+ *
+ * Nullable REAL (`NULL` inherits global playback speed; non-null applies a queue-specific speed).
+ */
+val MIGRATION_9_10 = object : Migration(9, 10) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.addColumnIfMissing("playback_queues", "playback_speed", "`playback_speed` REAL")
+    }
+}
+

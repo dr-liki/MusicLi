@@ -351,11 +351,42 @@ class PlayerViewModel @Inject constructor(
     val showQueueSwitcherSheet: StateFlow<Boolean> = multiQueueCoordinator.showQueueSwitcher
     val targetQueuePickerRequest: StateFlow<TargetQueuePickerRequest?> = multiQueueCoordinator.targetQueuePicker
     val newQueueDialogRequest: StateFlow<NewQueueDialogRequest?> = multiQueueCoordinator.newQueueDialog
+    val splitQueueDialogRequest: StateFlow<SplitQueueDialogRequest?> = multiQueueCoordinator.splitQueueDialog
+    val unpinEvictConfirmRequest: StateFlow<UnpinEvictConfirmRequest?> = multiQueueCoordinator.unpinEvictConfirm
     val exploreSearchTapSong: StateFlow<Song?> = multiQueueCoordinator.exploreSearchTapSong
     val queueLockPrompt: StateFlow<QueueLockPromptState?> = multiQueueCoordinator.queueLockPrompt
 
     val showHomeResumeQueues: StateFlow<Boolean> = userPreferencesRepository.showHomeResumeQueuesFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
+
+    val perQueuePlaybackSpeedEnabled: StateFlow<Boolean> =
+        userPreferencesRepository.perQueuePlaybackSpeedEnabledFlow
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
+
+    val queuesNavigationMode: StateFlow<com.drliki.MusicLi.data.model.QueuesNavigationMode> =
+        userPreferencesRepository.queuesNavigationModeFlow
+            .stateIn(
+                viewModelScope,
+                SharingStarted.WhileSubscribed(5000),
+                com.drliki.MusicLi.data.model.QueuesNavigationMode.DEFAULT
+            )
+
+    val resumeQueueTileAction: StateFlow<com.drliki.MusicLi.data.model.ResumeQueueTileAction> =
+        userPreferencesRepository.resumeQueueTileActionFlow
+            .stateIn(
+                viewModelScope,
+                SharingStarted.WhileSubscribed(5000),
+                com.drliki.MusicLi.data.model.ResumeQueueTileAction.DEFAULT
+            )
+
+    val effectivePlaybackSpeed: StateFlow<Float> = combine(
+        userPreferencesRepository.playbackSpeedFlow,
+        perQueuePlaybackSpeedEnabled,
+        activeQueueSummary,
+    ) { globalSpeed, perQueueEnabled, activeSummary ->
+        val queueSpeed = if (perQueueEnabled) activeSummary?.playbackSpeed else null
+        queueSpeed ?: globalSpeed
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 1.0f)
 
     val stablePlayerState: StateFlow<StablePlayerState> = playbackStateHolder.stablePlayerState
     val albumArtPaletteStyle: StateFlow<AlbumArtPaletteStyle> = themePreferencesRepository
@@ -1010,10 +1041,17 @@ class PlayerViewModel @Inject constructor(
                             currentQueueSourceType = summary.sourceType,
                             currentQueueIsPinned = summary.isPinned,
                             currentQueueIsLocked = summary.isLocked,
+                            currentQueuePlaybackSpeed = summary.playbackSpeed,
                         )
                     }
                 }
             }
+            .launchIn(viewModelScope)
+
+        multiQueueCoordinator.allQueuesFlow
+            .map { queues -> queues.filter { it.isPinned && it.trackCount > 0 }.take(2).map { it.queueId to it.title } }
+            .distinctUntilChanged()
+            .onEach { pinned -> appShortcutManager.pushPinnedQueueShortcuts(pinned) }
             .launchIn(viewModelScope)
 
         multiQueueCoordinator.peekedQueueDetailFlow
@@ -2403,11 +2441,7 @@ class PlayerViewModel @Inject constructor(
                         )
                         _isSheetVisible.value = true
                     } else {
-                        sortedSongs.forEach { addSongToQueue(it) }
-                        val n = sortedSongs.size
-                        _toastEvents.emit(
-                            context.resources.getQuantityString(R.plurals.n_songs_added_to_queue, n, n)
-                        )
+                        addSelectedToQueue(sortedSongs) {}
                     }
                 } else {
                     Timber.tag("PlayerViewModel").w("Album '${album.title}' has no playable songs.")
@@ -2444,33 +2478,107 @@ class PlayerViewModel @Inject constructor(
         }
     }
 
-    fun removeSongFromQueue(songId: String) {
+    fun removeSongFromQueue(songId: String, exactIndex: Int = -1) {
         if (_playerUiState.value.currentQueueIsLocked) {
+            val activeId = _playerUiState.value.currentQueueId
             viewModelScope.launch {
                 multiQueueCoordinator.guardQueueMutation(
-                    queueId = _playerUiState.value.currentQueueId,
+                    queueId = activeId,
                     actionLabel = "remove a track"
-                ) {
-                    removeSongFromQueue(songId)
+                ) { targetQueueId ->
+                    if (targetQueueId == activeId) {
+                        removeSongFromQueue(songId, exactIndex)
+                    } else {
+                        removeSongFromAnyQueue(targetQueueId, songId, exactIndex.takeIf { it >= 0 })
+                    }
                 }
             }
             return
+        }
+        val currentList = _playerUiState.value.currentPlaybackQueue.toList()
+        val resolvedIdx = if (exactIndex in currentList.indices && currentList[exactIndex].id == songId) {
+            exactIndex
+        } else {
+            currentList.indexOfFirst { it.id == songId }
         }
         queueUndoStateHolder.removeSongFromQueue(
             scope = viewModelScope,
             mediaController = mediaController,
             songId = songId,
+            exactIndex = resolvedIdx,
             getUiState = { _playerUiState.value },
             updateUiState = { mutation -> _playerUiState.update(mutation) }
         )
+        if (resolvedIdx in currentList.indices) {
+            val updatedList = currentList.toMutableList().apply { removeAt(resolvedIdx) }
+            val currentIdxBefore = playbackStateHolder.stablePlayerState.value.currentMediaItemIndex
+            val nextIdx = when {
+                updatedList.isEmpty() -> 0
+                resolvedIdx < currentIdxBefore -> (currentIdxBefore - 1).coerceAtLeast(0)
+                else -> currentIdxBefore.coerceIn(0, updatedList.lastIndex)
+            }
+            _playerUiState.update { it.copy(currentPlaybackQueue = updatedList.toPlaybackQueue()) }
+            persistActiveQueueMutationSoon(updatedList, nextIdx)
+        }
     }
 
     fun undoRemoveSongFromQueue() {
+        val state = _playerUiState.value
+        val peekedOrOtherQueueId = state.lastRemovedQueueId
+        val song = state.lastRemovedQueueSong
+        val idx = state.lastRemovedQueueIndex
+        if (peekedOrOtherQueueId.isNotBlank() && song != null && idx >= 0) {
+            queueUndoStateHolder.hideQueueItemUndoBar { mutation -> _playerUiState.update(mutation) }
+            viewModelScope.launch {
+                val outcome = multiQueueCoordinator.multiQueueRepository.mutateQueueSongs(
+                    queueId = peekedOrOtherQueueId,
+                    bypassLock = true,
+                ) { detail ->
+                    val mutable = detail.songs.toMutableList()
+                    val insertAt = idx.coerceIn(0, mutable.size)
+                    mutable.add(insertAt, song)
+                    val oldCursor = detail.summary.safeCurrentIndex
+                    val newCursor = if (insertAt <= oldCursor && detail.songs.isNotEmpty()) {
+                        (oldCursor + 1).coerceIn(0, mutable.lastIndex)
+                    } else {
+                        oldCursor.coerceIn(0, mutable.lastIndex)
+                    }
+                    MultiQueueRepository.QueueMutationPlan(
+                        activeSongs = mutable,
+                        originalSongs = mutable,
+                        originalPlaylistIds = List(mutable.size) { detail.summary.playlistId },
+                        currentIndex = newCursor,
+                        currentPositionMs = detail.summary.currentPositionMs,
+                    )
+                }
+                if (outcome is MultiQueueRepository.MutationOutcome.Success &&
+                    peekedOrOtherQueueId == _playerUiState.value.currentQueueId
+                ) {
+                    applyDetailToActivePlayerWithoutRestart(outcome.detail)
+                }
+            }
+            return
+        }
+        val activeInsertAt = idx
+        val insertedSong = song
         queueUndoStateHolder.undoRemoveSongFromQueue(
             mediaController = mediaController,
             getUiState = { _playerUiState.value },
             updateUiState = { mutation -> _playerUiState.update(mutation) }
         )
+        if (insertedSong != null && activeInsertAt >= 0) {
+            val currentList = _playerUiState.value.currentPlaybackQueue.toMutableList()
+            val clamped = activeInsertAt.coerceIn(0, currentList.size)
+            currentList.add(clamped, insertedSong)
+            val curIdx = playbackStateHolder.stablePlayerState.value.currentMediaItemIndex
+            val updatedIdx = if (clamped <= curIdx && currentList.size > 1) {
+                (curIdx + 1).coerceIn(0, currentList.lastIndex)
+            } else {
+                curIdx.coerceIn(0, currentList.lastIndex)
+            }
+            _playerUiState.update { it.copy(currentPlaybackQueue = currentList.toPlaybackQueue()) }
+            persistActiveQueueMutationSoon(currentList, updatedIdx)
+        }
     }
 
     fun hideQueueItemUndoBar() {
@@ -2481,12 +2589,17 @@ class PlayerViewModel @Inject constructor(
 
     fun reorderQueueItem(fromIndex: Int, toIndex: Int) {
         if (_playerUiState.value.currentQueueIsLocked) {
+            val activeId = _playerUiState.value.currentQueueId
             viewModelScope.launch {
                 multiQueueCoordinator.guardQueueMutation(
-                    queueId = _playerUiState.value.currentQueueId,
+                    queueId = activeId,
                     actionLabel = "reorder tracks"
-                ) {
-                    reorderQueueItem(fromIndex, toIndex)
+                ) { targetQueueId ->
+                    if (targetQueueId == activeId) {
+                        reorderQueueItem(fromIndex, toIndex)
+                    } else {
+                        reorderAnyQueueItem(targetQueueId, fromIndex, toIndex)
+                    }
                 }
             }
             return
@@ -2501,8 +2614,10 @@ class PlayerViewModel @Inject constructor(
 
                 controller.moveMediaItem(fromIndex, toIndex)
 
+                var updatedSongsSnapshot: List<Song>? = null
                 _playerUiState.update { state ->
                     val updatedQueue = state.currentPlaybackQueue.moveSong(fromIndex, toIndex)
+                    updatedSongsSnapshot = updatedQueue
                     if (updatedQueue === state.currentPlaybackQueue) {
                         state
                     } else {
@@ -2519,7 +2634,10 @@ class PlayerViewModel @Inject constructor(
                         state.copy(currentMediaItemIndex = updatedCurrentIndex)
                     }
                 }
-                persistActiveQueueMutationSoon()
+                persistActiveQueueMutationSoon(
+                    explicitSongs = updatedSongsSnapshot,
+                    explicitIndex = updatedCurrentIndex.takeIf { it != C.INDEX_UNSET },
+                )
             }
         }
     }
@@ -3304,6 +3422,7 @@ class PlayerViewModel @Inject constructor(
         playlistId: String? = null,
         queueDescriptor: QueueContextDescriptor? = null,
         bypassLock: Boolean = false,
+        forceShuffleOff: Boolean = false,
     ) {
         cancelPendingFullQueuePlayback()
         val requestToken = beginDirectPlaybackRequest()
@@ -3341,10 +3460,14 @@ class PlayerViewModel @Inject constructor(
 
             val isPersistent = userPreferencesRepository.persistentShuffleEnabledFlow.first()
             throwIfDirectPlaybackRequestIsStale(requestToken)
-            val isShuffleOn = playbackStateHolder.stablePlayerState.value.isShuffleEnabled
+            val isShuffleOn = !forceShuffleOff && playbackStateHolder.stablePlayerState.value.isShuffleEnabled
 
-            if (!isPersistent) {
+            if (!isPersistent || forceShuffleOff) {
                 playbackStateHolder.updateStablePlayerState { it.copy(isShuffleEnabled = false) }
+                if (forceShuffleOff) {
+                    syncShuffleStateWithSession(false)
+                    launch { userPreferencesRepository.setShuffleOn(false) }
+                }
             }
 
             val finalSongsToPlay = if (isPersistent && isShuffleOn) {
@@ -3640,15 +3763,21 @@ class PlayerViewModel @Inject constructor(
         )
     }
 
-    private fun persistActiveQueueMutationSoon() {
+    private fun persistActiveQueueMutationSoon(
+        explicitSongs: List<Song>? = null,
+        explicitIndex: Int? = null,
+    ) {
         viewModelScope.launch {
-            snapshotOutgoingActiveQueueNowAndKeepActive()
+            snapshotOutgoingActiveQueueNowAndKeepActive(explicitSongs, explicitIndex)
         }
     }
 
-    private suspend fun snapshotOutgoingActiveQueueNowAndKeepActive() {
+    private suspend fun snapshotOutgoingActiveQueueNowAndKeepActive(
+        explicitSongs: List<Song>? = null,
+        explicitIndex: Int? = null,
+    ) {
         val state = _playerUiState.value
-        val activeSongs = state.currentPlaybackQueue.toList()
+        val activeSongs = explicitSongs ?: state.currentPlaybackQueue.toList()
         val activeId = state.currentQueueId
         if (activeId.isBlank()) return
         val existing = multiQueueCoordinator.multiQueueRepository.getQueueSummary(activeId) ?: return
@@ -3656,6 +3785,7 @@ class PlayerViewModel @Inject constructor(
         val stable = playbackStateHolder.stablePlayerState.value
         val currentIndex = when {
             activeSongs.isEmpty() -> 0
+            explicitIndex != null -> explicitIndex
             dualPlayerEngine.isUsingWindowedQueue() -> dualPlayerEngine.getCurrentAbsoluteIndex()
             playerCtrl != null && playerCtrl.currentMediaItemIndex != C.INDEX_UNSET -> playerCtrl.currentMediaItemIndex
             else -> stable.currentMediaItemIndex
@@ -3761,6 +3891,7 @@ class PlayerViewModel @Inject constructor(
                 currentQueueSourceType = savedSummary.sourceType,
                 currentQueueIsPinned = savedSummary.isPinned,
                 currentQueueIsLocked = savedSummary.isLocked,
+                currentQueuePlaybackSpeed = savedSummary.playbackSpeed,
             )
         }
         playbackStateHolder.setCurrentPosition(startPositionMs.coerceAtLeast(0L))
@@ -3992,12 +4123,17 @@ class PlayerViewModel @Inject constructor(
 
     fun addSongToQueue(song: Song) {
         if (_playerUiState.value.currentQueueIsLocked) {
+            val activeId = _playerUiState.value.currentQueueId
             viewModelScope.launch {
                 multiQueueCoordinator.guardQueueMutation(
-                    queueId = _playerUiState.value.currentQueueId,
+                    queueId = activeId,
                     actionLabel = "add \"${song.title}\" to queue"
-                ) {
-                    addSongToQueue(song)
+                ) { targetQueueId ->
+                    if (targetQueueId == activeId) {
+                        addSongToQueue(song)
+                    } else {
+                        addSongsToSpecificQueue(targetQueueId, listOf(song), playNext = false)
+                    }
                 }
             }
             return
@@ -4005,18 +4141,25 @@ class PlayerViewModel @Inject constructor(
         mediaController?.let { controller ->
             val mediaItem = buildPlaybackMediaItem(song)
             controller.addMediaItem(mediaItem)
-            persistActiveQueueMutationSoon()
+            val updatedQueue = _playerUiState.value.currentPlaybackQueue + song
+            _playerUiState.update { it.copy(currentPlaybackQueue = updatedQueue.toPlaybackQueue()) }
+            persistActiveQueueMutationSoon(explicitSongs = updatedQueue)
         }
     }
 
     fun addSongNextToQueue(song: Song) {
         if (_playerUiState.value.currentQueueIsLocked) {
+            val activeId = _playerUiState.value.currentQueueId
             viewModelScope.launch {
                 multiQueueCoordinator.guardQueueMutation(
-                    queueId = _playerUiState.value.currentQueueId,
+                    queueId = activeId,
                     actionLabel = "play \"${song.title}\" next"
-                ) {
-                    addSongNextToQueue(song)
+                ) { targetQueueId ->
+                    if (targetQueueId == activeId) {
+                        addSongNextToQueue(song)
+                    } else {
+                        addSongsToSpecificQueue(targetQueueId, listOf(song), playNext = true)
+                    }
                 }
             }
             return
@@ -4031,7 +4174,11 @@ class PlayerViewModel @Inject constructor(
             }
 
             controller.addMediaItem(insertionIndex, mediaItem)
-            persistActiveQueueMutationSoon()
+            val currentList = _playerUiState.value.currentPlaybackQueue.toMutableList()
+            val safeUiInsert = insertionIndex.coerceIn(0, currentList.size)
+            currentList.add(safeUiInsert, song)
+            _playerUiState.update { it.copy(currentPlaybackQueue = currentList.toPlaybackQueue()) }
+            persistActiveQueueMutationSoon(explicitSongs = currentList)
         }
     }
 
@@ -4061,12 +4208,18 @@ class PlayerViewModel @Inject constructor(
     ) {
         if (songs.isEmpty()) return
         if (_playerUiState.value.currentQueueIsLocked) {
+            val activeId = _playerUiState.value.currentQueueId
             viewModelScope.launch {
                 multiQueueCoordinator.guardQueueMutation(
-                    queueId = _playerUiState.value.currentQueueId,
+                    queueId = activeId,
                     actionLabel = "add ${songs.size} tracks to queue"
-                ) {
-                    addSelectedToQueue(songs, onSelectionFinished)
+                ) { targetQueueId ->
+                    if (targetQueueId == activeId) {
+                        addSelectedToQueue(songs, onSelectionFinished)
+                    } else {
+                        addSongsToSpecificQueue(targetQueueId, songs, playNext = false)
+                        onSelectionFinished()
+                    }
                 }
             }
             return
@@ -4074,7 +4227,9 @@ class PlayerViewModel @Inject constructor(
         songs.forEach { song ->
             mediaController?.addMediaItem(buildPlaybackMediaItem(song))
         }
-        persistActiveQueueMutationSoon()
+        val updatedQueue = _playerUiState.value.currentPlaybackQueue + songs
+        _playerUiState.update { it.copy(currentPlaybackQueue = updatedQueue.toPlaybackQueue()) }
+        persistActiveQueueMutationSoon(explicitSongs = updatedQueue)
         viewModelScope.launch {
             val n = songs.size
             _toastEvents.emit(
@@ -4095,16 +4250,29 @@ class PlayerViewModel @Inject constructor(
     ) {
         if (songs.isEmpty()) return
         if (_playerUiState.value.currentQueueIsLocked) {
+            val activeId = _playerUiState.value.currentQueueId
             viewModelScope.launch {
                 multiQueueCoordinator.guardQueueMutation(
-                    queueId = _playerUiState.value.currentQueueId,
+                    queueId = activeId,
                     actionLabel = "play ${songs.size} tracks next"
-                ) {
-                    addSelectedAsNext(songs, onSelectionFinished)
+                ) { targetQueueId ->
+                    if (targetQueueId == activeId) {
+                        addSelectedAsNext(songs, onSelectionFinished)
+                    } else {
+                        addSongsToSpecificQueue(targetQueueId, songs, playNext = true)
+                        onSelectionFinished()
+                    }
                 }
             }
             return
         }
+        val baseInsertIndex = mediaController?.let { controller ->
+            if (controller.currentMediaItemIndex != C.INDEX_UNSET) {
+                (controller.currentMediaItemIndex + 1).coerceAtMost(controller.mediaItemCount)
+            } else {
+                controller.mediaItemCount
+            }
+        } ?: _playerUiState.value.currentPlaybackQueue.size
         songs.reversed().forEach { song ->
             mediaController?.let { controller ->
                 val mediaItem = buildPlaybackMediaItem(song)
@@ -4116,7 +4284,10 @@ class PlayerViewModel @Inject constructor(
                 controller.addMediaItem(insertionIndex, mediaItem)
             }
         }
-        persistActiveQueueMutationSoon()
+        val updatedList = _playerUiState.value.currentPlaybackQueue.toMutableList()
+        updatedList.addAll(baseInsertIndex.coerceIn(0, updatedList.size), songs)
+        _playerUiState.update { it.copy(currentPlaybackQueue = updatedList.toPlaybackQueue()) }
+        persistActiveQueueMutationSoon(explicitSongs = updatedList)
         viewModelScope.launch {
             val n = songs.size
             _toastEvents.emit(
@@ -4176,15 +4347,7 @@ class PlayerViewModel @Inject constructor(
                     return@launch
                 }
 
-                resolvedSelection.songs
-                    .asReversed()
-                    .forEach(::addSongNextToQueue)
-
-                if (resolvedSelection.wasTrimmed) {
-                    _toastEvents.emit(context.getString(R.string.player_only_first_n_albums_next, MAX_ALBUM_BATCH_SELECTION))
-                } else {
-                    _toastEvents.emit(context.getString(R.string.player_albums_will_play_next_format, resolvedSelection.albums.size))
-                }
+                addSelectedAsNext(resolvedSelection.songs) {}
             } catch (e: Exception) {
                 Timber.tag("PlayerViewModel").e(e, "Error adding selected albums as next")
                 _toastEvents.emit(context.getString(R.string.player_could_not_add_albums_next))
@@ -4203,13 +4366,7 @@ class PlayerViewModel @Inject constructor(
                     return@launch
                 }
 
-                resolvedSelection.songs.forEach(::addSongToQueue)
-
-                if (resolvedSelection.wasTrimmed) {
-                    _toastEvents.emit(context.getString(R.string.player_only_first_n_albums_added_queue, MAX_ALBUM_BATCH_SELECTION))
-                } else {
-                    _toastEvents.emit(context.getString(R.string.player_albums_added_to_queue_format, resolvedSelection.albums.size))
-                }
+                addSelectedToQueue(resolvedSelection.songs) {}
             } catch (e: Exception) {
                 Timber.tag("PlayerViewModel").e(e, "Error adding selected albums to queue")
                 _toastEvents.emit(context.getString(R.string.player_could_not_add_albums_queue))
@@ -4254,11 +4411,7 @@ class PlayerViewModel @Inject constructor(
             try {
                 val songs = getSongsForGenres(genres)
                 if (songs.isNotEmpty()) {
-                    songs.forEach { addSongToQueue(it) }
-                    val n = songs.size
-                    _toastEvents.emit(
-                        context.resources.getQuantityString(R.plurals.n_songs_added_to_queue, n, n),
-                    )
+                    addSelectedToQueue(songs) {}
                 } else {
                     _toastEvents.emit(context.getString(R.string.player_no_playable_songs_in_genres))
                 }
@@ -4275,11 +4428,7 @@ class PlayerViewModel @Inject constructor(
             try {
                 val songs = getSongsForGenres(genres)
                 if (songs.isNotEmpty()) {
-                    songs.asReversed().forEach { addSongNextToQueue(it) }
-                    val n = songs.size
-                    _toastEvents.emit(
-                        context.resources.getQuantityString(R.plurals.n_songs_will_play_next, n, n),
-                    )
+                    addSelectedAsNext(songs) {}
                 } else {
                     _toastEvents.emit(context.getString(R.string.player_no_playable_songs_in_genres))
                 }
@@ -4954,17 +5103,37 @@ class PlayerViewModel @Inject constructor(
 
     fun clearQueueExceptCurrent() {
         if (_playerUiState.value.currentQueueIsLocked) {
+            val activeId = _playerUiState.value.currentQueueId
             viewModelScope.launch {
                 multiQueueCoordinator.guardQueueMutation(
-                    queueId = _playerUiState.value.currentQueueId,
+                    queueId = activeId,
                     actionLabel = "clear the queue"
-                ) {
-                    clearQueueExceptCurrent()
+                ) { targetQueueId ->
+                    if (targetQueueId == activeId) {
+                        clearQueueExceptCurrent()
+                    } else {
+                        clearAnyQueue(targetQueueId)
+                    }
                 }
             }
             return
         }
         val controller = mediaController ?: return
+        val activeSong = playbackStateHolder.stablePlayerState.value.currentSong
+        if (dualPlayerEngine.isUsingWindowedQueue()) {
+            val currentItem = controller.currentMediaItem
+            val pos = controller.currentPosition.coerceAtLeast(0L)
+            val wasPlaying = controller.isPlaying || controller.playWhenReady
+            if (currentItem != null) {
+                controller.setMediaItems(listOf(currentItem), 0, pos)
+                controller.prepare()
+                if (wasPlaying) controller.play()
+            }
+            val single = listOfNotNull(activeSong)
+            _playerUiState.update { it.copy(currentPlaybackQueue = single.toPlaybackQueue()) }
+            persistActiveQueueMutationSoon(explicitSongs = single, explicitIndex = 0)
+            return
+        }
         val currentSongIndex = controller.currentMediaItemIndex
         if (currentSongIndex == C.INDEX_UNSET) return
         val totalCount = controller.mediaItemCount
@@ -4977,7 +5146,10 @@ class PlayerViewModel @Inject constructor(
         if (currentSongIndex > 0) {
             controller.removeMediaItems(0, currentSongIndex)
         }
-        persistActiveQueueMutationSoon()
+        val keptSong = _playerUiState.value.currentPlaybackQueue.getOrNull(currentSongIndex) ?: activeSong
+        val single = listOfNotNull(keptSong)
+        _playerUiState.update { it.copy(currentPlaybackQueue = single.toPlaybackQueue()) }
+        persistActiveQueueMutationSoon(explicitSongs = single, explicitIndex = 0)
     }
 
     // --- MULTI-QUEUE MANAGEMENT & RESUME OPERATIONS ---
@@ -5013,13 +5185,73 @@ class PlayerViewModel @Inject constructor(
 
     fun dismissTargetQueuePicker() = multiQueueCoordinator.dismissTargetQueuePicker()
 
+    fun openSplitQueueDialog(
+        sourceQueueId: String,
+        sourceTitle: String,
+        splitIndex: Int,
+        includeSplitTrack: Boolean = true,
+        defaultTitle: String = "",
+    ) = multiQueueCoordinator.openSplitQueueDialog(
+        sourceQueueId = sourceQueueId,
+        sourceTitle = sourceTitle,
+        splitIndex = splitIndex,
+        includeSplitTrack = includeSplitTrack,
+        defaultTitle = defaultTitle,
+    )
+
+    fun dismissSplitQueueDialog() = multiQueueCoordinator.dismissSplitQueueDialog()
+    fun dismissUnpinEvictConfirm() = multiQueueCoordinator.dismissUnpinEvictConfirm()
+
+    private var nonActiveQueueUndoJob: Job? = null
+
+    private suspend fun resolveLatestContextSongsForLiveSync(detail: PlaybackQueueDetail): List<Song>? {
+        return when (detail.summary.sourceType) {
+            QueueSourceType.FOLDER -> {
+                val rawRef = detail.summary.contextRef ?: return null
+                val targetPath = rawRef.substringAfter(':').takeIf { it.isNotBlank() } ?: return null
+                val normalizedTarget = QueueKey.normalizeFolderPath(targetPath)
+                val folders = withContext(dispatchers.io) { musicRepository.getMusicFolders().first() }
+                val stack = ArrayDeque(folders)
+                while (stack.isNotEmpty()) {
+                    val folder = stack.removeFirst()
+                    if (QueueKey.normalizeFolderPath(folder.path) == normalizedTarget) {
+                        return folder.songs
+                    }
+                    folder.subFolders.forEach(stack::addLast)
+                }
+                null
+            }
+            QueueSourceType.PLAYLIST -> {
+                val pid = detail.summary.playlistId ?: return null
+                musicRepository.resolvePlaylistSongsForQueue(pid)
+            }
+            else -> null
+        }
+    }
+
     fun resumeQueue(
         queueId: String,
         latestContextSongs: List<Song>? = null,
         startIndexOverride: Int? = null,
         positionMsOverride: Long? = null,
         expandSheet: Boolean = false,
+        forceReloadIfActive: Boolean = false,
     ) {
+        if (!forceReloadIfActive &&
+            startIndexOverride == null &&
+            positionMsOverride == null &&
+            queueId == _playerUiState.value.currentQueueId &&
+            (mediaController?.mediaItemCount ?: 0) > 0 &&
+            playbackStateHolder.stablePlayerState.value.currentSong != null
+        ) {
+            multiQueueCoordinator.closeQueueSwitcher()
+            if (multiQueueCoordinator.peekedQueueId.value == queueId) {
+                multiQueueCoordinator.stopPeekingQueue()
+            }
+            _isSheetVisible.value = true
+            expandPlayerSheet()
+            return
+        }
         cancelPendingFullQueuePlayback()
         cancelPendingDirectPlayback()
         viewModelScope.launch {
@@ -5027,13 +5259,20 @@ class PlayerViewModel @Inject constructor(
             if (_playerUiState.value.currentQueueId != queueId) {
                 snapshotOutgoingActiveQueueNow()
             }
-            var detail = if (latestContextSongs != null) {
-                repo.reconcileLiveSyncIfEnabled(queueId, latestContextSongs) ?: repo.getQueueDetail(queueId)
-            } else {
-                repo.getQueueDetail(queueId)
-            } ?: run {
+            val initialDetail = repo.getQueueDetail(queueId) ?: run {
                 sendToast("Queue not found")
                 return@launch
+            }
+            val effectiveContextSongs = latestContextSongs
+                ?: if (initialDetail.summary.syncMode == QueueSyncMode.LIVE_SYNC) {
+                    resolveLatestContextSongsForLiveSync(initialDetail)
+                } else {
+                    null
+                }
+            val detail = if (effectiveContextSongs != null) {
+                repo.reconcileLiveSyncIfEnabled(queueId, effectiveContextSongs) ?: initialDetail
+            } else {
+                initialDetail
             }
 
             if (detail.songs.isEmpty()) {
@@ -5057,6 +5296,7 @@ class PlayerViewModel @Inject constructor(
                     repeatMode = detail.summary.repeatMode,
                 )
             }
+            syncShuffleStateWithSession(detail.summary.isShuffleEnabled)
 
             val descriptor = QueueContextDescriptor(
                 queueId = detail.summary.queueId,
@@ -5081,6 +5321,7 @@ class PlayerViewModel @Inject constructor(
                 multiQueueCoordinator.stopPeekingQueue()
             }
             if (expandSheet) {
+                _isSheetVisible.value = true
                 expandPlayerSheet()
             }
         }
@@ -5092,12 +5333,16 @@ class PlayerViewModel @Inject constructor(
             multiQueueCoordinator.showLockPrompt(
                 queueId = peeked.summary.queueId,
                 queueTitle = peeked.summary.title,
-                actionLabel = "play \"${song.title}\"" ,
-                action = LockedQueueBlockedAction.MutateQueue("play from track ${index + 1}") {
+                actionLabel = "play \"${song.title}\"",
+                action = LockedQueueBlockedAction.MutateQueue(
+                    queueId = peeked.summary.queueId,
+                    label = "play from track ${index + 1}",
+                ) { targetQueueId ->
                     resumeQueue(
-                        queueId = peeked.summary.queueId,
+                        queueId = targetQueueId,
                         startIndexOverride = index,
                         positionMsOverride = 0L,
+                        forceReloadIfActive = true,
                     )
                 }
             )
@@ -5107,6 +5352,7 @@ class PlayerViewModel @Inject constructor(
             queueId = peeked.summary.queueId,
             startIndexOverride = index,
             positionMsOverride = 0L,
+            forceReloadIfActive = true,
         )
     }
 
@@ -5201,7 +5447,24 @@ class PlayerViewModel @Inject constructor(
 
     fun togglePinQueue(queueId: String) {
         viewModelScope.launch {
-            multiQueueCoordinator.multiQueueRepository.togglePin(queueId)
+            val repo = multiQueueCoordinator.multiQueueRepository
+            val summary = repo.getQueueSummary(queueId) ?: return@launch
+            if (summary.isPinned && repo.wouldUnpinEvict(queueId)) {
+                multiQueueCoordinator.requestUnpinEvictConfirm(queueId, summary.title)
+                return@launch
+            }
+            repo.togglePin(queueId)
+        }
+    }
+
+    fun confirmUnpinQueue(queueId: String) {
+        multiQueueCoordinator.dismissUnpinEvictConfirm()
+        viewModelScope.launch {
+            val repo = multiQueueCoordinator.multiQueueRepository
+            val summary = repo.getQueueSummary(queueId) ?: return@launch
+            if (summary.isPinned) {
+                repo.togglePin(queueId)
+            }
         }
     }
 
@@ -5222,6 +5485,37 @@ class PlayerViewModel @Inject constructor(
             if (multiQueueCoordinator.peekedQueueId.value == queueId) {
                 multiQueueCoordinator.stopPeekingQueue()
             }
+            if (queueId == _playerUiState.value.currentQueueId) {
+                mediaController?.let { controller ->
+                    controller.stop()
+                    controller.clearMediaItems()
+                    controller.sendCustomCommand(
+                        SessionCommand(MusicNotificationProvider.CUSTOM_COMMAND_CLEAR_ACTIVE_QUEUE, Bundle.EMPTY),
+                        Bundle.EMPTY,
+                    )
+                }
+                playbackStateHolder.updateStablePlayerState {
+                    it.copy(
+                        currentSong = null,
+                        isPlaying = false,
+                        playWhenReady = false,
+                        totalDuration = 0L,
+                        currentMediaItemIndex = 0,
+                    )
+                }
+                playbackStateHolder.setCurrentPosition(0L)
+                _isSheetVisible.value = false
+                _playerUiState.update {
+                    it.copy(
+                        currentQueueId = "",
+                        currentQueueSourceName = "",
+                        currentQueueIsPinned = false,
+                        currentQueueIsLocked = false,
+                        currentQueuePlaybackSpeed = null,
+                        currentPlaybackQueue = persistentListOf(),
+                    )
+                }
+            }
             multiQueueCoordinator.multiQueueRepository.deleteQueue(queueId)
         }
     }
@@ -5239,6 +5533,78 @@ class PlayerViewModel @Inject constructor(
     ) {
         viewModelScope.launch {
             multiQueueCoordinator.setFinishAction(queueId, finishAction, chainTargetQueueId)
+        }
+    }
+
+    fun setQueuePlaybackSpeed(
+        queueId: String,
+        speed: Float?,
+        applyGlobally: Boolean = false,
+    ) {
+        viewModelScope.launch {
+            if (applyGlobally) {
+                speed?.let { userPreferencesRepository.setPlaybackSpeed(it) }
+                multiQueueCoordinator.setPlaybackSpeed(queueId, null)
+            } else {
+                multiQueueCoordinator.setPlaybackSpeed(queueId, speed)
+            }
+        }
+    }
+
+    fun splitQueueFromTrack(
+        sourceQueueId: String,
+        splitIndex: Int,
+        includeSplitTrack: Boolean = true,
+        newTitle: String? = null,
+        removeFromSource: Boolean = true,
+        bypassLock: Boolean = false,
+    ) {
+        viewModelScope.launch {
+            val outcome = multiQueueCoordinator.splitQueueAt(
+                sourceQueueId = sourceQueueId,
+                splitIndex = splitIndex,
+                includeSplitTrack = includeSplitTrack,
+                newTitle = newTitle,
+                removeFromSource = removeFromSource,
+                bypassLock = bypassLock,
+            )
+            when (outcome) {
+                is MultiQueueRepository.SplitQueueOutcome.Success -> {
+                    multiQueueCoordinator.dismissSplitQueueDialog()
+                    if (removeFromSource && sourceQueueId == _playerUiState.value.currentQueueId) {
+                        applyDetailToActivePlayerWithoutRestart(outcome.sourceDetail)
+                    }
+                    sendToast("Created queue \"${outcome.createdSummary.title}\" (${outcome.createdSummary.trackCount})")
+                }
+                is MultiQueueRepository.SplitQueueOutcome.Locked -> {
+                    multiQueueCoordinator.dismissSplitQueueDialog()
+                    multiQueueCoordinator.showLockPrompt(
+                        queueId = outcome.queueId,
+                        queueTitle = outcome.queueTitle,
+                        actionLabel = "split queue",
+                        action = LockedQueueBlockedAction.MutateQueue(
+                            queueId = outcome.queueId,
+                            label = "split queue",
+                        ) { targetQueueId ->
+                            splitQueueFromTrack(
+                                sourceQueueId = targetQueueId,
+                                splitIndex = splitIndex,
+                                includeSplitTrack = includeSplitTrack,
+                                newTitle = newTitle,
+                                removeFromSource = targetQueueId == outcome.queueId && removeFromSource,
+                                bypassLock = true,
+                            )
+                        }
+                    )
+                }
+                MultiQueueRepository.SplitQueueOutcome.EmptySplit -> {
+                    multiQueueCoordinator.dismissSplitQueueDialog()
+                    sendToast("No remaining tracks to split")
+                }
+                MultiQueueRepository.SplitQueueOutcome.NotFound -> {
+                    multiQueueCoordinator.dismissSplitQueueDialog()
+                }
+            }
         }
     }
 
@@ -5275,8 +5641,11 @@ class PlayerViewModel @Inject constructor(
                     queueId = outcome.queueId,
                     queueTitle = outcome.queueTitle,
                     actionLabel = "reorder tracks",
-                    action = LockedQueueBlockedAction.MutateQueue("reorder tracks") {
-                        reorderAnyQueueItem(queueId, fromIndex, toIndex)
+                    action = LockedQueueBlockedAction.MutateQueue(
+                        queueId = outcome.queueId,
+                        label = "reorder tracks",
+                    ) { targetQueueId ->
+                        reorderAnyQueueItem(targetQueueId, fromIndex, toIndex)
                     }
                 )
             }
@@ -5285,10 +5654,12 @@ class PlayerViewModel @Inject constructor(
 
     fun removeSongFromAnyQueue(queueId: String, songId: String, index: Int? = null) {
         if (queueId == _playerUiState.value.currentQueueId) {
-            removeSongFromQueue(songId)
+            removeSongFromQueue(songId, index ?: -1)
             return
         }
         viewModelScope.launch {
+            var removedSongForUndo: Song? = null
+            var removedIndexForUndo = -1
             val outcome = multiQueueCoordinator.multiQueueRepository.mutateQueueSongs(queueId) { detail ->
                 val targetIndex = index?.takeIf { it in detail.songs.indices && detail.songs[it].id == songId }
                     ?: detail.songs.indexOfFirst { it.id == songId }
@@ -5302,7 +5673,8 @@ class PlayerViewModel @Inject constructor(
                     )
                 }
                 val mutable = detail.songs.toMutableList()
-                mutable.removeAt(targetIndex)
+                removedSongForUndo = mutable.removeAt(targetIndex)
+                removedIndexForUndo = targetIndex
                 val oldCursor = detail.summary.safeCurrentIndex
                 val newCursor = when {
                     mutable.isEmpty() -> 0
@@ -5318,15 +5690,43 @@ class PlayerViewModel @Inject constructor(
                     currentPositionMs = if (targetIndex == oldCursor) 0L else detail.summary.currentPositionMs,
                 )
             }
-            if (outcome is MultiQueueRepository.MutationOutcome.Locked) {
-                multiQueueCoordinator.showLockPrompt(
-                    queueId = outcome.queueId,
-                    queueTitle = outcome.queueTitle,
-                    actionLabel = "remove a track",
-                    action = LockedQueueBlockedAction.MutateQueue("remove a track") {
-                        removeSongFromAnyQueue(queueId, songId, index)
+            when (outcome) {
+                is MultiQueueRepository.MutationOutcome.Success -> {
+                    val undoSong = removedSongForUndo
+                    if (undoSong != null && removedIndexForUndo >= 0) {
+                        _playerUiState.update {
+                            it.copy(
+                                showQueueItemUndoBar = true,
+                                lastRemovedQueueSong = undoSong,
+                                lastRemovedQueueIndex = removedIndexForUndo,
+                                lastRemovedQueueId = queueId,
+                            )
+                        }
+                        nonActiveQueueUndoJob?.cancel()
+                        nonActiveQueueUndoJob = viewModelScope.launch {
+                            delay(4000L)
+                            if (_playerUiState.value.showQueueItemUndoBar &&
+                                _playerUiState.value.lastRemovedQueueId == queueId
+                            ) {
+                                hideQueueItemUndoBar()
+                            }
+                        }
                     }
-                )
+                }
+                is MultiQueueRepository.MutationOutcome.Locked -> {
+                    multiQueueCoordinator.showLockPrompt(
+                        queueId = outcome.queueId,
+                        queueTitle = outcome.queueTitle,
+                        actionLabel = "remove a track",
+                        action = LockedQueueBlockedAction.MutateQueue(
+                            queueId = outcome.queueId,
+                            label = "remove a track",
+                        ) { targetQueueId ->
+                            removeSongFromAnyQueue(targetQueueId, songId, index)
+                        }
+                    )
+                }
+                MultiQueueRepository.MutationOutcome.NotFound -> Unit
             }
         }
     }
@@ -5334,8 +5734,8 @@ class PlayerViewModel @Inject constructor(
     fun sortQueue(queueId: String, sortOption: QueueSortOption) {
         viewModelScope.launch {
             val outcome = multiQueueCoordinator.updateSort(queueId, sortOption)
-            handleQueueMutationOutcome(queueId, "sort queue", outcome) {
-                sortQueue(queueId, sortOption)
+            handleQueueMutationOutcome(queueId, "sort queue", outcome) { targetQueueId ->
+                sortQueue(targetQueueId, sortOption)
             }
         }
     }
@@ -5343,8 +5743,8 @@ class PlayerViewModel @Inject constructor(
     fun reverseQueue(queueId: String) {
         viewModelScope.launch {
             val outcome = multiQueueCoordinator.reverse(queueId)
-            handleQueueMutationOutcome(queueId, "reverse queue", outcome) {
-                reverseQueue(queueId)
+            handleQueueMutationOutcome(queueId, "reverse queue", outcome) { targetQueueId ->
+                reverseQueue(targetQueueId)
             }
         }
     }
@@ -5352,8 +5752,8 @@ class PlayerViewModel @Inject constructor(
     fun deduplicateQueue(queueId: String) {
         viewModelScope.launch {
             val outcome = multiQueueCoordinator.deduplicate(queueId)
-            handleQueueMutationOutcome(queueId, "remove duplicates", outcome) {
-                deduplicateQueue(queueId)
+            handleQueueMutationOutcome(queueId, "remove duplicates", outcome) { targetQueueId ->
+                deduplicateQueue(targetQueueId)
             }
         }
     }
@@ -5361,8 +5761,8 @@ class PlayerViewModel @Inject constructor(
     fun clearPlayedSongs(queueId: String) {
         viewModelScope.launch {
             val outcome = multiQueueCoordinator.clearPlayed(queueId)
-            handleQueueMutationOutcome(queueId, "clear played tracks", outcome) {
-                clearPlayedSongs(queueId)
+            handleQueueMutationOutcome(queueId, "clear played tracks", outcome) { targetQueueId ->
+                clearPlayedSongs(targetQueueId)
             }
         }
     }
@@ -5386,8 +5786,8 @@ class PlayerViewModel @Inject constructor(
                     currentPositionMs = detail.summary.currentPositionMs,
                 )
             }
-            handleQueueMutationOutcome(queueId, "clear queue", outcome) {
-                clearAnyQueue(queueId)
+            handleQueueMutationOutcome(queueId, "clear queue", outcome) { targetQueueId ->
+                clearAnyQueue(targetQueueId)
             }
         }
     }
@@ -5396,7 +5796,7 @@ class PlayerViewModel @Inject constructor(
         queueId: String,
         actionLabel: String,
         outcome: MultiQueueRepository.MutationOutcome,
-        retryAction: suspend () -> Unit,
+        retryAction: suspend (targetQueueId: String) -> Unit,
     ) {
         when (outcome) {
             is MultiQueueRepository.MutationOutcome.Success -> {
@@ -5410,7 +5810,11 @@ class PlayerViewModel @Inject constructor(
                     queueId = outcome.queueId,
                     queueTitle = outcome.queueTitle,
                     actionLabel = actionLabel,
-                    action = LockedQueueBlockedAction.MutateQueue(actionLabel, retryAction)
+                    action = LockedQueueBlockedAction.MutateQueue(
+                        queueId = outcome.queueId,
+                        label = actionLabel,
+                        onProceedAfterUnlock = retryAction,
+                    )
                 )
             }
             MultiQueueRepository.MutationOutcome.NotFound -> Unit
@@ -5492,8 +5896,11 @@ class PlayerViewModel @Inject constructor(
                         queueId = outcome.queueId,
                         queueTitle = outcome.queueTitle,
                         actionLabel = "add tracks",
-                        action = LockedQueueBlockedAction.MutateQueue("add tracks") {
-                            addSongsToSpecificQueue(targetQueueId, songs, playNext)
+                        action = LockedQueueBlockedAction.MutateQueue(
+                            queueId = outcome.queueId,
+                            label = "add tracks",
+                        ) { resolvedTarget ->
+                            addSongsToSpecificQueue(resolvedTarget, songs, playNext)
                         }
                     )
                 }
@@ -5534,8 +5941,13 @@ class PlayerViewModel @Inject constructor(
                         queueId = outcome.queueId,
                         queueTitle = outcome.queueTitle,
                         actionLabel = if (removeFromSource) "move track" else "copy track",
-                        action = LockedQueueBlockedAction.MutateQueue("move/copy track") {
-                            moveOrCopySongToQueue(sourceQueueId, targetQueueId, songIndices, removeFromSource, playNext)
+                        action = LockedQueueBlockedAction.MutateQueue(
+                            queueId = outcome.queueId,
+                            label = "move/copy track",
+                        ) { resolvedQueueId ->
+                            val nextSource = if (outcome.queueId == sourceQueueId) resolvedQueueId else sourceQueueId
+                            val nextTarget = if (outcome.queueId == targetQueueId) resolvedQueueId else targetQueueId
+                            moveOrCopySongToQueue(nextSource, nextTarget, songIndices, removeFromSource, playNext)
                         }
                     )
                 }
@@ -5559,8 +5971,11 @@ class PlayerViewModel @Inject constructor(
                         queueId = outcome.queueId,
                         queueTitle = outcome.queueTitle,
                         actionLabel = "merge queues",
-                        action = LockedQueueBlockedAction.MutateQueue("merge queues") {
-                            mergeQueues(sourceQueueId, targetQueueId)
+                        action = LockedQueueBlockedAction.MutateQueue(
+                            queueId = outcome.queueId,
+                            label = "merge queues",
+                        ) { resolvedTarget ->
+                            mergeQueues(sourceQueueId, resolvedTarget)
                         }
                     )
                 }
@@ -5598,12 +6013,16 @@ class PlayerViewModel @Inject constructor(
                         )
                     }
                 }
-                is LockedQueueBlockedAction.MutateQueue -> action.onProceedAfterUnlock()
+                is LockedQueueBlockedAction.MutateQueue -> {
+                    val targetId = action.queueId.ifBlank { prompt.queueId }
+                    action.onProceedAfterUnlock(targetId)
+                }
             }
         }
     }
 
     fun resolveLockPromptPlayInNewQueue() {
+        val prompt = _playerUiState.value.queueLockPrompt
         val action = multiQueueCoordinator.takePendingLockedAction() ?: return
         viewModelScope.launch {
             when (action) {
@@ -5634,12 +6053,15 @@ class PlayerViewModel @Inject constructor(
                     }
                 }
                 is LockedQueueBlockedAction.MutateQueue -> {
-                    val active = multiQueueCoordinator.multiQueueRepository.getActiveQueueDetail()
-                    if (active != null) {
-                        val copy = multiQueueCoordinator.multiQueueRepository.duplicateQueue(active.summary.queueId)
-                        if (copy != null) {
-                            sendToast("Created unlocked copy \"${copy.title}\"")
-                            resumeQueue(copy.queueId)
+                    val sourceId = action.queueId.ifBlank { prompt?.queueId ?: _playerUiState.value.currentQueueId }
+                    val copy = multiQueueCoordinator.multiQueueRepository.duplicateQueue(sourceId)
+                    if (copy != null) {
+                        action.onProceedAfterUnlock(copy.queueId)
+                        sendToast("Created unlocked copy \"${copy.title}\"")
+                        if (sourceId == _playerUiState.value.currentQueueId) {
+                            resumeQueue(copy.queueId, forceReloadIfActive = true)
+                        } else if (multiQueueCoordinator.peekedQueueId.value == sourceId) {
+                            multiQueueCoordinator.startPeekingQueue(copy.queueId)
                         }
                     }
                 }
@@ -5665,7 +6087,7 @@ class PlayerViewModel @Inject constructor(
             sourceType = QueueSourceType.MIX,
             contextRef = "daily_mix",
         )
-        repo.saveOrUpdateQueue(
+        val savedDetail = repo.saveOrUpdateQueue(
             descriptor = descriptor,
             activeSongs = newSongs,
             originalSongs = newSongs,
@@ -5678,7 +6100,18 @@ class PlayerViewModel @Inject constructor(
             preserveExistingFlags = true,
         )
         if (existing.summary.isActive) {
-            resumeQueue(dailyKey, startIndexOverride = 0, positionMsOverride = 0L)
+            if (playbackStateHolder.stablePlayerState.value.isPlaying) {
+                resumeQueue(dailyKey, startIndexOverride = 0, positionMsOverride = 0L, forceReloadIfActive = true)
+            } else {
+                queueStateHolder.setOriginalQueueOrder(newSongs, List(newSongs.size) { null })
+                _playerUiState.update { it.copy(currentPlaybackQueue = newSongs.toPlaybackQueue()) }
+                val controller = mediaController
+                if (controller != null && savedDetail.trackCount > 0) {
+                    val items = newSongs.map { buildPlaybackMediaItem(it) }
+                    controller.setMediaItems(items, 0, 0L)
+                    controller.prepare()
+                }
+            }
         }
     }
 
@@ -5736,13 +6169,43 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun dismissPlaylistAndShowUndo() {
+        val state = _playerUiState.value
+        if (state.currentQueueIsLocked) {
+            val activeId = state.currentQueueId
+            viewModelScope.launch {
+                multiQueueCoordinator.guardQueueMutation(
+                    queueId = activeId,
+                    actionLabel = "dismiss the player"
+                ) { targetQueueId ->
+                    if (targetQueueId == activeId) {
+                        dismissPlaylistAndShowUndo()
+                    }
+                }
+            }
+            return
+        }
+        val activeSummary = activeQueueSummary.value
+        val savedDescriptor = if (state.currentQueueId.isNotBlank()) {
+            QueueContextDescriptor(
+                queueId = state.currentQueueId,
+                title = state.currentQueueSourceName.ifBlank { activeSummary?.title ?: "All Songs" },
+                sourceType = state.currentQueueSourceType,
+                contextRef = activeSummary?.contextRef,
+                playlistId = activeSummary?.playlistId,
+                defaultSyncMode = activeSummary?.syncMode,
+            )
+        } else {
+            null
+        }
         setMiniPlayerDismissing(false)
         playlistDismissUndoStateHolder.dismissPlaylistAndShowUndo(
             scope = viewModelScope,
             currentSong = playbackStateHolder.stablePlayerState.value.currentSong,
-            queue = _playerUiState.value.currentPlaybackQueue,
-            queueName = _playerUiState.value.currentQueueSourceName,
+            queue = state.currentPlaybackQueue,
+            queueName = state.currentQueueSourceName,
             position = playbackStateHolder.currentPosition.value,
+            queueDescriptor = savedDescriptor,
+            playlistId = activeSummary?.playlistId,
             getUiState = { _playerUiState.value },
             updateUiState = { mutation -> _playerUiState.update(mutation) },
             disconnectRemoteIfNeeded = {},
@@ -5777,8 +6240,14 @@ class PlayerViewModel @Inject constructor(
             scope = viewModelScope,
             getUiState = { _playerUiState.value },
             updateUiState = { mutation -> _playerUiState.update(mutation) },
-            playSongs = { songs, startSong, queueName ->
-                playSongs(songs, startSong, queueName)
+            playSongs = { songs, startSong, queueName, playlistId, descriptor ->
+                playSongs(
+                    songsToPlay = songs,
+                    startSong = startSong,
+                    queueName = queueName,
+                    playlistId = playlistId,
+                    queueDescriptor = descriptor,
+                )
             },
             seekTo = { position -> mediaController?.seekTo(position) },
             setSheetVisible = { _isSheetVisible.value = it },

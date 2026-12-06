@@ -53,12 +53,7 @@ class BarWidget4x1 : GlanceAppWidget() {
         context: Context
     ) {
         val title = playerInfo.songTitle.ifEmpty { "MusicLi" }
-        val baseArtist = playerInfo.artistName.ifEmpty { "Tap to open" }
-        val artist = if (playerInfo.songTitle.isNotEmpty() && playerInfo.queueSourceName.isNotBlank()) {
-            "$baseArtist • ${playerInfo.queueSourceName}"
-        } else {
-            baseArtist
-        }
+        val artist = playerInfo.artistName.ifEmpty { "Tap to open" }
         val isPlaying = playerInfo.isPlaying
         val albumArtBitmapData = playerInfo.albumArtBitmapData
         val albumArtUri = playerInfo.albumArtUri
@@ -109,14 +104,27 @@ class BarWidget4x1 : GlanceAppWidget() {
                         maxLines = 1
                     )
                     Spacer(GlanceModifier.height(2.dp))
-                    Text(
-                        text = artist,
-                        style = TextStyle(
-                            fontSize = 12.sp,
-                            color = colors.artist
-                        ),
-                        maxLines = 1
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = artist,
+                            style = TextStyle(
+                                fontSize = 12.sp,
+                                color = colors.artist
+                            ),
+                            maxLines = 1,
+                            modifier = GlanceModifier.defaultWeight(),
+                        )
+                        if (playerInfo.songTitle.isNotEmpty() && playerInfo.queueSourceName.isNotBlank()) {
+                            Spacer(GlanceModifier.width(6.dp))
+                            WidgetQueueSourcePill(
+                                context = context,
+                                queueSourceName = playerInfo.queueSourceName,
+                                sourceTypeKey = playerInfo.queueSourceType,
+                                backgroundColor = colors.prevNextBackground,
+                                contentColor = colors.prevNextIcon,
+                            )
+                        }
+                    }
                 }
 
                 Spacer(GlanceModifier.width(8.dp))

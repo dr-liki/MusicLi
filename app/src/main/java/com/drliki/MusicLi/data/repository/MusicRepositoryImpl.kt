@@ -1241,4 +1241,14 @@ class MusicRepositoryImpl @Inject constructor(
             musicDao.getSongIdByContentUri(contentUri)
         }
 
+    override suspend fun resolvePlaylistSongsForQueue(playlistId: String): List<Song>? =
+        withContext(Dispatchers.IO) {
+            val playlist = playlistPreferencesRepository.userPlaylistsFlow.first()
+                .firstOrNull { it.id == playlistId }
+                ?: return@withContext null
+            if (playlist.songIds.isEmpty()) return@withContext emptyList()
+            val byId = getSongsByIdsOnce(playlist.songIds).associateBy { it.id }
+            playlist.songIds.mapNotNull { id -> byId[id] }
+        }
+
 }

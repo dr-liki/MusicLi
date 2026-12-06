@@ -76,6 +76,7 @@ class PlaybackQueuesModuleHandlerTest {
                 currentIndex = 1,
                 currentPositionMs = 15_000L,
                 isPinned = true,
+                playbackSpeed = 1.5f,
             ),
             songs = listOf(songOne, songTwo),
             originalSongs = listOf(songOne, songTwo),
@@ -122,5 +123,6 @@ class PlaybackQueuesModuleHandlerTest {
         assertEquals("42", restored.summary.currentMediaId)
         assertEquals(15_000L, restored.summary.currentPositionMs)
         assertTrue(restored.summary.isPinned)
+        assertEquals(1.5f, restored.summary.playbackSpeed)
     }
 }

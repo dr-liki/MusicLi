@@ -4,9 +4,12 @@ import android.content.Context
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
+import androidx.glance.ColorFilter
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
 import androidx.glance.GlanceTheme
+import androidx.glance.Image
+import androidx.glance.ImageProvider
 import androidx.glance.LocalSize
 import androidx.glance.action.actionStartActivity
 import androidx.glance.action.clickable
@@ -29,6 +32,7 @@ import androidx.glance.layout.padding
 import androidx.glance.layout.size
 import androidx.glance.layout.width
 import com.drliki.MusicLi.MainActivity
+import com.drliki.MusicLi.R
 import com.drliki.MusicLi.data.model.PlayerInfo
 
 class GridWidget2x2 : GlanceAppWidget() {
@@ -86,16 +90,39 @@ class GridWidget2x2 : GlanceAppWidget() {
                             .defaultWeight()
                             .fillMaxWidth()
                     ) {
-                        AlbumArtImage(
+                        Box(
                             modifier = GlanceModifier
                                 .defaultWeight()
                                 .fillMaxHeight(),
-                            bitmapData = albumArtBitmapData,
-                            albumArtUri = albumArtUri,
-                            size = albumArtSize,
-                            context = context,
-                            cornerRadius = itemCornerRadius
-                        )
+                            contentAlignment = Alignment.BottomStart,
+                        ) {
+                            AlbumArtImage(
+                                modifier = GlanceModifier.fillMaxSize(),
+                                bitmapData = albumArtBitmapData,
+                                albumArtUri = albumArtUri,
+                                size = albumArtSize,
+                                context = context,
+                                cornerRadius = itemCornerRadius
+                            )
+                            if (playerInfo.songTitle.isNotEmpty() && playerInfo.queueSourceName.isNotBlank()) {
+                                Box(
+                                    modifier = GlanceModifier
+                                        .padding(4.dp)
+                                        .size(22.dp)
+                                        .background(colors.prevNextBackground)
+                                        .cornerRadius(99.dp)
+                                        .clickable(openQueueSwitcherGlanceAction(context)),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Image(
+                                        provider = ImageProvider(queueSourceDrawableRes(playerInfo.queueSourceType)),
+                                        contentDescription = context.getString(R.string.widget_switch_queue_cd),
+                                        modifier = GlanceModifier.size(13.dp),
+                                        colorFilter = ColorFilter.tint(colors.prevNextIcon),
+                                    )
+                                }
+                            }
+                        }
 
                         Spacer(GlanceModifier.width(6.dp))
 

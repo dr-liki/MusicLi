@@ -2,6 +2,7 @@ package com.drliki.MusicLi.presentation.components.queue
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -15,22 +16,25 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.CallSplit
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CleaningServices
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.FilterNone
 import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.PlaylistPlay
 import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -58,11 +62,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.drliki.MusicLi.R
 import com.drliki.MusicLi.data.model.ExploreSearchTapBehavior
 import com.drliki.MusicLi.data.model.PlaybackQueueSummary
 import com.drliki.MusicLi.data.model.QueueFinishAction
@@ -74,6 +81,7 @@ import com.drliki.MusicLi.presentation.components.MusicLiDialog
 import com.drliki.MusicLi.presentation.components.SaveQueueAsPlaylistSheet
 import com.drliki.MusicLi.presentation.viewmodel.PlayerViewModel
 import com.drliki.MusicLi.presentation.viewmodel.PlaylistViewModel
+import com.drliki.MusicLi.presentation.viewmodel.SplitQueueDialogRequest
 import com.drliki.MusicLi.presentation.viewmodel.TargetQueuePickerRequest
 import com.drliki.MusicLi.ui.theme.RoundedSans
 import kotlinx.collections.immutable.toImmutableList
@@ -93,6 +101,8 @@ fun MultiQueueOverlaysHost(
     val showSwitcher by playerViewModel.showQueueSwitcherSheet.collectAsStateWithLifecycle()
     val targetPicker by playerViewModel.targetQueuePickerRequest.collectAsStateWithLifecycle()
     val newQueueRequest by playerViewModel.newQueueDialogRequest.collectAsStateWithLifecycle()
+    val splitQueueRequest by playerViewModel.splitQueueDialogRequest.collectAsStateWithLifecycle()
+    val unpinEvictRequest by playerViewModel.unpinEvictConfirmRequest.collectAsStateWithLifecycle()
     val lockPrompt by playerViewModel.queueLockPrompt.collectAsStateWithLifecycle()
     val exploreSearchSong by playerViewModel.exploreSearchTapSong.collectAsStateWithLifecycle()
 
@@ -100,15 +110,20 @@ fun MultiQueueOverlaysHost(
     var optionsTarget by remember { mutableStateOf<PlaybackQueueSummary?>(null) }
     var savePlaylistSongs by remember { mutableStateOf<Pair<String, List<Song>>?>(null) }
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
 
     if (showSwitcher) {
         QueueSwitcherBottomSheet(
             queues = allQueues,
             activeQueueId = playerUiState.currentQueueId,
             onDismiss = playerViewModel::dismissQueueSwitcher,
-            onResumeQueue = { queue -> playerViewModel.resumeQueue(queue.queueId) },
+            onResumeQueue = { queue ->
+                playerViewModel.resumeQueue(queue.queueId)
+                playerViewModel.dismissQueueSwitcher()
+            },
             onPeekQueue = { queue ->
                 playerViewModel.peekQueue(queue.queueId)
+                playerViewModel.dismissQueueSwitcher()
                 playerViewModel.openQueueFromHome()
             },
             onCreateNewQueue = { playerViewModel.openNewQueueDialog() },
@@ -116,6 +131,15 @@ fun MultiQueueOverlaysHost(
             onToggleLock = { queue -> playerViewModel.toggleLockQueue(queue.queueId) },
             onRenameQueue = { queue -> renameTarget = queue },
             onDuplicateQueue = { queue -> playerViewModel.duplicateQueue(queue.queueId) },
+            onSplitFromCurrent = { queue ->
+                playerViewModel.openSplitQueueDialog(
+                    sourceQueueId = queue.queueId,
+                    sourceTitle = queue.title,
+                    splitIndex = queue.safeCurrentIndex,
+                    includeSplitTrack = true,
+                    defaultTitle = context.getString(R.string.queue_split_part_suffix, queue.title),
+                )
+            },
             onMergeQueue = { queue ->
                 playerViewModel.requestMergeQueue(queue.queueId, queue.title)
             },
@@ -200,6 +224,41 @@ fun MultiQueueOverlaysHost(
             },
             defaultPlayImmediately = req.playImmediately,
         )
+    }
+
+    splitQueueRequest?.let { req ->
+        SplitQueueDialog(
+            request = req,
+            totalSourceTracks = allQueues.firstOrNull { it.queueId == req.sourceQueueId }?.trackCount ?: (req.splitIndex + 1),
+            onDismiss = playerViewModel::dismissSplitQueueDialog,
+            onConfirm = { newTitle, removeFromSource ->
+                playerViewModel.splitQueueFromTrack(
+                    sourceQueueId = req.sourceQueueId,
+                    splitIndex = req.splitIndex,
+                    includeSplitTrack = req.includeSplitTrack,
+                    newTitle = newTitle,
+                    removeFromSource = removeFromSource,
+                )
+            },
+        )
+    }
+
+    unpinEvictRequest?.let { req ->
+        MusicLiDialog(
+            onDismissRequest = playerViewModel::dismissUnpinEvictConfirm,
+            icon = Icons.Rounded.DeleteOutline,
+            title = stringResource(R.string.unpin_evict_dialog_title, req.queueTitle),
+            confirmText = stringResource(R.string.unpin_evict_confirm),
+            onConfirm = { playerViewModel.confirmUnpinQueue(req.queueId) },
+            dismissText = stringResource(R.string.cancel),
+            onDismiss = playerViewModel::dismissUnpinEvictConfirm,
+        ) {
+            Text(
+                text = stringResource(R.string.unpin_evict_dialog_body),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 
     renameTarget?.let { queue ->
@@ -309,9 +368,13 @@ private fun TargetQueuePickerBottomSheet(
     }
 
     val headerTitle = when (request) {
-        is TargetQueuePickerRequest.AddSongs -> "Add to queue..."
+        is TargetQueuePickerRequest.AddSongs -> stringResource(R.string.queue_target_picker_add_title)
         is TargetQueuePickerRequest.MoveOrCopyFromQueue ->
-            if (request.removeFromSource) "Move to queue..." else "Copy to queue..."
+            if (request.removeFromSource) {
+                stringResource(R.string.queue_target_picker_move_title)
+            } else {
+                stringResource(R.string.queue_target_picker_copy_title)
+            }
         is TargetQueuePickerRequest.MergeIntoTarget -> "Merge \"${request.sourceTitle}\" into..."
     }
 
@@ -321,39 +384,44 @@ private fun TargetQueuePickerBottomSheet(
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(max = maxSheetH)
-                .padding(bottom = navBottom + 16.dp)
+        Box(
+            modifier = Modifier.fillMaxWidth(),
+            contentAlignment = Alignment.TopCenter,
         ) {
-            Row(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                    .widthIn(max = 560.dp)
+                    .heightIn(max = maxSheetH)
+                    .padding(bottom = navBottom + 16.dp)
             ) {
-                Text(
-                    text = headerTitle,
-                    style = MaterialTheme.typography.titleLarge.copy(
-                        fontFamily = RoundedSans,
-                        fontWeight = FontWeight.Bold
-                    ),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                FilledTonalButton(
-                    onClick = onCreateNewQueueAndApply,
-                    shape = CircleShape,
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("New Queue")
+                    Text(
+                        text = headerTitle,
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            fontFamily = RoundedSans,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    FilledTonalButton(
+                        onClick = onCreateNewQueueAndApply,
+                        shape = CircleShape,
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
+                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(stringResource(R.string.action_new_queue))
+                    }
                 }
-            }
 
             if (request !is TargetQueuePickerRequest.MergeIntoTarget) {
                 Spacer(Modifier.height(10.dp))
@@ -445,8 +513,8 @@ private fun TargetQueuePickerBottomSheet(
                                     if (queue.isLocked) {
                                         Icon(
                                             Icons.Rounded.Lock,
-                                            contentDescription = "Locked",
-                                            tint = MaterialTheme.colorScheme.tertiary,
+                                            contentDescription = stringResource(R.string.cd_queue_locked),
+                                            tint = QueueSemanticPalette.lockedTint(),
                                             modifier = Modifier.size(14.dp)
                                         )
                                     }
@@ -463,6 +531,7 @@ private fun TargetQueuePickerBottomSheet(
                     }
                 }
             }
+        }
         }
     }
 }
@@ -521,7 +590,7 @@ private fun NewQueueDialog(
 }
 
 @Composable
-private fun RenameQueueDialog(
+fun RenameQueueDialog(
     initialTitle: String,
     onDismiss: () -> Unit,
     onConfirm: (String) -> Unit,
@@ -549,7 +618,7 @@ private fun RenameQueueDialog(
 }
 
 @Composable
-private fun QueueOptionsDialog(
+fun QueueOptionsDialog(
     queue: PlaybackQueueSummary,
     allQueues: List<PlaybackQueueSummary>,
     onDismiss: () -> Unit,
@@ -565,13 +634,19 @@ private fun QueueOptionsDialog(
 
     MusicLiDialog(
         onDismissRequest = onDismiss,
-        title = "Queue options",
-        confirmText = "Apply",
+        title = stringResource(R.string.action_queue_options),
+        confirmText = stringResource(R.string.apply),
         onConfirm = { onSave(syncMode, finishAction, chainTargetId) },
-        dismissText = "Cancel",
+        dismissText = stringResource(R.string.cancel),
         onDismiss = onDismiss,
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 420.dp)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
             if (supportsSyncMode) {
                 Row(
                     modifier = Modifier
@@ -609,8 +684,18 @@ private fun QueueOptionsDialog(
                 HorizontalDivider()
             }
 
-            Text("When queue finishes (Repeat off)", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+            Text(
+                text = stringResource(R.string.setcat_queue_finish_action_label),
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold
+            )
             QueueFinishAction.entries.forEach { action ->
+                val actionDesc = when (action) {
+                    QueueFinishAction.STOP -> stringResource(R.string.setcat_finish_stop_desc)
+                    QueueFinishAction.CHAIN_NEXT_QUEUE -> stringResource(R.string.setcat_finish_chain_desc)
+                    QueueFinishAction.CONTINUE_SMART_MIX -> stringResource(R.string.setcat_finish_smart_mix_desc)
+                    QueueFinishAction.CONTINUE_ALL_SONGS -> stringResource(R.string.setcat_finish_all_songs_desc)
+                }
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -621,13 +706,26 @@ private fun QueueOptionsDialog(
                 ) {
                     RadioButton(selected = finishAction == action, onClick = { finishAction = action })
                     Spacer(Modifier.width(6.dp))
-                    Text(action.displayLabel, style = MaterialTheme.typography.bodyMedium)
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(action.displayLabel, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                        Text(
+                            text = actionDesc,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
 
             if (finishAction == QueueFinishAction.CHAIN_NEXT_QUEUE && chainCandidates.isNotEmpty()) {
-                Text("Target queue (optional)", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                chainCandidates.take(6).forEach { target ->
+                Text(
+                    text = "Target queue (optional)",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                chainCandidates.forEach { target ->
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -653,6 +751,67 @@ private fun QueueOptionsDialog(
                         )
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SplitQueueDialog(
+    request: SplitQueueDialogRequest,
+    totalSourceTracks: Int,
+    onDismiss: () -> Unit,
+    onConfirm: (newTitle: String, removeFromSource: Boolean) -> Unit,
+) {
+    val defaultName = request.defaultTitle.ifBlank {
+        stringResource(R.string.queue_split_part_suffix, request.sourceTitle)
+    }
+    var title by rememberSaveable(request) { mutableStateOf(defaultName) }
+    var removeFromSource by rememberSaveable(request) { mutableStateOf(true) }
+    val splitCount = (totalSourceTracks - request.splitIndex - if (request.includeSplitTrack) 0 else 1).coerceAtLeast(1)
+
+    MusicLiDialog(
+        onDismissRequest = onDismiss,
+        icon = Icons.Rounded.CallSplit,
+        title = stringResource(R.string.split_queue_dialog_title),
+        confirmText = stringResource(R.string.split_queue_confirm),
+        confirmEnabled = title.isNotBlank(),
+        onConfirm = { onConfirm(title.trim(), removeFromSource) },
+        dismissText = stringResource(R.string.cancel),
+        onDismiss = onDismiss,
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(
+                text = stringResource(
+                    R.string.split_queue_dialog_subtitle,
+                    request.splitIndex + if (request.includeSplitTrack) 1 else 2,
+                    splitCount
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            OutlinedTextField(
+                value = title,
+                onValueChange = { title = it },
+                label = { Text(stringResource(R.string.split_queue_name_label)) },
+                singleLine = true,
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable { removeFromSource = !removeFromSource }
+                    .padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Checkbox(checked = removeFromSource, onCheckedChange = { removeFromSource = it })
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = stringResource(R.string.split_queue_remove_from_source, request.sourceTitle),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
             }
         }
     }
@@ -735,6 +894,7 @@ fun QueueToolsBottomSheet(
     onReverse: () -> Unit,
     onDeduplicate: () -> Unit,
     onClearPlayed: () -> Unit,
+    onSplitRemaining: (() -> Unit)? = null,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -745,63 +905,81 @@ fun QueueToolsBottomSheet(
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(bottom = navBottom + 20.dp)
+        Box(
+            modifier = Modifier.fillMaxWidth(),
+            contentAlignment = Alignment.TopCenter,
         ) {
-            Text(
-                text = "Sort & clean up queue",
-                style = MaterialTheme.typography.titleLarge.copy(
-                    fontFamily = RoundedSans,
-                    fontWeight = FontWeight.Bold
-                ),
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp)
-            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 560.dp)
+                    .verticalScroll(rememberScrollState())
+                    .padding(bottom = navBottom + 20.dp)
+            ) {
+                Text(
+                    text = stringResource(R.string.action_queue_tools),
+                    style = MaterialTheme.typography.titleLarge.copy(
+                        fontFamily = RoundedSans,
+                        fontWeight = FontWeight.Bold
+                    ),
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp)
+                )
 
-            ListItem(
-                headlineContent = { Text("Clear already-played tracks") },
-                supportingContent = { Text("Remove tracks before the current song") },
-                leadingContent = { Icon(Icons.Rounded.CleaningServices, contentDescription = null) },
-                modifier = Modifier.clickable {
-                    onClearPlayed()
-                    onDismiss()
+                if (onSplitRemaining != null) {
+                    ListItem(
+                        headlineContent = { Text(stringResource(R.string.queue_tools_split_remaining)) },
+                        leadingContent = { Icon(Icons.Rounded.CallSplit, contentDescription = null) },
+                        modifier = Modifier.clickable {
+                            onDismiss()
+                            onSplitRemaining()
+                        }
+                    )
                 }
-            )
-            ListItem(
-                headlineContent = { Text("Remove duplicate tracks") },
-                leadingContent = { Icon(Icons.Rounded.FilterNone, contentDescription = null) },
-                modifier = Modifier.clickable {
-                    onDeduplicate()
-                    onDismiss()
-                }
-            )
-            ListItem(
-                headlineContent = { Text("Reverse queue order") },
-                leadingContent = { Icon(Icons.Rounded.SwapVert, contentDescription = null) },
-                modifier = Modifier.clickable {
-                    onReverse()
-                    onDismiss()
-                }
-            )
 
-            HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-
-            Text(
-                text = "Sort queue by",
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)
-            )
-            QueueSortOption.entries.forEach { option ->
                 ListItem(
-                    headlineContent = { Text(option.displayLabel) },
-                    leadingContent = { Icon(Icons.AutoMirrored.Rounded.Sort, contentDescription = null) },
+                    headlineContent = { Text(stringResource(R.string.queue_tools_clear_played_title)) },
+                    supportingContent = { Text(stringResource(R.string.queue_tools_clear_played_subtitle)) },
+                    leadingContent = { Icon(Icons.Rounded.CleaningServices, contentDescription = null) },
                     modifier = Modifier.clickable {
-                        onSort(option)
+                        onClearPlayed()
                         onDismiss()
                     }
                 )
+                ListItem(
+                    headlineContent = { Text(stringResource(R.string.queue_tools_deduplicate)) },
+                    leadingContent = { Icon(Icons.Rounded.FilterNone, contentDescription = null) },
+                    modifier = Modifier.clickable {
+                        onDeduplicate()
+                        onDismiss()
+                    }
+                )
+                ListItem(
+                    headlineContent = { Text(stringResource(R.string.queue_tools_reverse)) },
+                    leadingContent = { Icon(Icons.Rounded.SwapVert, contentDescription = null) },
+                    modifier = Modifier.clickable {
+                        onReverse()
+                        onDismiss()
+                    }
+                )
+
+                HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+
+                Text(
+                    text = stringResource(R.string.queue_tools_sort_by),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)
+                )
+                QueueSortOption.entries.forEach { option ->
+                    ListItem(
+                        headlineContent = { Text(option.displayLabel) },
+                        leadingContent = { Icon(Icons.AutoMirrored.Rounded.Sort, contentDescription = null) },
+                        modifier = Modifier.clickable {
+                            onSort(option)
+                            onDismiss()
+                        }
+                    )
+                }
             }
         }
     }

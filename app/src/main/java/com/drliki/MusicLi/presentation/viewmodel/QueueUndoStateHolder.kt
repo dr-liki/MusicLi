@@ -3,6 +3,7 @@ package com.drliki.MusicLi.presentation.viewmodel
 import androidx.media3.session.MediaController
 import com.drliki.MusicLi.data.model.Song
 import com.drliki.MusicLi.utils.MediaItemBuilder
+import com.drliki.MusicLi.utils.QueueUtils
 import dagger.hilt.android.scopes.ViewModelScoped
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
@@ -18,23 +19,37 @@ class QueueUndoStateHolder @Inject constructor() {
         scope: CoroutineScope,
         mediaController: MediaController?,
         songId: String,
+        exactIndex: Int = -1,
         getUiState: () -> PlayerUiState,
         updateUiState: (((PlayerUiState) -> PlayerUiState) -> Unit),
     ) {
         val controller = mediaController ?: return
-        
-        var indexToRemove = -1
-        for (i in 0 until controller.mediaItemCount) {
-            if (controller.getMediaItemAt(i).mediaId == songId) {
-                indexToRemove = i
-                break
+        val currentQueue = getUiState().currentPlaybackQueue
+
+        val indexToRemove = if (
+            exactIndex in 0 until controller.mediaItemCount &&
+            controller.getMediaItemAt(exactIndex).mediaId == songId
+        ) {
+            exactIndex
+        } else {
+            var found = -1
+            for (i in 0 until controller.mediaItemCount) {
+                if (controller.getMediaItemAt(i).mediaId == songId) {
+                    found = i
+                    break
+                }
             }
+            found
         }
-        
+
         if (indexToRemove == -1) return
 
-        val currentQueue = getUiState().currentPlaybackQueue
-        val removedSong = currentQueue.find { it.id == songId } ?: return
+        val removedSong = currentQueue.getOrNull(indexToRemove)?.takeIf { it.id == songId }
+            ?: currentQueue.find { it.id == songId }
+            ?: return
+        val removedPlaylistId = runCatching {
+            controller.getMediaItemAt(indexToRemove).mediaMetadata.extras?.getString("playlist_id")
+        }.getOrNull()
 
         controller.removeMediaItem(indexToRemove)
 
@@ -42,7 +57,9 @@ class QueueUndoStateHolder @Inject constructor() {
             it.copy(
                 showQueueItemUndoBar = true,
                 lastRemovedQueueSong = removedSong,
-                lastRemovedQueueIndex = indexToRemove
+                lastRemovedQueueIndex = indexToRemove,
+                lastRemovedQueueId = "",
+                dismissedPlaylistId = removedPlaylistId,
             )
         }
 
@@ -72,7 +89,10 @@ class QueueUndoStateHolder @Inject constructor() {
         if (index < 0) return
 
         mediaController?.let { controller ->
-            val mediaItem = MediaItemBuilder.build(song)
+            val mediaItem = MediaItemBuilder.withPlaylistId(
+                MediaItemBuilder.build(song),
+                uiState.dismissedPlaylistId
+            )
             val insertAt = index.coerceAtMost(controller.mediaItemCount)
             controller.addMediaItem(insertAt, mediaItem)
         }
@@ -88,7 +108,9 @@ class QueueUndoStateHolder @Inject constructor() {
             it.copy(
                 showQueueItemUndoBar = false,
                 lastRemovedQueueSong = null,
-                lastRemovedQueueIndex = -1
+                lastRemovedQueueIndex = -1,
+                lastRemovedQueueId = "",
+                dismissedPlaylistId = null,
             )
         }
     }

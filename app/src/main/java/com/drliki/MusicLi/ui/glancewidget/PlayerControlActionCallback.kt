@@ -38,6 +38,14 @@ class PlayerControlActionCallback : ActionCallback {
                     Timber.tag(TAG).w("PLAY_FROM_QUEUE action received but no songId found.")
                     return
                 }
+            } else if (action == PlayerActions.SWITCH_QUEUE) {
+                val queueId = parameters[PlayerActions.queueIdKey]
+                if (!queueId.isNullOrBlank()) {
+                    putExtra(PlayerActions.EXTRA_QUEUE_ID, queueId)
+                } else {
+                    Timber.tag(TAG).w("SWITCH_QUEUE action received but no queueId found.")
+                    return
+                }
             }
         }
 
@@ -81,11 +89,14 @@ class PlayerControlActionCallback : ActionCallback {
 object PlayerActions {
     val key = ActionParameters.Key<String>("playerActionKey_v1")
     val songIdKey = ActionParameters.Key<Long>("songIdKey_v1")
+    val queueIdKey = ActionParameters.Key<String>("queueIdKey_v1")
+    const val EXTRA_QUEUE_ID = "queue_id"
     const val PLAY_PAUSE = "com.drliki.MusicLi.ACTION_WIDGET_PLAY_PAUSE"
     const val NEXT = "com.drliki.MusicLi.ACTION_WIDGET_NEXT"
     const val PREVIOUS = "com.drliki.MusicLi.ACTION_WIDGET_PREVIOUS"
     const val FAVORITE = "com.drliki.MusicLi.ACTION_WIDGET_FAVORITE"
     const val PLAY_FROM_QUEUE = "com.drliki.MusicLi.ACTION_WIDGET_PLAY_FROM_QUEUE"
+    const val SWITCH_QUEUE = "com.drliki.MusicLi.ACTION_WIDGET_SWITCH_QUEUE"
     const val SHUFFLE = "com.drliki.MusicLi.ACTION_WIDGET_SHUFFLE"
     const val REPEAT = "com.drliki.MusicLi.ACTION_WIDGET_REPEAT"
 }

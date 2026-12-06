@@ -349,4 +349,9 @@ interface MusicRepository {
      * sessions where `Song.id` is a non-numeric source-specific string.
      */
     suspend fun getSongIdByContentUri(contentUri: String): Long?
+
+    /**
+     * Resolves ordered tracks for a local user playlist ID for Live Sync queue reconciliation.
+     */
+    suspend fun resolvePlaylistSongsForQueue(playlistId: String): List<Song>? = null
 }

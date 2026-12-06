@@ -1,8 +1,5 @@
 package com.drliki.MusicLi.presentation.screens
 
-import com.drliki.MusicLi.data.model.QueueKey
-import com.drliki.MusicLi.presentation.components.queue.QueueResumePill
-
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -121,8 +118,12 @@ import com.drliki.MusicLi.data.explore.ExploreDownloadItem
 import com.drliki.MusicLi.data.explore.ExploreDownloadStatus
 import com.drliki.MusicLi.data.explore.ExplorePlaylist
 import com.drliki.MusicLi.data.explore.ExploreSong
+import com.drliki.MusicLi.data.model.PlaybackQueueSummary
+import com.drliki.MusicLi.data.model.QueueContextDescriptor
+import com.drliki.MusicLi.data.model.QueueKey
 import com.drliki.MusicLi.presentation.components.MiniPlayerHeight
 import com.drliki.MusicLi.presentation.components.SongInfoBottomSheet
+import com.drliki.MusicLi.presentation.components.queue.QueueResumePill
 import com.drliki.MusicLi.presentation.components.rememberModalSheetState
 import com.drliki.MusicLi.presentation.viewmodel.ExploreDetailState
 import com.drliki.MusicLi.presentation.viewmodel.ExploreFilterTab
@@ -260,28 +261,34 @@ fun ExploreScreen(
     val activeDownloadCount = downloads.count {
         it.status == ExploreDownloadStatus.QUEUED || it.status == ExploreDownloadStatus.DOWNLOADING
     }
+    val activeQueueId = activeQueueSummary?.queueId ?: ""
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
-    val streamSongs: (List<ExploreSong>, ExploreSong, String) -> Unit = { queue, startSong, queueName ->
-        scope.launch {
-            val kbps = exploreViewModel.currentPreferredBitrateKbps()
-            val resolvedStart = exploreViewModel.resolvePlayableSong(startSong)
-            val resolvedQueue = exploreViewModel.resolvePlayableQueue(queue)
-            val playerSongs = (if (resolvedQueue.isNotEmpty()) resolvedQueue else listOf(resolvedStart))
-                .filter { it.selectStreamUrl(kbps) != null }
-                .map { it.toPlayerSong(kbps) }
-            val startPlayerSong = playerSongs.firstOrNull { it.id == "saavn_${resolvedStart.id}" }
-                ?: resolvedStart.toPlayerSong(kbps)
-            if (startPlayerSong.contentUriString.isNotBlank()) {
-                playerViewModel.showAndPlaySong(
-                    song = startPlayerSong,
-                    contextSongs = if (playerSongs.isNotEmpty()) playerSongs else listOf(startPlayerSong),
-                    queueName = queueName,
-                    queueDescriptor = QueueKey.exploreDescriptor("Explore"),
-                )
+    val streamSongsWithDescriptor: (List<ExploreSong>, ExploreSong, String, QueueContextDescriptor) -> Unit =
+        { queue, startSong, queueName, descriptor ->
+            scope.launch {
+                val kbps = exploreViewModel.currentPreferredBitrateKbps()
+                val resolvedStart = exploreViewModel.resolvePlayableSong(startSong)
+                val resolvedQueue = exploreViewModel.resolvePlayableQueue(queue)
+                val playerSongs = (if (resolvedQueue.isNotEmpty()) resolvedQueue else listOf(resolvedStart))
+                    .filter { it.selectStreamUrl(kbps) != null }
+                    .map { it.toPlayerSong(kbps) }
+                val startPlayerSong = playerSongs.firstOrNull { it.id == "saavn_${resolvedStart.id}" }
+                    ?: resolvedStart.toPlayerSong(kbps)
+                if (startPlayerSong.contentUriString.isNotBlank()) {
+                    playerViewModel.showAndPlaySong(
+                        song = startPlayerSong,
+                        contextSongs = if (playerSongs.isNotEmpty()) playerSongs else listOf(startPlayerSong),
+                        queueName = queueName,
+                        queueDescriptor = descriptor,
+                    )
+                }
             }
         }
+
+    val streamSongs: (List<ExploreSong>, ExploreSong, String) -> Unit = { queue, startSong, queueName ->
+        streamSongsWithDescriptor(queue, startSong, queueName, QueueKey.exploreDescriptor("Explore"))
     }
 
     val enqueueSong: (ExploreSong, Boolean) -> Unit = { song, playNext ->
@@ -290,12 +297,48 @@ fun ExploreScreen(
             val resolved = exploreViewModel.resolvePlayableSong(song)
             val playerSong = resolved.toPlayerSong(kbps)
             if (playerSong.contentUriString.isNotBlank()) {
-                if (playNext) {
-                    playerViewModel.addSongNextToQueue(playerSong)
-                    playerViewModel.sendToast(context.getString(R.string.toast_playing_next))
-                } else {
-                    playerViewModel.addSongToQueue(playerSong)
-                    playerViewModel.sendToast(context.getString(R.string.toast_added_to_queue))
+                val exploreQueueId = QueueKey.explore()
+                val currentActiveId = playerViewModel.playerUiState.value.currentQueueId
+                when {
+                    currentActiveId == exploreQueueId -> {
+                        if (playNext) {
+                            playerViewModel.addSongNextToQueue(playerSong)
+                            playerViewModel.sendToast(context.getString(R.string.toast_playing_next))
+                        } else {
+                            playerViewModel.addSongToQueue(playerSong)
+                            playerViewModel.sendToast(context.getString(R.string.toast_added_to_queue))
+                        }
+                    }
+                    currentActiveId.isBlank() -> {
+                        playerViewModel.showAndPlaySong(
+                            song = playerSong,
+                            contextSongs = listOf(playerSong),
+                            queueName = "Explore",
+                            queueDescriptor = QueueKey.exploreDescriptor("Explore"),
+                        )
+                    }
+                    allQueues.any { it.queueId == exploreQueueId } -> {
+                        playerViewModel.addSongsToSpecificQueue(
+                            targetQueueId = exploreQueueId,
+                            songs = listOf(playerSong),
+                            playNext = playNext,
+                        )
+                    }
+                    else -> {
+                        playerViewModel.multiQueueCoordinator.multiQueueRepository.saveOrUpdateQueue(
+                            descriptor = QueueKey.exploreDescriptor("Explore"),
+                            activeSongs = listOf(playerSong),
+                            originalSongs = listOf(playerSong),
+                            currentIndex = 0,
+                            currentPositionMs = 0L,
+                            markActive = false,
+                        )
+                        playerViewModel.sendToast(
+                            context.getString(
+                                if (playNext) R.string.toast_playing_next else R.string.toast_added_to_queue
+                            )
+                        )
+                    }
                 }
             }
         }
@@ -836,8 +879,22 @@ fun ExploreScreen(
                 detailState = detailState,
                 downloads = downloads,
                 downloadedIds = downloadedIds,
-                onStreamSong = { list, song, name ->
-                    streamSongs(list, song, name)
+                allQueues = allQueues,
+                activeQueueId = activeQueueId,
+                onStreamSong = { list, song, name, descriptor ->
+                    streamSongsWithDescriptor(list, song, name, descriptor)
+                },
+                onResumeSavedQueue = { summary, rawSongs ->
+                    scope.launch {
+                        val kbps = exploreViewModel.currentPreferredBitrateKbps()
+                        val resolved = exploreViewModel.resolvePlayableQueue(rawSongs)
+                            .filter { it.selectStreamUrl(kbps) != null }
+                            .map { it.toPlayerSong(kbps) }
+                        playerViewModel.resumeQueue(
+                            queueId = summary.queueId,
+                            latestContextSongs = resolved.ifEmpty { null },
+                        )
+                    }
                 },
                 onDownloadSong = { song, folder -> exploreViewModel.downloadSong(song, folder) },
                 onDownloadAll = { name, songs -> exploreViewModel.downloadCollection(name, songs) },
@@ -1603,7 +1660,10 @@ private fun ExploreDetailSheetContent(
     detailState: ExploreDetailState,
     downloads: List<ExploreDownloadItem>,
     downloadedIds: Set<String>,
-    onStreamSong: (List<ExploreSong>, ExploreSong, String) -> Unit,
+    allQueues: List<PlaybackQueueSummary>,
+    activeQueueId: String,
+    onStreamSong: (List<ExploreSong>, ExploreSong, String, QueueContextDescriptor) -> Unit,
+    onResumeSavedQueue: (PlaybackQueueSummary, List<ExploreSong>) -> Unit,
     onDownloadSong: (ExploreSong, String?) -> Unit,
     onDownloadAll: (String, List<ExploreSong>) -> Unit,
     onOpenAlbum: (ExploreAlbum) -> Unit,
@@ -1649,24 +1709,35 @@ private fun ExploreDetailSheetContent(
             }
             is ExploreDetailState.AlbumDetail -> {
                 val album = detailState.album
+                val descriptor = QueueKey.exploreAlbumDescriptor(album.id, album.title)
+                val savedQueue = allQueues.firstOrNull {
+                    it.queueId == descriptor.queueId && it.trackCount > 0 && it.queueId != activeQueueId
+                }
                 CollectionDetailHeader(
                     title = album.title,
                     subtitle = "${album.artist}${if (album.year > 0) " • ${album.year}" else ""}",
                     artworkUrl = album.artworkUrl,
                     onPlayAll = {
                         album.songs.firstOrNull()?.let { first ->
-                            onStreamSong(album.songs, first, album.title)
+                            onStreamSong(album.songs, first, album.title, descriptor)
                         }
                     },
                     onDownloadAll = { onDownloadAll(album.title, album.songs) },
                 )
+                if (savedQueue != null) {
+                    QueueResumePill(
+                        summary = savedQueue,
+                        onClick = { onResumeSavedQueue(savedQueue, album.songs) },
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                    )
+                }
                 LazyColumn(modifier = Modifier.fillMaxWidth()) {
                     items(album.songs, key = { "det_album_song_${it.id}" }) { song ->
                         ExploreSongRowItem(
                             song = song,
                             downloadItem = downloads.firstOrNull { it.song.id == song.id },
                             isDownloaded = downloadedIds.contains(song.id),
-                            onPlayClick = { onStreamSong(album.songs, song, album.title) },
+                            onPlayClick = { onStreamSong(album.songs, song, album.title, descriptor) },
                             onDownloadClick = { onDownloadSong(song, album.title) },
                             onPlayNextClick = { onPlayNextSong(song) },
                             onAddToQueueClick = { onAddToQueueSong(song) },
@@ -1679,24 +1750,35 @@ private fun ExploreDetailSheetContent(
             }
             is ExploreDetailState.PlaylistDetail -> {
                 val playlist = detailState.playlist
+                val descriptor = QueueKey.explorePlaylistDescriptor(playlist.id, playlist.title)
+                val savedQueue = allQueues.firstOrNull {
+                    it.queueId == descriptor.queueId && it.trackCount > 0 && it.queueId != activeQueueId
+                }
                 CollectionDetailHeader(
                     title = playlist.title,
                     subtitle = playlist.subtitle,
                     artworkUrl = playlist.artworkUrl,
                     onPlayAll = {
                         playlist.songs.firstOrNull()?.let { first ->
-                            onStreamSong(playlist.songs, first, playlist.title)
+                            onStreamSong(playlist.songs, first, playlist.title, descriptor)
                         }
                     },
                     onDownloadAll = { onDownloadAll(playlist.title, playlist.songs) },
                 )
+                if (savedQueue != null) {
+                    QueueResumePill(
+                        summary = savedQueue,
+                        onClick = { onResumeSavedQueue(savedQueue, playlist.songs) },
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                    )
+                }
                 LazyColumn(modifier = Modifier.fillMaxWidth()) {
                     items(playlist.songs, key = { "det_pl_song_${it.id}" }) { song ->
                         ExploreSongRowItem(
                             song = song,
                             downloadItem = downloads.firstOrNull { it.song.id == song.id },
                             isDownloaded = downloadedIds.contains(song.id),
-                            onPlayClick = { onStreamSong(playlist.songs, song, playlist.title) },
+                            onPlayClick = { onStreamSong(playlist.songs, song, playlist.title, descriptor) },
                             onDownloadClick = { onDownloadSong(song, playlist.title) },
                             onPlayNextClick = { onPlayNextSong(song) },
                             onAddToQueueClick = { onAddToQueueSong(song) },
@@ -1709,17 +1791,28 @@ private fun ExploreDetailSheetContent(
             }
             is ExploreDetailState.ArtistDetail -> {
                 val artist = detailState.artist
+                val descriptor = QueueKey.exploreArtistDescriptor(artist.name, artist.name)
+                val savedQueue = allQueues.firstOrNull {
+                    it.queueId == descriptor.queueId && it.trackCount > 0 && it.queueId != activeQueueId
+                }
                 CollectionDetailHeader(
                     title = artist.name,
                     subtitle = artist.role,
                     artworkUrl = artist.artworkUrl,
                     onPlayAll = {
                         artist.topSongs.firstOrNull()?.let { first ->
-                            onStreamSong(artist.topSongs, first, artist.name)
+                            onStreamSong(artist.topSongs, first, artist.name, descriptor)
                         }
                     },
                     onDownloadAll = { onDownloadAll(artist.name, artist.topSongs) },
                 )
+                if (savedQueue != null) {
+                    QueueResumePill(
+                        summary = savedQueue,
+                        onClick = { onResumeSavedQueue(savedQueue, artist.topSongs) },
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                    )
+                }
                 LazyColumn(modifier = Modifier.fillMaxWidth()) {
                     if (artist.topSongs.isNotEmpty()) {
                         item { ExploreSectionHeader("Top Songs") }
@@ -1728,7 +1821,7 @@ private fun ExploreDetailSheetContent(
                                 song = song,
                                 downloadItem = downloads.firstOrNull { it.song.id == song.id },
                                 isDownloaded = downloadedIds.contains(song.id),
-                                onPlayClick = { onStreamSong(artist.topSongs, song, artist.name) },
+                                onPlayClick = { onStreamSong(artist.topSongs, song, artist.name, descriptor) },
                                 onDownloadClick = { onDownloadSong(song, null) },
                                 onPlayNextClick = { onPlayNextSong(song) },
                                 onAddToQueueClick = { onAddToQueueSong(song) },

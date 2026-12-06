@@ -2,6 +2,7 @@ package com.drliki.MusicLi.presentation.components.queue
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,15 +16,18 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PushPin
+import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -45,15 +49,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.drliki.MusicLi.R
 import com.drliki.MusicLi.data.model.PlaybackQueueSummary
+import com.drliki.MusicLi.data.model.QueueSourceType
 import com.drliki.MusicLi.ui.theme.RoundedSans
 
 /**
- * Horizontal Home shelf surfacing saved multi-queues with artwork collage, saved track cursor,
- * remaining duration, and one-tap resume or peek actions.
+ * Horizontal Home shelf surfacing saved multi-queues (excluding the currently active queue)
+ * with artwork collage, semantic status chips, saved cursor, remaining time, and quick resume.
  */
 @Composable
 fun HomeResumeQueuesSection(
@@ -67,8 +74,11 @@ fun HomeResumeQueuesSection(
     onDeleteQueue: (PlaybackQueueSummary) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val visibleQueues = remember(queues) {
-        queues.filter { it.trackCount > 0 }.take(15)
+    val resumableQueues = remember(queues, activeQueueId) {
+        queues.filter { it.trackCount > 0 && it.queueId != activeQueueId && !it.isActive }
+    }
+    val visibleQueues = remember(resumableQueues) {
+        resumableQueues.take(15)
     }
     if (visibleQueues.isEmpty()) return
 
@@ -85,7 +95,7 @@ fun HomeResumeQueuesSection(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = "Resume queues",
+                text = stringResource(R.string.home_resume_queues_title),
                 style = MaterialTheme.typography.titleLarge.copy(
                     fontFamily = RoundedSans,
                     fontWeight = FontWeight.SemiBold,
@@ -104,7 +114,7 @@ fun HomeResumeQueuesSection(
                 ),
             ) {
                 Text(
-                    text = "All (${queues.size})",
+                    text = stringResource(R.string.home_resume_queues_all_count, resumableQueues.size),
                     style = MaterialTheme.typography.labelLarge,
                 )
             }
@@ -119,10 +129,8 @@ fun HomeResumeQueuesSection(
                 key = { it.queueId },
                 contentType = { "home_resume_queue_card" },
             ) { summary ->
-                val isActive = summary.queueId == activeQueueId
                 HomeResumeQueueCard(
                     summary = summary,
-                    isActive = isActive,
                     onClick = { onResumeQueue(summary) },
                     onPeek = { onPeekQueue(summary) },
                     onTogglePin = { onTogglePin(summary) },
@@ -137,7 +145,6 @@ fun HomeResumeQueuesSection(
 @Composable
 private fun HomeResumeQueueCard(
     summary: PlaybackQueueSummary,
-    isActive: Boolean,
     onClick: () -> Unit,
     onPeek: () -> Unit,
     onTogglePin: () -> Unit,
@@ -146,22 +153,22 @@ private fun HomeResumeQueueCard(
 ) {
     val colors = MaterialTheme.colorScheme
     var menuExpanded by remember { mutableStateOf(false) }
+    val isCloudSource = summary.hasStreamingItems ||
+        summary.sourceType == QueueSourceType.JELLYFIN ||
+        summary.sourceType == QueueSourceType.NAVIDROME
+    val speedLabel = formatQueueSpeedLabel(summary.playbackSpeed)
 
     Card(
         modifier = Modifier
-            .width(214.dp)
-            .clip(RoundedCornerShape(18.dp))
+            .width(226.dp)
+            .clip(RoundedCornerShape(20.dp))
             .clickable(onClick = onClick),
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(
-            containerColor = if (isActive) {
-                colors.primaryContainer.copy(alpha = 0.45f)
-            } else {
-                colors.surfaceContainerHigh
-            }
+            containerColor = colors.surfaceContainerHigh
         ),
-        border = if (isActive) {
-            BorderStroke(1.2.dp, colors.primary.copy(alpha = 0.55f))
+        border = if (summary.isPinned) {
+            BorderStroke(1.dp, QueueSemanticPalette.pinnedTint().copy(alpha = 0.45f))
         } else {
             null
         },
@@ -172,15 +179,32 @@ private fun HomeResumeQueueCard(
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.Top,
+                verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                QueueArtworkCollage(
-                    artworkUris = summary.artworkUris,
-                    fallbackIcon = summary.sourceType.sourceIcon(),
-                    size = 46.dp,
-                    shape = RoundedCornerShape(12.dp),
-                )
+                Box(contentAlignment = Alignment.BottomEnd) {
+                    QueueArtworkCollage(
+                        artworkUris = summary.artworkUris,
+                        fallbackIcon = summary.sourceType.sourceIcon(),
+                        size = 50.dp,
+                        shape = RoundedCornerShape(14.dp),
+                    )
+                    Surface(
+                        shape = CircleShape,
+                        color = colors.primary,
+                        shadowElevation = 2.dp,
+                        modifier = Modifier.padding(2.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.PlayArrow,
+                            contentDescription = null,
+                            tint = colors.onPrimary,
+                            modifier = Modifier
+                                .padding(3.dp)
+                                .size(12.dp),
+                        )
+                    }
+                }
                 Column(
                     modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -193,41 +217,22 @@ private fun HomeResumeQueueCard(
                             imageVector = summary.sourceType.sourceIcon(),
                             contentDescription = null,
                             tint = colors.primary,
-                            modifier = Modifier.size(14.dp),
+                            modifier = Modifier.size(13.dp),
                         )
-                        if (summary.isPinned) {
-                            Icon(
-                                imageVector = Icons.Rounded.PushPin,
-                                contentDescription = null,
-                                tint = colors.tertiary,
-                                modifier = Modifier.size(13.dp),
-                            )
-                        }
-                        if (summary.isLocked) {
-                            Icon(
-                                imageVector = Icons.Rounded.Lock,
-                                contentDescription = null,
-                                tint = colors.error,
-                                modifier = Modifier.size(13.dp),
-                            )
-                        }
-                        if (isActive) {
-                            Surface(
-                                shape = CircleShape,
-                                color = colors.primary,
-                            ) {
-                                Text(
-                                    text = "Active",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = colors.onPrimary,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
-                                )
-                            }
-                        }
+                        Text(
+                            text = summary.sourceType.displayLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.primary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
                     Text(
-                        text = summary.title.ifBlank { "Queue" },
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                        text = summary.title.ifBlank { stringResource(R.string.queue_title) },
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontFamily = RoundedSans,
+                            fontWeight = FontWeight.Bold
+                        ),
                         color = colors.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -236,11 +241,11 @@ private fun HomeResumeQueueCard(
                 Box {
                     IconButton(
                         onClick = { menuExpanded = true },
-                        modifier = Modifier.size(28.dp),
+                        modifier = Modifier.size(40.dp),
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.MoreVert,
-                            contentDescription = "Queue options",
+                            contentDescription = stringResource(R.string.action_queue_options),
                             tint = colors.onSurfaceVariant,
                             modifier = Modifier.size(18.dp),
                         )
@@ -250,7 +255,7 @@ private fun HomeResumeQueueCard(
                         onDismissRequest = { menuExpanded = false },
                     ) {
                         DropdownMenuItem(
-                            text = { Text("Resume") },
+                            text = { Text(stringResource(R.string.tile_resume_queue)) },
                             leadingIcon = { Icon(Icons.Rounded.PlayArrow, null) },
                             onClick = {
                                 menuExpanded = false
@@ -258,7 +263,7 @@ private fun HomeResumeQueueCard(
                             },
                         )
                         DropdownMenuItem(
-                            text = { Text("Peek & edit") },
+                            text = { Text(stringResource(R.string.queue_badge_preview)) },
                             leadingIcon = { Icon(Icons.Rounded.Visibility, null) },
                             onClick = {
                                 menuExpanded = false
@@ -266,7 +271,13 @@ private fun HomeResumeQueueCard(
                             },
                         )
                         DropdownMenuItem(
-                            text = { Text(if (summary.isPinned) "Unpin" else "Pin") },
+                            text = {
+                                Text(
+                                    stringResource(
+                                        if (summary.isPinned) R.string.action_unpin_queue else R.string.action_pin_queue
+                                    )
+                                )
+                            },
                             leadingIcon = { Icon(Icons.Rounded.PushPin, null) },
                             onClick = {
                                 menuExpanded = false
@@ -274,7 +285,13 @@ private fun HomeResumeQueueCard(
                             },
                         )
                         DropdownMenuItem(
-                            text = { Text(if (summary.isLocked) "Unlock" else "Lock") },
+                            text = {
+                                Text(
+                                    stringResource(
+                                        if (summary.isLocked) R.string.action_unlock_queue else R.string.action_lock_queue
+                                    )
+                                )
+                            },
                             leadingIcon = {
                                 Icon(
                                     if (summary.isLocked) Icons.Rounded.LockOpen else Icons.Rounded.Lock,
@@ -286,48 +303,103 @@ private fun HomeResumeQueueCard(
                                 onToggleLock()
                             },
                         )
-                        if (!isActive) {
-                            DropdownMenuItem(
-                                text = { Text("Delete queue") },
-                                leadingIcon = { Icon(Icons.Rounded.DeleteOutline, null) },
-                                onClick = {
-                                    menuExpanded = false
-                                    onDelete()
-                                },
-                            )
-                        }
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    text = stringResource(R.string.action_delete_queue),
+                                    color = colors.error
+                                )
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    Icons.Rounded.DeleteOutline,
+                                    null,
+                                    tint = colors.error
+                                )
+                            },
+                            onClick = {
+                                menuExpanded = false
+                                onDelete()
+                            },
+                        )
                     }
                 }
             }
 
             Text(
                 text = summary.currentTitle?.takeIf { it.isNotBlank() } ?: formatQueueCursorLine(summary),
-                style = MaterialTheme.typography.bodySmall,
+                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
                 color = colors.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
 
+            val trackLine = stringResource(
+                R.string.home_resume_queue_track_progress,
+                summary.safeCurrentIndex + 1,
+                summary.trackCount
+            )
             val remaining = formatQueueRemainingSummary(summary)
             val relative = formatRelativeQueueTime(summary.lastPlayedAtMs)
             Text(
-                text = if (relative.isNotBlank()) "$remaining • $relative" else remaining,
+                text = if (relative.isNotBlank()) "$trackLine • $remaining • $relative" else "$trackLine • $remaining",
                 style = MaterialTheme.typography.labelSmall,
                 color = colors.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
 
-            Spacer(modifier = Modifier.height(1.dp))
+            if (summary.isPinned || summary.isLocked || isCloudSource || speedLabel != null) {
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (summary.isPinned) {
+                        QueueSemanticBadge(
+                            label = stringResource(R.string.queue_badge_pinned),
+                            containerColor = QueueSemanticPalette.pinnedContainer(),
+                            contentColor = QueueSemanticPalette.pinnedContent(),
+                            icon = Icons.Rounded.PushPin,
+                        )
+                    }
+                    if (summary.isLocked) {
+                        QueueSemanticBadge(
+                            label = stringResource(R.string.queue_badge_locked),
+                            containerColor = QueueSemanticPalette.lockedContainer(),
+                            contentColor = QueueSemanticPalette.lockedContent(),
+                            icon = Icons.Rounded.Lock,
+                        )
+                    }
+                    if (isCloudSource) {
+                        QueueSemanticBadge(
+                            label = stringResource(R.string.queue_badge_cloud),
+                            containerColor = QueueSemanticPalette.cloudContainer(),
+                            contentColor = QueueSemanticPalette.cloudContent(),
+                            icon = Icons.Rounded.Cloud,
+                        )
+                    }
+                    if (speedLabel != null) {
+                        QueueSemanticBadge(
+                            label = speedLabel,
+                            containerColor = colors.surfaceContainerHighest,
+                            contentColor = colors.onSurfaceVariant,
+                            icon = Icons.Rounded.Speed,
+                        )
+                    }
+                }
+            }
+
             LinearProgressIndicator(
                 progress = { queueProgressFraction(summary) },
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(4.dp)
                     .clip(CircleShape),
-                color = if (isActive) colors.primary else colors.secondary,
+                color = colors.primary,
                 trackColor = colors.surfaceContainerHighest,
             )
         }
     }
 }
+

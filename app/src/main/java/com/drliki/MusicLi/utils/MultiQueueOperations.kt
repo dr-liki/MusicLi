@@ -16,6 +16,12 @@ object MultiQueueOperations {
         val currentIndex: Int,
     )
 
+    data class SplitQueueResult(
+        val keptSongs: List<Song>,
+        val keptCurrentIndex: Int,
+        val splitSongs: List<Song>,
+    )
+
     fun sortSongs(
         songs: List<Song>,
         currentIndex: Int,
@@ -99,9 +105,33 @@ object MultiQueueOperations {
         return QueueMutationResult(songs.subList(clamped, songs.size).toList(), 0)
     }
 
+    fun splitAt(
+        songs: List<Song>,
+        currentIndex: Int,
+        splitIndex: Int,
+        includeSplitTrack: Boolean = true,
+    ): SplitQueueResult {
+        if (songs.isEmpty()) {
+            return SplitQueueResult(emptyList(), 0, emptyList())
+        }
+        val startIdx = if (includeSplitTrack) {
+            splitIndex.coerceIn(0, songs.size)
+        } else {
+            (splitIndex + 1).coerceIn(0, songs.size)
+        }
+        val kept = songs.subList(0, startIdx).toList()
+        val split = songs.subList(startIdx, songs.size).toList()
+        val safeKeptIndex = if (kept.isEmpty()) 0 else currentIndex.coerceIn(0, kept.lastIndex)
+        return SplitQueueResult(
+            keptSongs = kept,
+            keptCurrentIndex = safeKeptIndex,
+            splitSongs = split,
+        )
+    }
+
     /**
      * Reconciles a Folder/Playlist queue against current library items:
-     * - Preserves existing item ordering (including user reorders / shuffles).
+     * - Preserves existing item ordering (including user reorders / shuffles) and duplicate tracks.
      * - Updates metadata/URIs from [latestContextSongs] for retained tracks.
      * - Drops tracks removed from the folder/playlist.
      * - Appends newly discovered tracks at the end.
@@ -120,19 +150,21 @@ object MultiQueueOperations {
             return QueueMutationResult(latestContextSongs, 0)
         }
 
-        val latestById = latestContextSongs.associateBy { it.id }
-        val retainedIds = HashSet<String>(savedSongs.size)
-        val merged = ArrayList<Song>(latestContextSongs.size)
+        val availablePool = HashMap<String, ArrayDeque<Song>>(latestContextSongs.size)
+        for (song in latestContextSongs) {
+            availablePool.getOrPut(song.id) { ArrayDeque() }.addLast(song)
+        }
+        val merged = ArrayList<Song>(maxOf(savedSongs.size, latestContextSongs.size))
 
         for (saved in savedSongs) {
-            val fresh = latestById[saved.id] ?: continue
+            val fresh = availablePool[saved.id]?.removeFirstOrNull() ?: continue
             merged.add(fresh)
-            retainedIds.add(saved.id)
         }
 
         for (candidate in latestContextSongs) {
-            if (retainedIds.add(candidate.id)) {
-                merged.add(candidate)
+            val queue = availablePool[candidate.id]
+            if (queue != null && queue.isNotEmpty() && queue.first() === candidate) {
+                merged.add(queue.removeFirst())
             }
         }
 

@@ -15,6 +15,7 @@ import com.drliki.MusicLi.data.model.QueueSyncMode
 import com.drliki.MusicLi.data.model.Song
 import com.drliki.MusicLi.data.preferences.UserPreferencesRepository
 import com.drliki.MusicLi.utils.MultiQueueOperations
+import com.drliki.MusicLi.utils.PlaybackSpeedUtils
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -55,6 +56,16 @@ class MultiQueueRepository @Inject constructor(
         data class Success(val detail: PlaybackQueueDetail) : MutationOutcome
         data class Locked(val queueId: String, val queueTitle: String) : MutationOutcome
         data object NotFound : MutationOutcome
+    }
+
+    sealed interface SplitQueueOutcome {
+        data class Success(
+            val createdSummary: PlaybackQueueSummary,
+            val sourceDetail: PlaybackQueueDetail,
+        ) : SplitQueueOutcome
+        data class Locked(val queueId: String, val queueTitle: String) : SplitQueueOutcome
+        data object NotFound : SplitQueueOutcome
+        data object EmptySplit : SplitQueueOutcome
     }
 
     val allQueuesFlow: Flow<List<PlaybackQueueSummary>> =
@@ -284,8 +295,25 @@ class MultiQueueRepository @Inject constructor(
                 repeatMode = detail.summary.repeatMode,
                 markActive = false,
                 preserveExistingFlags = false,
+                playbackSpeedOverride = detail.summary.playbackSpeed,
+                overridePlaybackSpeed = detail.summary.playbackSpeed != null,
             )
         }
+    }
+
+    suspend fun wouldUnpinEvict(queueId: String): Boolean = withContext(Dispatchers.IO) {
+        val entity = playbackQueueDao.getQueueById(queueId) ?: return@withContext false
+        if (!entity.isPinned || entity.isLocked || entity.isActive) return@withContext false
+        val cap = userPreferencesRepository.multiQueueLruCapFlow.first()
+        if (cap <= 0) return@withContext false
+        val unpinnedInactiveCount = playbackQueueDao.getUnpinnedInactiveQueueIdsNewestFirst().size
+        val activeEntity = playbackQueueDao.getActiveQueueOnce()
+        val maxInactiveUnpinned = if (activeEntity != null && !activeEntity.isPinned && !activeEntity.isLocked) {
+            (cap - 1).coerceAtLeast(0)
+        } else {
+            cap
+        }
+        unpinnedInactiveCount + 1 > maxInactiveUnpinned
     }
 
     suspend fun togglePin(queueId: String): Boolean? = withContext(Dispatchers.IO) {
@@ -326,6 +354,119 @@ class MultiQueueRepository @Inject constructor(
     suspend fun setSyncMode(queueId: String, syncMode: QueueSyncMode) = withContext(Dispatchers.IO) {
         writeMutex.withLock {
             playbackQueueDao.updateSyncMode(queueId, syncMode.storageKey, System.currentTimeMillis())
+        }
+    }
+
+    suspend fun setPlaybackSpeed(queueId: String, playbackSpeed: Float?) = withContext(Dispatchers.IO) {
+        val normalized = playbackSpeed?.takeIf { it.isFinite() && it > 0f }?.let(PlaybackSpeedUtils::normalize)
+        writeMutex.withLock {
+            playbackQueueDao.updatePlaybackSpeed(queueId, normalized, System.currentTimeMillis())
+        }
+    }
+
+    suspend fun splitQueueAt(
+        sourceQueueId: String,
+        splitIndex: Int,
+        includeSplitTrack: Boolean = true,
+        newTitle: String? = null,
+        removeFromSource: Boolean = true,
+        bypassLock: Boolean = false,
+    ): SplitQueueOutcome = withContext(Dispatchers.IO) {
+        writeMutex.withLock {
+            val entity = playbackQueueDao.getQueueById(sourceQueueId) ?: return@withLock SplitQueueOutcome.NotFound
+            if (removeFromSource && entity.isLocked && !bypassLock) {
+                return@withLock SplitQueueOutcome.Locked(entity.queueId, entity.title)
+            }
+            val detail = loadDetailLocked(entity)
+            val split = MultiQueueOperations.splitAt(
+                songs = detail.songs,
+                currentIndex = detail.summary.safeCurrentIndex,
+                splitIndex = splitIndex,
+                includeSplitTrack = includeSplitTrack,
+            )
+            if (split.splitSongs.isEmpty()) {
+                return@withLock SplitQueueOutcome.EmptySplit
+            }
+
+            val updatedSourceDetail = if (removeFromSource) {
+                val origIndexStart = split.splitSongs.firstOrNull()?.id?.let { id ->
+                    detail.originalSongs.indexOfFirst { it.id == id }
+                }?.takeIf { it >= 0 }
+                val keptOriginalSongs = if (entity.isShuffleEnabled && detail.originalSongs.isNotEmpty()) {
+                    val splitIdCounts = split.splitSongs.groupingBy { it.id }.eachCount().toMutableMap()
+                    detail.originalSongs.filter { song ->
+                        val remainingToDrop = splitIdCounts[song.id] ?: 0
+                        if (remainingToDrop > 0) {
+                            splitIdCounts[song.id] = remainingToDrop - 1
+                            false
+                        } else {
+                            true
+                        }
+                    }
+                } else if (origIndexStart != null && !entity.isShuffleEnabled) {
+                    split.keptSongs
+                } else {
+                    split.keptSongs
+                }
+                val updatedSummary = saveOrUpdateQueueLocked(
+                    descriptor = QueueContextDescriptor(
+                        queueId = entity.queueId,
+                        title = entity.title,
+                        sourceType = QueueSourceType.fromStorageKey(entity.sourceType),
+                        contextRef = entity.contextRef,
+                        playlistId = entity.playlistId,
+                        defaultSyncMode = QueueSyncMode.fromStorageKey(entity.syncMode),
+                    ),
+                    activeSongs = split.keptSongs,
+                    originalSongs = keptOriginalSongs,
+                    originalPlaylistIds = List(keptOriginalSongs.size) { entity.playlistId },
+                    currentIndex = split.keptCurrentIndex,
+                    currentPositionMs = if (split.keptCurrentIndex == detail.summary.safeCurrentIndex) {
+                        detail.summary.currentPositionMs
+                    } else {
+                        0L
+                    },
+                    isShuffleEnabled = entity.isShuffleEnabled,
+                    repeatMode = entity.repeatMode,
+                    markActive = entity.isActive,
+                    preserveExistingFlags = true,
+                )
+                PlaybackQueueDetail(
+                    summary = updatedSummary,
+                    songs = split.keptSongs,
+                    originalSongs = keptOriginalSongs,
+                    originalPlaylistIds = List(keptOriginalSongs.size) { entity.playlistId },
+                )
+            } else {
+                detail
+            }
+
+            val createdTitle = newTitle?.trim()?.takeIf { it.isNotBlank() } ?: "${entity.title} (Split)"
+            val createdDescriptor = QueueContextDescriptor(
+                queueId = QueueKey.custom(),
+                title = createdTitle,
+                sourceType = QueueSourceType.CUSTOM,
+                defaultSyncMode = QueueSyncMode.FROZEN_SNAPSHOT,
+            )
+            val createdSummary = saveOrUpdateQueueLocked(
+                descriptor = createdDescriptor,
+                activeSongs = split.splitSongs,
+                originalSongs = split.splitSongs,
+                originalPlaylistIds = List(split.splitSongs.size) { null },
+                currentIndex = 0,
+                currentPositionMs = 0L,
+                isShuffleEnabled = false,
+                repeatMode = entity.repeatMode,
+                markActive = false,
+                preserveExistingFlags = false,
+                playbackSpeedOverride = entity.playbackSpeed,
+                overridePlaybackSpeed = entity.playbackSpeed != null,
+            )
+            playbackQueueDao.updatePinned(createdSummary.queueId, true, System.currentTimeMillis())
+            SplitQueueOutcome.Success(
+                createdSummary = createdSummary.copy(isPinned = true),
+                sourceDetail = updatedSourceDetail,
+            )
         }
     }
 
@@ -586,7 +727,20 @@ class MultiQueueRepository @Inject constructor(
             )
             val oldIds = detail.songs.map { it.id }
             val newIds = reconciled.songs.map { it.id }
-            if (oldIds == newIds && reconciled.currentIndex == detail.summary.safeCurrentIndex) {
+            val reconciledOriginal = if (entity.isShuffleEnabled) {
+                MultiQueueOperations.reconcileLiveSync(
+                    savedSongs = detail.originalSongs,
+                    latestContextSongs = latestContextSongs,
+                    currentIndex = 0,
+                    currentMediaId = detail.summary.currentMediaId,
+                ).songs
+            } else {
+                reconciled.songs
+            }
+            if (oldIds == newIds &&
+                reconciled.currentIndex == detail.summary.safeCurrentIndex &&
+                detail.originalSongs.map { it.id } == reconciledOriginal.map { it.id }
+            ) {
                 return@withLock detail
             }
             val currentSameTrack = reconciled.songs.getOrNull(reconciled.currentIndex)?.id == detail.summary.currentMediaId
@@ -600,8 +754,8 @@ class MultiQueueRepository @Inject constructor(
                     defaultSyncMode = QueueSyncMode.LIVE_SYNC,
                 ),
                 activeSongs = reconciled.songs,
-                originalSongs = if (entity.isShuffleEnabled) detail.originalSongs else reconciled.songs,
-                originalPlaylistIds = List(reconciled.songs.size) { entity.playlistId },
+                originalSongs = reconciledOriginal,
+                originalPlaylistIds = List(reconciledOriginal.size) { entity.playlistId },
                 currentIndex = reconciled.currentIndex,
                 currentPositionMs = if (currentSameTrack) entity.currentPositionMs else 0L,
                 isShuffleEnabled = entity.isShuffleEnabled,
@@ -612,8 +766,8 @@ class MultiQueueRepository @Inject constructor(
             PlaybackQueueDetail(
                 summary = updatedSummary,
                 songs = reconciled.songs,
-                originalSongs = if (entity.isShuffleEnabled) detail.originalSongs else reconciled.songs,
-                originalPlaylistIds = List(reconciled.songs.size) { entity.playlistId },
+                originalSongs = reconciledOriginal,
+                originalPlaylistIds = List(reconciledOriginal.size) { entity.playlistId },
             )
         }
     }
@@ -676,6 +830,7 @@ class MultiQueueRepository @Inject constructor(
                     syncMode = summary.syncMode,
                     finishAction = summary.finishAction,
                     chainTargetQueueId = summary.chainTargetQueueId,
+                    playbackSpeed = summary.playbackSpeed,
                     isActive = isActive,
                     createdAtMs = summary.createdAtMs,
                     lastPlayedAtMs = summary.lastPlayedAtMs,
@@ -702,10 +857,14 @@ class MultiQueueRepository @Inject constructor(
         repeatMode: Int,
         markActive: Boolean,
         preserveExistingFlags: Boolean,
+        playbackSpeedOverride: Float? = null,
+        overridePlaybackSpeed: Boolean = false,
     ): PlaybackQueueSummary {
         val existing = playbackQueueDao.getQueueById(descriptor.queueId)
         val now = System.currentTimeMillis()
-        val defaultSync = if (userPreferencesRepository.folderPlaylistLiveSyncDefaultFlow.first()) {
+        val isFolderOrPlaylist =
+            descriptor.sourceType == QueueSourceType.FOLDER || descriptor.sourceType == QueueSourceType.PLAYLIST
+        val defaultSync = if (isFolderOrPlaylist && userPreferencesRepository.folderPlaylistLiveSyncDefaultFlow.first()) {
             QueueSyncMode.LIVE_SYNC
         } else {
             QueueSyncMode.FROZEN_SNAPSHOT
@@ -730,6 +889,11 @@ class MultiQueueRepository @Inject constructor(
             defaultFinish
         }
         val effectiveChainTarget = if (preserveExistingFlags) existing?.chainTargetQueueId else null
+        val effectivePlaybackSpeed = when {
+            overridePlaybackSpeed -> playbackSpeedOverride
+            preserveExistingFlags -> existing?.playbackSpeed
+            else -> playbackSpeedOverride
+        }
 
         val entity = buildEntity(
             descriptor = descriptor.copy(title = effectiveTitle),
@@ -743,6 +907,7 @@ class MultiQueueRepository @Inject constructor(
             syncMode = effectiveSyncMode,
             finishAction = effectiveFinishAction,
             chainTargetQueueId = effectiveChainTarget,
+            playbackSpeed = effectivePlaybackSpeed,
             isActive = markActive,
             createdAtMs = existing?.createdAtMs?.takeIf { it > 0L } ?: now,
             lastPlayedAtMs = if (markActive) now else existing?.lastPlayedAtMs ?: now,
@@ -785,7 +950,7 @@ class MultiQueueRepository @Inject constructor(
         val unpinnedInactiveIds = playbackQueueDao.getUnpinnedInactiveQueueIdsNewestFirst()
         // Reserve one slot when an unpinned queue is currently active so total unpinned <= cap.
         val activeEntity = playbackQueueDao.getActiveQueueOnce()
-        val maxInactiveUnpinned = if (activeEntity != null && !activeEntity.isPinned) {
+        val maxInactiveUnpinned = if (activeEntity != null && !activeEntity.isPinned && !activeEntity.isLocked) {
             (cap - 1).coerceAtLeast(0)
         } else {
             cap
@@ -836,6 +1001,7 @@ class MultiQueueRepository @Inject constructor(
         syncMode: QueueSyncMode,
         finishAction: QueueFinishAction,
         chainTargetQueueId: String?,
+        playbackSpeed: Float? = null,
         isActive: Boolean,
         createdAtMs: Long,
         lastPlayedAtMs: Long,
@@ -873,6 +1039,7 @@ class MultiQueueRepository @Inject constructor(
             syncMode = syncMode.storageKey,
             finishAction = finishAction.storageKey,
             chainTargetQueueId = chainTargetQueueId,
+            playbackSpeed = playbackSpeed,
             isActive = isActive,
             hasStreamingItems = MultiQueueOperations.hasStreamingTracks(activeSongs),
             artworkUrisJson = json.encodeToString(artworkHints),
@@ -945,6 +1112,7 @@ class MultiQueueRepository @Inject constructor(
             syncMode = QueueSyncMode.fromStorageKey(syncMode),
             finishAction = QueueFinishAction.fromStorageKey(finishAction),
             chainTargetQueueId = chainTargetQueueId,
+            playbackSpeed = playbackSpeed,
             isActive = isActive,
             hasStreamingItems = hasStreamingItems,
             artworkUris = decodedArtworks.toImmutableList(),

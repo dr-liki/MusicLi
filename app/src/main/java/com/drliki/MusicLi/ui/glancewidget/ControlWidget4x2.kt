@@ -55,12 +55,7 @@ class ControlWidget4x2 : GlanceAppWidget() {
         context: Context
     ) {
         val title = playerInfo.songTitle.ifEmpty { "MusicLi" }
-        val baseArtist = playerInfo.artistName.ifEmpty { "Tap to open" }
-        val artist = if (playerInfo.songTitle.isNotEmpty() && playerInfo.queueSourceName.isNotBlank()) {
-            "$baseArtist • ${playerInfo.queueSourceName}"
-        } else {
-            baseArtist
-        }
+        val artist = playerInfo.artistName.ifEmpty { "Tap to open" }
         val isPlaying = playerInfo.isPlaying
         val isShuffleEnabled = playerInfo.isShuffleEnabled
         val repeatMode = playerInfo.repeatMode
@@ -122,6 +117,16 @@ class ControlWidget4x2 : GlanceAppWidget() {
                             ),
                             maxLines = 1
                         )
+                        if (playerInfo.songTitle.isNotEmpty() && playerInfo.queueSourceName.isNotBlank()) {
+                            Spacer(GlanceModifier.height(4.dp))
+                            WidgetQueueSourcePill(
+                                context = context,
+                                queueSourceName = playerInfo.queueSourceName,
+                                sourceTypeKey = playerInfo.queueSourceType,
+                                backgroundColor = colors.prevNextBackground,
+                                contentColor = colors.prevNextIcon,
+                            )
+                        }
                     }
                 }
 

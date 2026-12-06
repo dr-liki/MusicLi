@@ -141,6 +141,9 @@ interface PlaybackQueueDao {
     @Query("UPDATE playback_queues SET sync_mode = :syncMode, updated_at_ms = :updatedAtMs WHERE queue_id = :queueId")
     suspend fun updateSyncMode(queueId: String, syncMode: String, updatedAtMs: Long)
 
+    @Query("UPDATE playback_queues SET playback_speed = :playbackSpeed, updated_at_ms = :updatedAtMs WHERE queue_id = :queueId")
+    suspend fun updatePlaybackSpeed(queueId: String, playbackSpeed: Float?, updatedAtMs: Long)
+
     @Query(
         """
         UPDATE playback_queues
@@ -160,7 +163,7 @@ interface PlaybackQueueDao {
     @Query(
         """
         SELECT queue_id FROM playback_queues
-        WHERE is_pinned = 0 AND is_active = 0
+        WHERE is_pinned = 0 AND is_locked = 0 AND is_active = 0
         ORDER BY last_played_at_ms DESC, updated_at_ms DESC
         """
     )

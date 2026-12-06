@@ -7,6 +7,7 @@ Provides Android Quick Settings (`TileService`) integrations under `com.drliki.M
 - `[LastPlaylistTileService.kt:LastPlaylistTileService]` — Android N+ `TileService` that resolves and opens the last played playlist in `MainActivity`.
 - `[LastPlaylistTileService.kt:LastPlaylistTileService.LastPlaylistTileEntryPoint]` — Hilt `@EntryPoint` exposing `musicRepository()`, `playlistPreferencesRepository()`, and `userPreferencesRepository()`.
 - `[LastPlaylistTileService.kt:LastPlaylistTileService.onStartListening]`, `[LastPlaylistTileService.kt:LastPlaylistTileService.onClick]`, `[LastPlaylistTileService.kt:LastPlaylistTileService.onDestroy]` — Lifecycle and click handlers for the last-playlist Quick Settings tile.
+- `[ResumeQueueTileService.kt:ResumeQueueTileService]` — Android N+ `TileService` displaying active queue status and opening an in-shade queue picker dialog (or instant play/pause & resume, configurable in Settings).
 - `[ShuffleAllTileService.kt:ShuffleAllTileService]` — Android N+ `TileService` that launches `MainActivity` with `ACTION_SHUFFLE_ALL`.
 - `[ShuffleAllTileService.kt:ShuffleAllTileService.onStartListening]`, `[ShuffleAllTileService.kt:ShuffleAllTileService.onClick]` — Lifecycle and click handlers for the shuffle-all Quick Settings tile.
 - `[TileServiceCompat.kt:startActivityAndCollapseCompat]` — Internal `TileService` extension bridging API 34+ `PendingIntent`-based `startActivityAndCollapse` with the legacy `Intent` overload.

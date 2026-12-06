@@ -32,7 +32,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         PlaybackQueueEntity::class,
         PlaybackQueueItemEntity::class
     ],
-    version = 9,
+    version = 10,
     exportSchema = true
 )
 abstract class PixelPlayerDatabase : RoomDatabase() {

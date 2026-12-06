@@ -1,9 +1,5 @@
 package com.drliki.MusicLi.presentation.screens
 
-import com.drliki.MusicLi.data.model.QueueContextDescriptor
-import com.drliki.MusicLi.data.model.QueueKey
-import com.drliki.MusicLi.data.model.QueueSourceType
-
 import com.drliki.MusicLi.ui.theme.withInterfaceFont
 
 import com.drliki.MusicLi.data.explore.isExploreStream
@@ -82,6 +78,9 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.media3.common.util.UnstableApi
 import androidx.navigation.NavController
 import com.drliki.MusicLi.R
+import com.drliki.MusicLi.data.model.QueueContextDescriptor
+import com.drliki.MusicLi.data.model.QueueKey
+import com.drliki.MusicLi.data.model.QueueSourceType
 import com.drliki.MusicLi.data.model.Song
 import com.drliki.MusicLi.data.stats.StatsTimeRange
 import com.drliki.MusicLi.presentation.components.MiniPlayerHeight
@@ -89,6 +88,7 @@ import com.drliki.MusicLi.presentation.components.PlaylistBottomSheet
 import com.drliki.MusicLi.presentation.components.RecentlyPlayedRangeSelector
 import com.drliki.MusicLi.presentation.components.SongInfoBottomSheet
 import com.drliki.MusicLi.presentation.components.SmartImage
+import com.drliki.MusicLi.presentation.components.queue.QueueResumePill
 import com.drliki.MusicLi.presentation.components.subcomps.EnhancedSongListItem
 import com.drliki.MusicLi.presentation.navigation.Screen
 import com.drliki.MusicLi.presentation.model.RecentlyPlayedSongUiModel
@@ -273,6 +273,25 @@ fun RecentlyPlayedScreen(
                             },
                             shuffleLabel = shuffleLabel,
                             modifier = Modifier.padding(horizontal = 16.dp)
+                        )
+                    }
+                }
+
+                item(key = "recently_played_resume_pill") {
+                    val allQueues by playerViewModel.allQueues.collectAsStateWithLifecycle()
+                    val activeQueueSummary by playerViewModel.activeQueueSummary.collectAsStateWithLifecycle()
+                    val savedRecentQueue = remember(allQueues, activeQueueSummary) {
+                        allQueues.firstOrNull {
+                            it.queueId == QueueKey.recentlyPlayed() &&
+                                it.trackCount > 0 &&
+                                it.queueId != activeQueueSummary?.queueId
+                        }
+                    }
+                    if (savedRecentQueue != null) {
+                        QueueResumePill(
+                            summary = savedRecentQueue,
+                            onClick = { playerViewModel.resumeQueue(savedRecentQueue.queueId) },
+                            modifier = Modifier.padding(horizontal = 16.dp),
                         )
                     }
                 }

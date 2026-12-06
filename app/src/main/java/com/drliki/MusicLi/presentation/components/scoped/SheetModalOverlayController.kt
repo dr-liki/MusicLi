@@ -44,12 +44,7 @@ internal class SheetModalOverlayController(
         onConfirm: (String, Set<String>) -> Unit
     ) {
         if (pendingSaveQueueOverlay != null) return
-        scope.launch {
-            queueSheetControllerProvider().animateTo(false)
-            onCollapsePlayerSheet()
-            delay(animationDurationMs.toLong())
-            pendingSaveQueueOverlay = SaveQueueOverlayData(songs.toImmutableList(), defaultName, onConfirm)
-        }
+        pendingSaveQueueOverlay = SaveQueueOverlayData(songs.toImmutableList(), defaultName, onConfirm)
     }
 }
 

@@ -37,6 +37,7 @@ class MultiQueueRepositoryTest {
     private lateinit var prefs: UserPreferencesRepository
     private lateinit var repository: MultiQueueRepository
     private val lruCapFlow = MutableStateFlow(25)
+    private val liveSyncDefaultFlow = MutableStateFlow(true)
 
     private fun song(id: String, title: String = "Title $id", duration: Long = 120_000L) = Song(
         id = id,
@@ -60,7 +61,7 @@ class MultiQueueRepositoryTest {
         dao = InMemoryPlaybackQueueDao()
         prefs = mockk(relaxed = true)
         every { prefs.multiQueueLruCapFlow } returns lruCapFlow
-        every { prefs.folderPlaylistLiveSyncDefaultFlow } returns MutableStateFlow(true)
+        every { prefs.folderPlaylistLiveSyncDefaultFlow } returns liveSyncDefaultFlow
         every { prefs.defaultQueueFinishActionFlow } returns MutableStateFlow(QueueFinishAction.STOP)
         every { prefs.exploreSearchTapBehaviorFlow } returns MutableStateFlow(ExploreSearchTapBehavior.ASK)
         every { prefs.multiQueueLegacyMigratedFlow } returns MutableStateFlow(true)
@@ -178,6 +179,56 @@ class MultiQueueRepositoryTest {
         assertEquals(1, restored.summary.safeCurrentIndex)
         assertEquals(45_000L, restored.summary.currentPositionMs)
         assertEquals(listOf("a", "b"), restored.songs.map { it.id })
+    }
+
+    @Test
+    fun `locked unpinned inactive queues are exempt from LRU pruning`() = runTest {
+        lruCapFlow.value = 1
+        val lockedOld = QueueContextDescriptor(QueueKey.album(10L), "Locked Old", QueueSourceType.ALBUM)
+        repository.saveOrUpdateQueue(lockedOld, listOf(song("s1")), markActive = false)
+        repository.toggleLock(lockedOld.queueId)
+
+        Thread.sleep(5)
+        val unpinnedRecent = QueueContextDescriptor(QueueKey.album(11L), "Recent", QueueSourceType.ALBUM)
+        repository.saveOrUpdateQueue(unpinnedRecent, listOf(song("s2")), markActive = true)
+
+        val ids = repository.getAllQueuesOnce().map { it.queueId }.toSet()
+        assertTrue(lockedOld.queueId in ids)
+        assertTrue(unpinnedRecent.queueId in ids)
+    }
+
+    @Test
+    fun `per-queue playbackSpeed and folderPlaylistLiveSyncDefault work cleanly`() = runTest {
+        liveSyncDefaultFlow.value = false
+        val folderDesc = QueueKey.folderDescriptor(FolderSource.INTERNAL, "/Music/Pod", "Pod")
+        val saved = repository.saveOrUpdateQueue(folderDesc, listOf(song("1"), song("2")), markActive = true)
+        assertEquals(QueueSyncMode.FROZEN_SNAPSHOT, saved.syncMode)
+
+        repository.setPlaybackSpeed(folderDesc.queueId, 1.35f)
+        val updated = repository.getQueueSummary(folderDesc.queueId)!!
+        assertEquals(1.35f, updated.playbackSpeed)
+    }
+
+    @Test
+    fun `splitQueueAt moves tail tracks into new pinned custom queue`() = runTest {
+        val desc = QueueContextDescriptor(QueueKey.album(77L), "Full Album", QueueSourceType.ALBUM)
+        repository.saveOrUpdateQueue(desc, listOf(song("1"), song("2"), song("3"), song("4")), currentIndex = 0, markActive = true)
+        repository.setPlaybackSpeed(desc.queueId, 1.25f)
+
+        val outcome = repository.splitQueueAt(
+            sourceQueueId = desc.queueId,
+            splitIndex = 2,
+            includeSplitTrack = true,
+            newTitle = "Second Half",
+            removeFromSource = true,
+        )
+        assertTrue(outcome is MultiQueueRepository.SplitQueueOutcome.Success)
+        val success = outcome as MultiQueueRepository.SplitQueueOutcome.Success
+        assertEquals(listOf("1", "2"), success.sourceDetail.songs.map { it.id })
+        assertTrue(success.createdSummary.isPinned)
+        assertEquals("Second Half", success.createdSummary.title)
+        assertEquals(1.25f, success.createdSummary.playbackSpeed)
+        assertEquals(listOf("3", "4"), repository.getQueueDetail(success.createdSummary.queueId)!!.songs.map { it.id })
     }
 
     private class InMemoryPlaybackQueueDao : PlaybackQueueDao {
@@ -333,6 +384,12 @@ class MultiQueueRepositoryTest {
             }
         }
 
+        override suspend fun updatePlaybackSpeed(queueId: String, playbackSpeed: Float?, updatedAtMs: Long) {
+            queuesFlow.value = queuesFlow.value.map {
+                if (it.queueId == queueId) it.copy(playbackSpeed = playbackSpeed, updatedAtMs = updatedAtMs) else it
+            }
+        }
+
         override suspend fun updateFinishAction(
             queueId: String,
             finishAction: String,
@@ -352,7 +409,7 @@ class MultiQueueRepositoryTest {
 
         override suspend fun getUnpinnedInactiveQueueIdsNewestFirst(): List<String> =
             queuesFlow.value
-                .filter { !it.isPinned && !it.isActive }
+                .filter { !it.isPinned && !it.isLocked && !it.isActive }
                 .sortedWith(
                     compareByDescending<PlaybackQueueEntity> { it.lastPlayedAtMs }
                         .thenByDescending { it.updatedAtMs }

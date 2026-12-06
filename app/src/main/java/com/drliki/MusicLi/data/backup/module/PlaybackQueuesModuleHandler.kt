@@ -10,6 +10,7 @@ import com.drliki.MusicLi.data.model.Song
 import com.drliki.MusicLi.data.repository.MultiQueueRepository
 import com.drliki.MusicLi.di.BackupGson
 import com.drliki.MusicLi.utils.MultiQueueOperations
+import com.drliki.MusicLi.utils.PlaybackSpeedUtils
 import com.google.gson.Gson
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
@@ -49,6 +50,7 @@ class PlaybackQueuesModuleHandler @Inject constructor(
         val syncMode: String = QueueSyncMode.LIVE_SYNC.storageKey,
         val finishAction: String = QueueFinishAction.STOP.storageKey,
         val chainTargetQueueId: String? = null,
+        val playbackSpeed: Float? = null,
         val isActive: Boolean = false,
         val lastPlayedAtMs: Long = 0L,
         val updatedAtMs: Long = 0L,
@@ -95,6 +97,7 @@ class PlaybackQueuesModuleHandler @Inject constructor(
                 syncMode = summary.syncMode.storageKey,
                 finishAction = summary.finishAction.storageKey,
                 chainTargetQueueId = summary.chainTargetQueueId,
+                playbackSpeed = summary.playbackSpeed,
                 isActive = summary.isActive,
                 lastPlayedAtMs = summary.lastPlayedAtMs,
                 updatedAtMs = summary.updatedAtMs,
@@ -185,6 +188,7 @@ class PlaybackQueuesModuleHandler @Inject constructor(
                 syncMode = QueueSyncMode.fromStorageKey(entry.syncMode),
                 finishAction = QueueFinishAction.fromStorageKey(entry.finishAction),
                 chainTargetQueueId = entry.chainTargetQueueId,
+                playbackSpeed = entry.playbackSpeed,
                 isActive = entry.isActive,
                 hasStreamingItems = MultiQueueOperations.hasStreamingTracks(activeSongs),
                 artworkUris = MultiQueueOperations.extractDistinctArtworkHints(activeSongs).toImmutableList(),
@@ -223,6 +227,7 @@ class PlaybackQueuesModuleHandler @Inject constructor(
             syncMode = raw.syncMode ?: QueueSyncMode.LIVE_SYNC.storageKey,
             finishAction = raw.finishAction ?: QueueFinishAction.STOP.storageKey,
             chainTargetQueueId = raw.chainTargetQueueId,
+            playbackSpeed = raw.playbackSpeed?.takeIf { it.isFinite() && it > 0f }?.let(PlaybackSpeedUtils::normalize),
             isActive = raw.isActive,
             lastPlayedAtMs = raw.lastPlayedAtMs,
             updatedAtMs = raw.updatedAtMs,

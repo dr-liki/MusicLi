@@ -347,6 +347,9 @@ constructor(
         val DEFAULT_QUEUE_FINISH_ACTION = stringPreferencesKey("default_queue_finish_action")
         val SHOW_HOME_RESUME_QUEUES = booleanPreferencesKey("show_home_resume_queues")
         val MULTI_QUEUE_LEGACY_MIGRATED = booleanPreferencesKey("multi_queue_legacy_migrated")
+        val PER_QUEUE_PLAYBACK_SPEED_ENABLED = booleanPreferencesKey("per_queue_playback_speed_enabled")
+        val QUEUES_NAVIGATION_MODE = stringPreferencesKey("queues_navigation_mode")
+        val RESUME_QUEUE_TILE_ACTION = stringPreferencesKey("resume_queue_tile_action")
     }
 
     /** Null until the user picks a channel; the updater then follows the installed build. */
@@ -1160,6 +1163,46 @@ constructor(
     suspend fun setMultiQueueLegacyMigrated(migrated: Boolean) {
         dataStore.edit { preferences ->
             preferences[PreferencesKeys.MULTI_QUEUE_LEGACY_MIGRATED] = migrated
+        }
+    }
+
+    val perQueuePlaybackSpeedEnabledFlow: Flow<Boolean> = dataStore.data.map { preferences ->
+        preferences[PreferencesKeys.PER_QUEUE_PLAYBACK_SPEED_ENABLED] ?: true
+    }
+
+    suspend fun setPerQueuePlaybackSpeedEnabled(enabled: Boolean) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.PER_QUEUE_PLAYBACK_SPEED_ENABLED] = enabled
+        }
+    }
+
+    val queuesNavigationModeFlow: Flow<com.drliki.MusicLi.data.model.QueuesNavigationMode> =
+        dataStore.data.map { preferences ->
+            com.drliki.MusicLi.data.model.QueuesNavigationMode.fromStorageKey(
+                preferences[PreferencesKeys.QUEUES_NAVIGATION_MODE]
+            )
+        }
+
+    suspend fun setQueuesNavigationMode(
+        mode: com.drliki.MusicLi.data.model.QueuesNavigationMode
+    ) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.QUEUES_NAVIGATION_MODE] = mode.storageKey
+        }
+    }
+
+    val resumeQueueTileActionFlow: Flow<com.drliki.MusicLi.data.model.ResumeQueueTileAction> =
+        dataStore.data.map { preferences ->
+            com.drliki.MusicLi.data.model.ResumeQueueTileAction.fromStorageKey(
+                preferences[PreferencesKeys.RESUME_QUEUE_TILE_ACTION]
+            )
+        }
+
+    suspend fun setResumeQueueTileAction(
+        action: com.drliki.MusicLi.data.model.ResumeQueueTileAction
+    ) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.RESUME_QUEUE_TILE_ACTION] = action.storageKey
         }
     }
 

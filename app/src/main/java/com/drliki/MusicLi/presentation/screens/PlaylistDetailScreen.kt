@@ -498,8 +498,8 @@ fun PlaylistDetailScreen(
                                     queueName = currentPlaylist.name,
                                     playlistId = currentPlaylist.id,
                                     queueDescriptor = playlistQueueDescriptor,
+                                    forceShuffleOff = true,
                                 )
-                                if (playerStableState.isShuffleEnabled) playerViewModel.toggleShuffle()
                             }
                         },
                         modifier = Modifier
@@ -794,7 +794,12 @@ fun PlaylistDetailScreen(
                 if (savedPlaylistQueue != null) {
                     QueueResumePill(
                         summary = savedPlaylistQueue,
-                        onClick = { playerViewModel.resumeQueue(savedPlaylistQueue.queueId) },
+                        onClick = {
+                            playerViewModel.resumeQueue(
+                                queueId = savedPlaylistQueue.queueId,
+                                latestContextSongs = localReorderableSongs,
+                            )
+                        },
                         modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
                     )
                 }
@@ -1188,7 +1193,13 @@ fun PlaylistDetailScreen(
                 },
                 onDismiss = { showSongInfoBottomSheet = false },
                 onPlaySong = {
-                    playerViewModel.showAndPlaySong(currentSong)
+                    playerViewModel.showAndPlaySong(
+                        song = currentSong,
+                        contextSongs = localReorderableSongs,
+                        queueName = currentPlaylist?.name ?: currentSong.album,
+                        playlistId = currentPlaylist?.id,
+                        queueDescriptor = playlistQueueDescriptor,
+                    )
                     showSongInfoBottomSheet = false
                 },
                 onAddToQueue = {

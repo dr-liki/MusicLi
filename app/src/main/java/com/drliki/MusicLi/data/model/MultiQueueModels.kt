@@ -97,6 +97,45 @@ enum class ExploreSearchTapBehavior(val storageKey: String, val displayLabel: St
 }
 
 /**
+ * Where the sidebar/rail "Saved Queues" destination opens.
+ */
+enum class QueuesNavigationMode(val storageKey: String, val displayLabel: String) {
+    DEDICATED_SCREEN("dedicated_screen", "Dedicated Queues screen"),
+    MODAL_SHEET("modal_sheet", "Modal bottom sheet");
+
+    companion object {
+        val DEFAULT = DEDICATED_SCREEN
+        fun fromStorageKey(key: String?): QueuesNavigationMode =
+            entries.firstOrNull { it.storageKey == key } ?: DEFAULT
+    }
+}
+
+/**
+ * Tap behavior for the Resume Queue Quick Settings tile.
+ */
+enum class ResumeQueueTileAction(val storageKey: String, val displayLabel: String) {
+    QUEUE_PICKER("queue_picker", "Open Queue Picker"),
+    INSTANT_PLAY_PAUSE("instant_play_pause", "Instant Play / Pause or Resume Last");
+
+    companion object {
+        val DEFAULT = QUEUE_PICKER
+        fun fromStorageKey(key: String?): ResumeQueueTileAction =
+            entries.firstOrNull { it.storageKey == key } ?: DEFAULT
+    }
+}
+
+/**
+ * Sorting options for the Queue Switcher / Dedicated Queues Screen list.
+ */
+enum class QueueSwitcherSortOption(val storageKey: String, val displayLabel: String) {
+    RECENT("recent", "Recent"),
+    PINNED_FIRST("pinned_first", "Pinned first"),
+    TITLE_ASC("title_asc", "Title (A-Z)"),
+    MOST_TRACKS("most_tracks", "Most tracks"),
+    REMAINING_TIME("remaining_time", "Remaining time");
+}
+
+/**
  * Distinguishes the live playback order from the preserved pre-shuffle order.
  */
 object QueueOrderKind {
@@ -131,6 +170,27 @@ object QueueKey {
     fun jellyfin(): String = "jellyfin"
     fun navidrome(): String = "navidrome"
 
+    fun decodePercentEncodedPath(raw: String): String {
+        if ('%' !in raw) return raw
+        val bytes = java.io.ByteArrayOutputStream(raw.length)
+        var i = 0
+        while (i < raw.length) {
+            val ch = raw[i]
+            if (ch == '%' && i + 2 < raw.length) {
+                val hex = raw.substring(i + 1, i + 3).toIntOrNull(16)
+                if (hex != null) {
+                    bytes.write(hex)
+                    i += 3
+                    continue
+                }
+            }
+            val utf8 = ch.toString().toByteArray(Charsets.UTF_8)
+            bytes.write(utf8, 0, utf8.size)
+            i++
+        }
+        return bytes.toByteArray().toString(Charsets.UTF_8)
+    }
+
     fun normalizeFolderPath(path: String): String =
         path.trim().replace('\\', '/').trimEnd('/').ifEmpty { "/" }
 
@@ -143,7 +203,7 @@ object QueueKey {
     fun playlist(playlistId: String): String =
         if (playlistId.startsWith(FOLDER_PLAYLIST_PREFIX)) {
             val rawPath = playlistId.removePrefix(FOLDER_PLAYLIST_PREFIX)
-            folder(FolderSource.INTERNAL, rawPath)
+            folder(FolderSource.INTERNAL, decodePercentEncodedPath(rawPath))
         } else {
             "playlist:${playlistId.trim()}"
         }
@@ -154,7 +214,12 @@ object QueueKey {
     fun mixRising(): String = "mix:rising_this_week"
     fun mixRediscover(): String = "mix:rediscover_favorites"
     fun mixRecentlyAdded(): String = "mix:recently_added"
+    fun mixHeavyRotation(): String = "mix:heavy_rotation"
     fun mixSmart(key: String): String = "mix:smart:${key.trim().lowercase()}"
+
+    fun exploreAlbum(albumId: String): String = "explore:album:${albumId.trim()}"
+    fun explorePlaylist(playlistId: String): String = "explore:playlist:${playlistId.trim()}"
+    fun exploreArtist(artistKey: String): String = "explore:artist:${artistKey.trim().lowercase()}"
 
     fun custom(uuid: String = UUID.randomUUID().toString()): String = "custom:$uuid"
 
@@ -167,7 +232,6 @@ object QueueKey {
         title = title.ifBlank { path.substringAfterLast('/').ifBlank { "Folder" } },
         sourceType = QueueSourceType.FOLDER,
         contextRef = "${source.storageKey}:${normalizeFolderPath(path)}",
-        defaultSyncMode = QueueSyncMode.LIVE_SYNC,
     )
 
     fun albumDescriptor(albumId: Long, title: String): QueueContextDescriptor =
@@ -189,7 +253,7 @@ object QueueKey {
     fun playlistDescriptor(playlistId: String, name: String): QueueContextDescriptor {
         if (playlistId.startsWith(FOLDER_PLAYLIST_PREFIX)) {
             val rawPath = playlistId.removePrefix(FOLDER_PLAYLIST_PREFIX)
-            return folderDescriptor(FolderSource.INTERNAL, rawPath, name)
+            return folderDescriptor(FolderSource.INTERNAL, decodePercentEncodedPath(rawPath), name)
         }
         return QueueContextDescriptor(
             queueId = playlist(playlistId),
@@ -197,7 +261,6 @@ object QueueKey {
             sourceType = QueueSourceType.PLAYLIST,
             contextRef = playlistId,
             playlistId = playlistId,
-            defaultSyncMode = QueueSyncMode.LIVE_SYNC,
         )
     }
 
@@ -215,6 +278,46 @@ object QueueKey {
             title = label.ifBlank { "Explore" },
             sourceType = QueueSourceType.EXPLORE,
             contextRef = "explore",
+        )
+
+    fun libraryDescriptor(label: String = "All Songs"): QueueContextDescriptor =
+        QueueContextDescriptor(
+            queueId = library(),
+            title = label.ifBlank { "All Songs" },
+            sourceType = QueueSourceType.LIBRARY,
+            contextRef = "library",
+        )
+
+    fun likedDescriptor(label: String = "Liked Songs"): QueueContextDescriptor =
+        QueueContextDescriptor(
+            queueId = liked(),
+            title = label.ifBlank { "Liked Songs" },
+            sourceType = QueueSourceType.LIKED,
+            contextRef = "liked",
+        )
+
+    fun exploreAlbumDescriptor(albumId: String, title: String): QueueContextDescriptor =
+        QueueContextDescriptor(
+            queueId = exploreAlbum(albumId),
+            title = title.ifBlank { "Explore Album" },
+            sourceType = QueueSourceType.EXPLORE,
+            contextRef = "album:$albumId",
+        )
+
+    fun explorePlaylistDescriptor(playlistId: String, title: String): QueueContextDescriptor =
+        QueueContextDescriptor(
+            queueId = explorePlaylist(playlistId),
+            title = title.ifBlank { "Explore Playlist" },
+            sourceType = QueueSourceType.EXPLORE,
+            contextRef = "playlist:$playlistId",
+        )
+
+    fun exploreArtistDescriptor(artistKey: String, name: String): QueueContextDescriptor =
+        QueueContextDescriptor(
+            queueId = exploreArtist(artistKey),
+            title = name.ifBlank { "Explore Artist" },
+            sourceType = QueueSourceType.EXPLORE,
+            contextRef = "artist:$artistKey",
         )
 
     fun jellyfinDescriptor(label: String = "Jellyfin"): QueueContextDescriptor =
@@ -259,6 +362,8 @@ object QueueKey {
                 QueueContextDescriptor(mixRediscover(), queueName, QueueSourceType.MIX, "rediscover_favorites")
             normalizedName.equals("Recently Added", ignoreCase = true) ->
                 QueueContextDescriptor(mixRecentlyAdded(), queueName, QueueSourceType.MIX, "recently_added")
+            normalizedName.equals("Heavy Rotation", ignoreCase = true) ->
+                QueueContextDescriptor(mixHeavyRotation(), queueName, QueueSourceType.MIX, "heavy_rotation")
             normalizedName.equals("Recently Played", ignoreCase = true) ->
                 QueueContextDescriptor(recentlyPlayed(), queueName, QueueSourceType.RECENTLY_PLAYED, "recently_played")
             normalizedName.equals("Liked Songs", ignoreCase = true) ||
@@ -317,6 +422,7 @@ data class PlaybackQueueSummary(
     val syncMode: QueueSyncMode = QueueSyncMode.LIVE_SYNC,
     val finishAction: QueueFinishAction = QueueFinishAction.STOP,
     val chainTargetQueueId: String? = null,
+    val playbackSpeed: Float? = null,
     val isActive: Boolean = false,
     val hasStreamingItems: Boolean = false,
     val artworkUris: ImmutableList<String> = persistentListOf(),
@@ -357,8 +463,9 @@ sealed interface LockedQueueBlockedAction {
     ) : LockedQueueBlockedAction
 
     data class MutateQueue(
+        val queueId: String = "",
         val label: String,
-        val onProceedAfterUnlock: suspend () -> Unit,
+        val onProceedAfterUnlock: suspend (targetQueueId: String) -> Unit,
     ) : LockedQueueBlockedAction
 }
 

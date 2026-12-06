@@ -1362,6 +1362,15 @@ class PlayerViewModelTest {
 
         @Test
         fun `togglePinQueue and toggleLockQueue delegate to repository`() = runTest {
+            coEvery {
+                mockMultiQueueRepository.getQueueSummary("album:42")
+            } returns com.drliki.MusicLi.data.model.PlaybackQueueSummary(
+                queueId = "album:42",
+                title = "Album 42",
+                sourceType = com.drliki.MusicLi.data.model.QueueSourceType.ALBUM,
+                isPinned = false,
+            )
+            coEvery { mockMultiQueueRepository.wouldUnpinEvict(any()) } returns false
             coEvery { mockMultiQueueRepository.togglePin(any()) } returns true
             coEvery { mockMultiQueueRepository.toggleLock(any()) } returns true
 
@@ -1371,6 +1380,34 @@ class PlayerViewModelTest {
 
             coVerify { mockMultiQueueRepository.togglePin("album:42") }
             coVerify { mockMultiQueueRepository.toggleLock("album:42") }
+        }
+
+        @Test
+        fun `togglePinQueue prompts confirmation when unpinning would immediately evict`() = runTest {
+            coEvery {
+                mockMultiQueueRepository.getQueueSummary("album:42")
+            } returns com.drliki.MusicLi.data.model.PlaybackQueueSummary(
+                queueId = "album:42",
+                title = "Album 42",
+                sourceType = com.drliki.MusicLi.data.model.QueueSourceType.ALBUM,
+                isPinned = true,
+            )
+            coEvery { mockMultiQueueRepository.wouldUnpinEvict("album:42") } returns true
+            every { mockMultiQueueCoordinator.requestUnpinEvictConfirm(any(), any()) } just Runs
+            every { mockMultiQueueCoordinator.dismissUnpinEvictConfirm() } just Runs
+            coEvery { mockMultiQueueRepository.togglePin("album:42") } returns false
+
+            playerViewModel.togglePinQueue("album:42")
+            advanceUntilIdle()
+
+            verify { mockMultiQueueCoordinator.requestUnpinEvictConfirm("album:42", "Album 42") }
+            coVerify(exactly = 0) { mockMultiQueueRepository.togglePin("album:42") }
+
+            playerViewModel.confirmUnpinQueue("album:42")
+            advanceUntilIdle()
+
+            verify { mockMultiQueueCoordinator.dismissUnpinEvictConfirm() }
+            coVerify(exactly = 1) { mockMultiQueueRepository.togglePin("album:42") }
         }
     }
 

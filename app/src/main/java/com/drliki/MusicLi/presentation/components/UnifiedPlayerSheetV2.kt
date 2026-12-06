@@ -46,6 +46,7 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -63,6 +64,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.util.UnstableApi
 import androidx.lifecycle.Lifecycle
+import com.drliki.MusicLi.R
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
@@ -763,6 +765,11 @@ fun UnifiedPlayerSheetV2(
                                 indication = null,
                                 onClick = {
                                     playerViewModel.togglePlayerSheetState()
+                                },
+                                onLongClickLabel = if (currentSheetContentState == PlayerSheetState.COLLAPSED) {
+                                    stringResource(R.string.cd_switch_queue)
+                                } else {
+                                    null
                                 },
                                 onLongClick = if (currentSheetContentState == PlayerSheetState.COLLAPSED) {
                                     {

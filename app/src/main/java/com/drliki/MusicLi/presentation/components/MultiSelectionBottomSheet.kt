@@ -407,7 +407,7 @@ fun MultiSelectionBottomSheet(
                                     )
                                 }
                             ) {
-                                Text("Add to queue...", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(stringResource(R.string.queue_multi_select_add_to), maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                             FilledTonalButton(
                                 modifier = Modifier
@@ -428,7 +428,7 @@ fun MultiSelectionBottomSheet(
                                     )
                                 }
                             ) {
-                                Text("Play in new queue", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(stringResource(R.string.queue_multi_select_play_new), maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
                     }
@@ -497,58 +497,6 @@ fun MultiSelectionBottomSheet(
                                     maxLines = 2,
                                     lineHeight = 20.sp
                                 )
-                            }
-                        }
-                    }
-
-                    item {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(IntrinsicSize.Min),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            FilledTonalButton(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .heightIn(min = 54.dp),
-                                colors = ButtonDefaults.filledTonalButtonColors(
-                                    containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                                    contentColor = MaterialTheme.colorScheme.onSurface
-                                ),
-                                contentPadding = PaddingValues(horizontal = 10.dp),
-                                shape = CircleShape,
-                                onClick = {
-                                    onDismiss()
-                                    playerViewModel.requestAddSongsToAnotherQueue(
-                                        songs = selectedSongs,
-                                        titleHint = "${selectedSongs.size} selected"
-                                    )
-                                }
-                            ) {
-                                Text("Add to queue...", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
-                            FilledTonalButton(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .heightIn(min = 54.dp),
-                                colors = ButtonDefaults.filledTonalButtonColors(
-                                    containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                                    contentColor = MaterialTheme.colorScheme.onSurface
-                                ),
-                                contentPadding = PaddingValues(horizontal = 10.dp),
-                                shape = CircleShape,
-                                onClick = {
-                                    onDismiss()
-                                    playerViewModel.openNewQueueDialog(
-                                        defaultTitle = "${selectedSongs.size} songs",
-                                        initialSongs = selectedSongs,
-                                        playImmediately = true
-                                    )
-                                }
-                            ) {
-                                Text("Play in new queue", maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
                     }
