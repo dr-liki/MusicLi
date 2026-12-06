@@ -63,6 +63,16 @@ import com.drliki.MusicLi.presentation.viewmodel.AudioOutputDevice
 import com.drliki.MusicLi.presentation.viewmodel.AudioOutputKind
 import com.drliki.MusicLi.presentation.viewmodel.AudioOutputViewModel
 import com.drliki.MusicLi.ui.theme.RoundedSans
+import android.widget.Toast
+import androidx.compose.material.icons.rounded.CastConnected
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.res.painterResource
 import timber.log.Timber
 
 /** Lets the user pick which connected output (speaker, wired, USB, Bluetooth) plays the app's audio. */
@@ -75,6 +85,19 @@ internal fun AudioOutputBottomSheet(
 ) {
     val context = LocalContext.current
     val outputs by viewModel.outputs.collectAsStateWithLifecycle()
+    val chromecastEnabled by viewModel.chromecastEnabled.collectAsStateWithLifecycle()
+    val castRoutes by viewModel.castRoutes.collectAsStateWithLifecycle()
+    val selectedCastRoute by viewModel.selectedCastRoute.collectAsStateWithLifecycle()
+    val isRemotePlaybackActive by viewModel.isRemotePlaybackActive.collectAsStateWithLifecycle()
+    val isCastConnecting by viewModel.isCastConnecting.collectAsStateWithLifecycle()
+    val isRefreshingCastRoutes by viewModel.isRefreshingCastRoutes.collectAsStateWithLifecycle()
+    val castVolume by viewModel.castVolume.collectAsStateWithLifecycle()
+
+    LaunchedEffect(viewModel, context) {
+        viewModel.toastMessages.collect { message ->
+            Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+        }
+    }
 
     DisposableEffect(viewModel) {
         viewModel.setPickerActive(true)
@@ -109,14 +132,234 @@ internal fun AudioOutputBottomSheet(
                 modifier = Modifier.semantics { heading() }
             )
 
+            if (chromecastEnabled) {
+                Text(
+                    text = stringResource(R.string.player_audio_output_section_local),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = colorScheme.onSurfaceVariant
+                )
+            }
+
             AudioOutputList(
-                outputs = outputs,
+                outputs = outputs.map {
+                    if (isRemotePlaybackActive) it.copy(isActive = false) else it
+                },
                 onSelectOutput = viewModel::selectOutput
             )
+
+            if (chromecastEnabled) {
+                CastSpeakersSection(
+                    routes = castRoutes.filter { !it.isDefault },
+                    selectedRoute = selectedCastRoute,
+                    isRemotePlaybackActive = isRemotePlaybackActive,
+                    isCastConnecting = isCastConnecting,
+                    isRefreshingRoutes = isRefreshingCastRoutes,
+                    routeVolume = castVolume,
+                    onRefresh = viewModel::refreshCastRoutes,
+                    onSelectRoute = viewModel::selectCastRoute,
+                    onDisconnect = viewModel::disconnectCast,
+                    onVolumeChange = viewModel::setCastVolume
+                )
+            }
 
             MoreDevicesRow(onClick = { openSystemOutputSwitcher(context) })
 
             Spacer(modifier = Modifier.height(12.dp))
+        }
+    }
+}
+
+@Composable
+private fun CastSpeakersSection(
+    routes: List<androidx.mediarouter.media.MediaRouter.RouteInfo>,
+    selectedRoute: androidx.mediarouter.media.MediaRouter.RouteInfo?,
+    isRemotePlaybackActive: Boolean,
+    isCastConnecting: Boolean,
+    isRefreshingRoutes: Boolean,
+    routeVolume: Int,
+    onRefresh: () -> Unit,
+    onSelectRoute: (androidx.mediarouter.media.MediaRouter.RouteInfo) -> Unit,
+    onDisconnect: () -> Unit,
+    onVolumeChange: (Int) -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = stringResource(R.string.player_audio_output_section_cast),
+                style = MaterialTheme.typography.labelLarge,
+                color = colors.onSurfaceVariant
+            )
+            IconButton(
+                onClick = onRefresh,
+                modifier = Modifier.size(32.dp)
+            ) {
+                if (isRefreshingRoutes) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.dp
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Rounded.Refresh,
+                        contentDescription = stringResource(R.string.player_audio_output_cast_scanning),
+                        tint = colors.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+        }
+
+        Column(
+            modifier = Modifier.clip(RoundedCornerShape(24.dp)),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            if (routes.isEmpty()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(colors.surfaceContainer)
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.rounded_cast_24),
+                        contentDescription = null,
+                        tint = colors.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Text(
+                        text = stringResource(
+                            if (isRefreshingRoutes) {
+                                R.string.player_audio_output_cast_scanning
+                            } else {
+                                R.string.player_audio_output_cast_empty
+                            }
+                        ),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.onSurfaceVariant,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            } else {
+                routes.forEach { route ->
+                    val isSelected = selectedRoute?.id == route.id &&
+                        (isRemotePlaybackActive || isCastConnecting)
+                    val containerColor by animateColorAsState(
+                        targetValue = if (isSelected) colors.secondaryContainer else colors.surfaceContainer,
+                        label = "castRouteRowContainer"
+                    )
+                    val contentColor = if (isSelected) colors.onSecondaryContainer else colors.onSurface
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(containerColor)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .selectable(
+                                    selected = isSelected,
+                                    role = Role.RadioButton,
+                                    onClick = { onSelectRoute(route) }
+                                )
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.CastConnected,
+                                contentDescription = null,
+                                tint = if (isSelected) colors.onSecondaryContainer else colors.primary,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = route.name,
+                                    style = MaterialTheme.typography.bodyLarge.copy(
+                                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal
+                                    ),
+                                    color = contentColor,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                if (isSelected) {
+                                    Text(
+                                        text = stringResource(
+                                            if (isCastConnecting && !isRemotePlaybackActive) {
+                                                R.string.player_audio_output_cast_connecting
+                                            } else {
+                                                R.string.player_audio_output_cast_connected
+                                            }
+                                        ),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = contentColor.copy(alpha = 0.8f)
+                                    )
+                                }
+                            }
+                            if (isSelected && isCastConnecting && !isRemotePlaybackActive) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    strokeWidth = 2.dp,
+                                    color = contentColor
+                                )
+                            } else if (isSelected) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Check,
+                                    contentDescription = stringResource(R.string.presentation_batch_g_cd_selected),
+                                    tint = contentColor,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+
+                        if (isSelected && isRemotePlaybackActive) {
+                            val maxVol = route.volumeMax.coerceAtLeast(1)
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.player_audio_output_cast_volume),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = contentColor.copy(alpha = 0.85f)
+                                    )
+                                    Slider(
+                                        value = routeVolume.coerceIn(0, maxVol).toFloat(),
+                                        onValueChange = { onVolumeChange(it.toInt()) },
+                                        valueRange = 0f..maxVol.toFloat(),
+                                        colors = SliderDefaults.colors(
+                                            thumbColor = contentColor,
+                                            activeTrackColor = contentColor,
+                                            inactiveTrackColor = contentColor.copy(alpha = 0.28f)
+                                        ),
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                                OutlinedButton(
+                                    onClick = onDisconnect,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(stringResource(R.string.player_audio_output_cast_disconnect))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }

@@ -170,6 +170,8 @@ data class SettingsUiState(
     val exploreDownloadLyrics: Boolean = true,
     val exploreDownloadLanguageAsGenre: Boolean = true,
     val exploreDownloadSafUri: String? = null,
+    val chromecastEnabled: Boolean = true,
+    val androidAutoEnabled: Boolean = true,
     val androidAutoOfflineOnly: Boolean = false,
     val lyricsTranslationTargetLang: String = "auto",
     val lyricsSearchStrategy: com.drliki.MusicLi.data.network.lyrics.providers.LyricsSearchStrategy =
@@ -821,6 +823,18 @@ class SettingsViewModel @Inject constructor(
         }
 
         viewModelScope.launch {
+            userPreferencesRepository.chromecastEnabledFlow.collect { enabled ->
+                _uiState.update { it.copy(chromecastEnabled = enabled) }
+            }
+        }
+
+        viewModelScope.launch {
+            userPreferencesRepository.androidAutoEnabledFlow.collect { enabled ->
+                _uiState.update { it.copy(androidAutoEnabled = enabled) }
+            }
+        }
+
+        viewModelScope.launch {
             userPreferencesRepository.androidAutoOfflineOnlyFlow.collect { enabled ->
                 _uiState.update { it.copy(androidAutoOfflineOnly = enabled) }
             }
@@ -1453,6 +1467,18 @@ class SettingsViewModel @Inject constructor(
     fun setExploreDownloadLanguageAsGenre(enabled: Boolean) {
         viewModelScope.launch {
             userPreferencesRepository.setExploreDownloadLanguageAsGenre(enabled)
+        }
+    }
+
+    fun setChromecastEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            userPreferencesRepository.setChromecastEnabled(enabled)
+        }
+    }
+
+    fun setAndroidAutoEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            userPreferencesRepository.setAndroidAutoEnabled(enabled)
         }
     }
 

@@ -123,6 +123,10 @@
             android:name="com.google.android.gms.car.application"
             android:resource="@xml/automotive_app_desc" />
 
+        <meta-data
+            android:name="com.google.android.gms.cast.framework.OPTIONS_PROVIDER_CLASS_NAME"
+            android:value="com.drliki.MusicLi.data.service.cast.CastOptionsProvider" />
+
         <service
             android:name=".data.service.MusicService"
             android:exported="true"
@@ -279,6 +283,11 @@
             android:name=".data.update.UpdateDownloadService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
+
+        <service
+            android:name=".data.service.http.MediaFileHttpServerService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
 
     </application>
 

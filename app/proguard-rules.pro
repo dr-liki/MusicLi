@@ -4,6 +4,10 @@
 
 -keepattributes Signature, InnerClasses, EnclosingMethod, AnnotationDefault, *Annotation*
 
+# Cast framework classes loaded via manifest/reflective entry points.
+-keep class com.drliki.MusicLi.data.service.cast.CastOptionsProvider { *; }
+-keep class * implements com.google.android.gms.cast.framework.OptionsProvider
+
 -keep class com.kyant.taglib.** { *; }
 
 -keep class org.jaudiotagger.tag.** { *; }

@@ -221,6 +221,7 @@ class PlayerViewModelTest {
 
         every { mockDailyMixStateHolder.dailyMixSongs } returns MutableStateFlow(persistentListOf())
         every { mockUserPreferencesRepository.showHomeResumeQueuesFlow } returns flowOf(true)
+        every { mockUserPreferencesRepository.chromecastEnabledFlow } returns flowOf(false)
         every { mockMultiQueueCoordinator.multiQueueRepository } returns mockMultiQueueRepository
         every { mockMultiQueueCoordinator.allQueuesFlow } returns flowOf(emptyList())
         every { mockMultiQueueCoordinator.activeQueueSummaryFlow } returns flowOf(null)
@@ -262,6 +263,18 @@ class PlayerViewModelTest {
         }
         every { mockMediaControllerFactory.create(any(), any(), any()) } returns mockFuture
         
+        val mockCastStateHolder: CastStateHolder = mockk(relaxed = true) {
+            every { castSession } returns MutableStateFlow(null)
+            every { isRemotePlaybackActive } returns MutableStateFlow(false)
+            every { isCastConnecting } returns MutableStateFlow(false)
+            every { selectedRoute } returns MutableStateFlow(null)
+            every { castRoutes } returns MutableStateFlow(emptyList())
+            every { routeVolume } returns MutableStateFlow(0)
+            every { isRefreshingRoutes } returns MutableStateFlow(false)
+        }
+        val mockCastRouteStateHolder: CastRouteStateHolder = mockk(relaxed = true)
+        val mockCastTransferStateHolder: CastTransferStateHolder = mockk(relaxed = true)
+
         playerViewModel = PlayerViewModel(
             mockContext,
             mockMusicRepository,
@@ -282,6 +295,9 @@ class PlayerViewModelTest {
             mockMultiQueueCoordinator,
             mockConnectivityStateHolder,
             mockSleepTimerStateHolder,
+            mockCastStateHolder,
+            mockCastRouteStateHolder,
+            mockCastTransferStateHolder,
             mockSearchStateHolder,
             mockLibraryStateHolder,
             mockFolderNavigationStateHolder,
@@ -989,7 +1005,7 @@ class PlayerViewModelTest {
         fun `clearing does not stop progress updates outside the playback holder's owner check`() = runTest {
             advanceUntilIdle()
             val boundScope = slot<CoroutineScope>()
-            verify { mockPlaybackStateHolder.initialize(capture(boundScope)) }
+            verify { mockPlaybackStateHolder.initialize(capture(boundScope), any()) }
             // Only the calls made while clearing matter; keep the stubs.
             clearMocks(mockPlaybackStateHolder, answers = false)
 

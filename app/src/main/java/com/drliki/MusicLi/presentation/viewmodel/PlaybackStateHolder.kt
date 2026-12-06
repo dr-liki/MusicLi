@@ -30,6 +30,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.withContext
 import com.drliki.MusicLi.data.model.Song
+import com.drliki.MusicLi.data.service.cast.CastRemotePlaybackState
+import com.google.android.gms.cast.MediaStatus
 import timber.log.Timber
 import com.drliki.MusicLi.utils.QueueUtils
 import com.drliki.MusicLi.utils.MediaItemBuilder
@@ -41,6 +43,7 @@ class PlaybackStateHolder @Inject constructor(
     private val userPreferencesRepository: UserPreferencesRepository,
     private val queueStateHolder: QueueStateHolder,
     private val multiQueueRepository: MultiQueueRepository,
+    private val castStateHolder: CastStateHolder,
     @param:ApplicationContext private val appContext: Context
 ) {
     companion object {
@@ -98,6 +101,9 @@ class PlaybackStateHolder @Inject constructor(
     private var coldStartSnapshotPositionMs: Long? = null
     private var shuffleToggleJob: Job? = null
     private var lastShuffleToggleFinishedAtMs: Long = 0L
+    private var remoteSeekUnlockJob: Job? = null
+    private var lastCastSeekBlockedToastAtMs: Long = 0L
+    private var onCastSeekBlocked: (() -> Unit)? = null
     private val powerManager: PowerManager by lazy(LazyThreadSafetyMode.NONE) {
         appContext.getSystemService(Context.POWER_SERVICE) as PowerManager
     }
@@ -138,10 +144,12 @@ class PlaybackStateHolder @Inject constructor(
     }
 
     fun initialize(
-        coroutineScope: CoroutineScope
+        coroutineScope: CoroutineScope,
+        onCastSeekBlocked: (() -> Unit)? = null
     ) {
         owners.push(coroutineScope)
         this.scope = coroutineScope
+        this.onCastSeekBlocked = onCastSeekBlocked
         scope?.launch {
             userPreferencesRepository.autoplayOnSkipFlow.collect { enabled ->
                 autoplayOnSkip = enabled
@@ -373,7 +381,50 @@ class PlaybackStateHolder @Inject constructor(
         return activePositionOccurrenceToken
     }
     
+    private fun notifyCastSeekBlocked() {
+        val nowMs = SystemClock.elapsedRealtime()
+        if (nowMs - lastCastSeekBlockedToastAtMs < 1500L) return
+        lastCastSeekBlockedToastAtMs = nowMs
+        onCastSeekBlocked?.invoke()
+    }
+
     fun playPause() {
+        val castSession = castStateHolder.castSession.value
+        val remoteMediaClient = castSession?.remoteMediaClient
+        if (castSession != null && remoteMediaClient != null) {
+            val remotePlayback = remoteMediaClient.mediaStatus?.let { mediaStatus ->
+                CastRemotePlaybackState.project(
+                    mediaStatus = mediaStatus,
+                    previousPlayIntent = _stablePlayerState.value.playWhenReady
+                )
+            }
+            if (remoteMediaClient.isPlaying || remotePlayback?.playWhenReady == true) {
+                castStateHolder.castPlayer?.pause()
+                _stablePlayerState.update {
+                    it.copy(
+                        isPlaying = false,
+                        playWhenReady = false,
+                        isBuffering = false
+                    )
+                }
+            } else {
+                if (remoteMediaClient.mediaQueue.itemCount > 0 ||
+                    (remoteMediaClient.mediaStatus?.queueItems?.isNotEmpty() == true)
+                ) {
+                    castStateHolder.castPlayer?.play()
+                    _stablePlayerState.update {
+                        it.copy(
+                            isPlaying = true,
+                            playWhenReady = true
+                        )
+                    }
+                } else {
+                    Timber.w("Remote queue empty, cannot resume.")
+                }
+            }
+            return
+        }
+
         val controller = activeLocalPlayer()
         if (controller.isPlaying) {
             controller.pause()
@@ -386,6 +437,40 @@ class PlaybackStateHolder @Inject constructor(
     }
 
     fun seekTo(position: Long) {
+        val castSession = castStateHolder.castSession.value
+        if (castSession != null && castSession.remoteMediaClient != null) {
+            val targetPosition = position.coerceAtLeast(0L)
+            val castPlayer = castStateHolder.castPlayer
+            if (castPlayer?.canSeekCurrentItem() == false) {
+                remoteSeekUnlockJob?.cancel()
+                castStateHolder.setRemotelySeeking(false)
+                castSession.remoteMediaClient?.requestStatus()
+                notifyCastSeekBlocked()
+                return
+            }
+            castStateHolder.setRemotelySeeking(true)
+            castStateHolder.setRemotePosition(targetPosition)
+            setCurrentPosition(targetPosition)
+            if (castPlayer?.seek(targetPosition) != true) {
+                castStateHolder.setRemotelySeeking(false)
+                castSession.remoteMediaClient?.requestStatus()
+                if (castPlayer != null) {
+                    notifyCastSeekBlocked()
+                }
+                return
+            }
+
+            remoteSeekUnlockJob?.cancel()
+            remoteSeekUnlockJob = scope?.launch {
+                delay(1800)
+                castStateHolder.setRemotelySeeking(false)
+                castSession.remoteMediaClient?.requestStatus()
+            }
+            return
+        }
+
+        remoteSeekUnlockJob?.cancel()
+        castStateHolder.setRemotelySeeking(false)
         val targetPosition = position.coerceAtLeast(0L)
         val player = activeLocalPlayer()
         val currentMediaId = player.currentMediaItem?.mediaId
@@ -398,6 +483,11 @@ class PlaybackStateHolder @Inject constructor(
     fun currentPreviousButtonBehavior(): PreviousButtonBehavior = previousButtonBehavior
 
     fun previousSong() {
+        val castSession = castStateHolder.castSession.value
+        if (castSession != null && castSession.remoteMediaClient != null) {
+            castStateHolder.castPlayer?.previous()
+            return
+        }
         val controller = activeLocalPlayer()
         val behavior = previousButtonBehavior
         val positionMs = controller.currentPosition
@@ -419,6 +509,11 @@ class PlaybackStateHolder @Inject constructor(
 
     /** Always moves to the previous queue item, never restarting the current track. */
     fun forcePreviousSong() {
+        val castSession = castStateHolder.castSession.value
+        if (castSession != null && castSession.remoteMediaClient != null) {
+            castStateHolder.castPlayer?.previous()
+            return
+        }
         val player = activeLocalPlayer()
         val wasPaused = !player.playWhenReady
         val hadPrevious = player.hasPreviousMediaItem()
@@ -427,6 +522,11 @@ class PlaybackStateHolder @Inject constructor(
     }
 
     fun nextSong() {
+        val castSession = castStateHolder.castSession.value
+        if (castSession != null && castSession.remoteMediaClient != null) {
+            castStateHolder.castPlayer?.next()
+            return
+        }
         val player = activeLocalPlayer()
         val wasPaused = !player.playWhenReady
         // On the last item with repeat off the seek is a no-op; resuming there would only
@@ -446,6 +546,28 @@ class PlaybackStateHolder @Inject constructor(
     }
 
     fun cycleRepeatMode() {
+        val castSession = castStateHolder.castSession.value
+        val remoteMediaClient = castSession?.remoteMediaClient
+        if (castSession != null && remoteMediaClient != null) {
+            val currentRepeatMode = remoteMediaClient.mediaStatus?.queueRepeatMode
+                ?: MediaStatus.REPEAT_MODE_REPEAT_OFF
+            val newMode = when (currentRepeatMode) {
+                MediaStatus.REPEAT_MODE_REPEAT_OFF -> MediaStatus.REPEAT_MODE_REPEAT_ALL
+                MediaStatus.REPEAT_MODE_REPEAT_ALL -> MediaStatus.REPEAT_MODE_REPEAT_SINGLE
+                MediaStatus.REPEAT_MODE_REPEAT_SINGLE -> MediaStatus.REPEAT_MODE_REPEAT_OFF
+                else -> MediaStatus.REPEAT_MODE_REPEAT_OFF
+            }
+            castStateHolder.castPlayer?.setRepeatMode(newMode)
+            val mappedLocalMode = when (newMode) {
+                MediaStatus.REPEAT_MODE_REPEAT_SINGLE -> Player.REPEAT_MODE_ONE
+                MediaStatus.REPEAT_MODE_REPEAT_ALL, MediaStatus.REPEAT_MODE_REPEAT_ALL_AND_SHUFFLE -> Player.REPEAT_MODE_ALL
+                else -> Player.REPEAT_MODE_OFF
+            }
+            scope?.launch { userPreferencesRepository.setRepeatMode(mappedLocalMode) }
+            _stablePlayerState.update { it.copy(repeatMode = mappedLocalMode) }
+            return
+        }
+
         val currentMode = _stablePlayerState.value.repeatMode
         val newMode = when (currentMode) {
             Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ONE
@@ -459,7 +581,18 @@ class PlaybackStateHolder @Inject constructor(
     }
 
     fun setRepeatMode(mode: Int) {
-        mediaController?.repeatMode = mode
+        val castSession = castStateHolder.castSession.value
+        val remoteMediaClient = castSession?.remoteMediaClient
+        if (castSession != null && remoteMediaClient != null) {
+            val remoteMode = when (mode) {
+                Player.REPEAT_MODE_ONE -> MediaStatus.REPEAT_MODE_REPEAT_SINGLE
+                Player.REPEAT_MODE_ALL -> MediaStatus.REPEAT_MODE_REPEAT_ALL
+                else -> MediaStatus.REPEAT_MODE_REPEAT_OFF
+            }
+            castStateHolder.castPlayer?.setRepeatMode(remoteMode)
+        } else {
+            mediaController?.repeatMode = mode
+        }
         scope?.launch { userPreferencesRepository.setRepeatMode(mode) }
         _stablePlayerState.update { it.copy(repeatMode = mode) }
     }
@@ -528,6 +661,42 @@ class PlaybackStateHolder @Inject constructor(
                 coroutineScope {
                     while (isActive) {
                         val tickMs = currentProgressTickMs()
+                        val castSession = castStateHolder.castSession.value
+                        val remoteClient = castSession?.remoteMediaClient
+                        if (remoteClient != null) {
+                            val currentPosition = remoteClient.approximateStreamPosition.coerceAtLeast(0L)
+                            val remotePlayback = remoteClient.mediaStatus?.let { mediaStatus ->
+                                CastRemotePlaybackState.project(
+                                    mediaStatus = mediaStatus,
+                                    previousPlayIntent = _stablePlayerState.value.playWhenReady
+                                )
+                            }
+                            val isRemotelySeeking = castStateHolder.isRemotelySeeking.value
+                            if (!isRemotelySeeking) {
+                                castStateHolder.setRemotePosition(currentPosition)
+                            }
+                            val nextPosition = if (isRemotelySeeking) _currentPosition.value else currentPosition
+                            if (_currentPosition.value != nextPosition) {
+                                _currentPosition.value = nextPosition
+                            }
+                            val streamDurationMs = remoteClient.streamDuration
+                            val duration = resolveEffectiveDuration(
+                                reportedDurationMs = if (streamDurationMs > 0L) streamDurationMs else 0L,
+                                songDurationHintMs = _stablePlayerState.value.currentSong?.duration ?: 0L,
+                                currentPositionMs = nextPosition
+                            )
+                            _stablePlayerState.update { state ->
+                                state.copy(
+                                    totalDuration = duration,
+                                    isPlaying = remotePlayback?.isPlaying ?: state.isPlaying,
+                                    playWhenReady = remotePlayback?.playWhenReady ?: state.playWhenReady,
+                                    isBuffering = remotePlayback?.isBuffering ?: state.isBuffering
+                                )
+                            }
+                            delay(tickMs)
+                            continue
+                        }
+
                         val controller = activeLocalPlayer()
                         if (shouldSampleLocalProgress(controller)) {
                             val visibleSong = _stablePlayerState.value.currentSong
@@ -872,6 +1041,30 @@ class PlaybackStateHolder @Inject constructor(
         if ((nowMs - lastShuffleToggleFinishedAtMs) < SHUFFLE_TOGGLE_COOLDOWN_MS) return
 
         val coroutineScope = scope ?: return
+        val castSession = castStateHolder.castSession.value
+        val remoteClient = castSession?.remoteMediaClient
+        if (castSession != null && remoteClient != null) {
+            shuffleToggleJob = coroutineScope.launch {
+                _stablePlayerState.update { it.copy(isShuffleTransitionInProgress = true) }
+                try {
+                    val isCurrentlyShuffled =
+                        remoteClient.mediaStatus?.queueRepeatMode == MediaStatus.REPEAT_MODE_REPEAT_ALL_AND_SHUFFLE
+                    val newRepeatMode = if (isCurrentlyShuffled) {
+                        MediaStatus.REPEAT_MODE_REPEAT_ALL
+                    } else {
+                        MediaStatus.REPEAT_MODE_REPEAT_ALL_AND_SHUFFLE
+                    }
+                    castStateHolder.castPlayer?.setRepeatMode(newRepeatMode)
+                    _stablePlayerState.update { it.copy(isShuffleEnabled = !isCurrentlyShuffled) }
+                } finally {
+                    lastShuffleToggleFinishedAtMs = SystemClock.elapsedRealtime()
+                    _stablePlayerState.update { it.copy(isShuffleTransitionInProgress = false) }
+                    shuffleToggleJob = null
+                }
+            }
+            return
+        }
+
         shuffleToggleJob = coroutineScope.launch {
                 _stablePlayerState.update { it.copy(isShuffleTransitionInProgress = true) }
                 try {
@@ -1103,6 +1296,30 @@ class PlaybackStateHolder @Inject constructor(
         if (shuffleToggleJob?.isActive == true || currentSongs.size < 2) return
         if (!_stablePlayerState.value.isShuffleEnabled) return
         val coroutineScope = scope ?: return
+        val castSession = castStateHolder.castSession.value
+        val remoteClient = castSession?.remoteMediaClient
+        if (castSession != null && remoteClient != null) {
+            shuffleToggleJob = coroutineScope.launch {
+                _stablePlayerState.update { it.copy(isShuffleTransitionInProgress = true) }
+                try {
+                    val isCurrentlyShuffled =
+                        remoteClient.mediaStatus?.queueRepeatMode == MediaStatus.REPEAT_MODE_REPEAT_ALL_AND_SHUFFLE
+                    val newRepeatMode = if (isCurrentlyShuffled) {
+                        MediaStatus.REPEAT_MODE_REPEAT_ALL
+                    } else {
+                        MediaStatus.REPEAT_MODE_REPEAT_ALL_AND_SHUFFLE
+                    }
+                    castStateHolder.castPlayer?.setRepeatMode(newRepeatMode)
+                    _stablePlayerState.update { it.copy(isShuffleEnabled = !isCurrentlyShuffled) }
+                } finally {
+                    lastShuffleToggleFinishedAtMs = SystemClock.elapsedRealtime()
+                    _stablePlayerState.update { it.copy(isShuffleTransitionInProgress = false) }
+                    shuffleToggleJob = null
+                }
+            }
+            return
+        }
+
         shuffleToggleJob = coroutineScope.launch {
             _stablePlayerState.update { it.copy(isShuffleTransitionInProgress = true) }
             try {
@@ -1123,6 +1340,9 @@ class PlaybackStateHolder @Inject constructor(
             if (next == null) {
                 shuffleToggleJob?.cancel()
                 shuffleToggleJob = null
+                remoteSeekUnlockJob?.cancel()
+                remoteSeekUnlockJob = null
+                onCastSeekBlocked = null
             }
             scope = next
         }

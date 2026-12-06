@@ -11,6 +11,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.draw.rotate
 import androidx.compose.material.icons.filled.SmartDisplay
 import androidx.compose.material.icons.rounded.BlurOn
+import androidx.compose.material.icons.rounded.Cast
 import androidx.compose.material.icons.rounded.DirectionsCar
 import androidx.compose.material.icons.rounded.Speed
 
@@ -1532,19 +1533,6 @@ fun SettingsCategoryScreen(
                                 )
                             }
 
-                            SettingsSubsection(
-                                title = stringResource(R.string.setcat_android_auto_section)
-                            ) {
-                                SwitchSettingItem(
-                                    title = stringResource(R.string.setcat_android_auto_offline_only_title),
-                                    subtitle = stringResource(R.string.setcat_android_auto_offline_only_subtitle),
-                                    checked = uiState.androidAutoOfflineOnly,
-                                    onCheckedChange = { settingsViewModel.setAndroidAutoOfflineOnly(it) },
-                                    leadingIcon = { Icon(Icons.Rounded.DirectionsCar, null, tint = MaterialTheme.colorScheme.secondary) },
-                                    modifier = Modifier.settingHighlight("item_playback_android_auto_offline", highlightKey)
-                                )
-                            }
-
                         }
                         SettingsCategory.BEHAVIOR -> {
                             SettingsSubsection(
@@ -1808,6 +1796,63 @@ fun SettingsCategoryScreen(
                             }
                         }
                         SettingsCategory.EQUALIZER -> {
+                        }
+                        SettingsCategory.CONNECTED_DEVICES -> {
+                            SettingsSubsection(
+                                title = stringResource(R.string.setcat_chromecast_section)
+                            ) {
+                                SwitchSettingItem(
+                                    title = stringResource(R.string.setcat_chromecast_enabled_title),
+                                    subtitle = stringResource(R.string.setcat_chromecast_enabled_subtitle),
+                                    checked = uiState.chromecastEnabled,
+                                    onCheckedChange = { settingsViewModel.setChromecastEnabled(it) },
+                                    leadingIcon = {
+                                        Icon(
+                                            Icons.Rounded.Cast,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.secondary
+                                        )
+                                    },
+                                    modifier = Modifier.settingHighlight("item_connected_chromecast_enabled", highlightKey)
+                                )
+                            }
+                            SettingsSubsection(
+                                title = stringResource(R.string.setcat_android_auto_section)
+                            ) {
+                                SwitchSettingItem(
+                                    title = stringResource(R.string.setcat_android_auto_enabled_title),
+                                    subtitle = stringResource(R.string.setcat_android_auto_enabled_subtitle),
+                                    checked = uiState.androidAutoEnabled,
+                                    onCheckedChange = { settingsViewModel.setAndroidAutoEnabled(it) },
+                                    leadingIcon = {
+                                        Icon(
+                                            Icons.Rounded.DirectionsCar,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.secondary
+                                        )
+                                    },
+                                    modifier = Modifier.settingHighlight("item_connected_android_auto_enabled", highlightKey)
+                                )
+                                SwitchSettingItem(
+                                    title = stringResource(R.string.setcat_android_auto_offline_only_title),
+                                    subtitle = stringResource(R.string.setcat_android_auto_offline_only_subtitle),
+                                    checked = uiState.androidAutoOfflineOnly,
+                                    enabled = uiState.androidAutoEnabled,
+                                    onCheckedChange = { settingsViewModel.setAndroidAutoOfflineOnly(it) },
+                                    leadingIcon = {
+                                        Icon(
+                                            Icons.Rounded.DirectionsCar,
+                                            contentDescription = null,
+                                            tint = if (uiState.androidAutoEnabled) {
+                                                MaterialTheme.colorScheme.secondary
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+                                            }
+                                        )
+                                    },
+                                    modifier = Modifier.settingHighlight("item_playback_android_auto_offline", highlightKey)
+                                )
+                            }
                         }
                         SettingsCategory.DEVICE_CAPABILITIES -> {
                         }

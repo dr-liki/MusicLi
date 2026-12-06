@@ -156,6 +156,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
+import androidx.compose.ui.unit.sp
 import androidx.core.view.HapticFeedbackConstantsCompat
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.media3.common.Player
@@ -1649,7 +1650,6 @@ internal fun QueueSourceBadge(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun QueuePeekBanner(
     queueTitle: String,
@@ -1665,106 +1665,89 @@ internal fun QueuePeekBanner(
         shape = RoundedCornerShape(16.dp),
         color = QueueSemanticPalette.pinnedContainer().copy(alpha = 0.65f),
     ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                QueueSemanticBadge(
-                    label = stringResource(R.string.queue_badge_preview),
+            FilledTonalButton(
+                onClick = onResumeHere,
+                shape = CircleShape,
+                modifier = Modifier.height(36.dp),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                colors = ButtonDefaults.filledTonalButtonColors(
                     containerColor = colors.tertiary,
                     contentColor = colors.onTertiary,
+                ),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.PlayArrow,
+                    contentDescription = null,
+                    modifier = Modifier.size(15.dp),
                 )
+                Spacer(Modifier.width(4.dp))
                 Text(
-                    text = if (activeQueueTitle.isNotBlank()) {
-                        stringResource(R.string.queue_peek_status, queueTitle, activeQueueTitle)
-                    } else {
-                        stringResource(R.string.queue_peek_banner_title, queueTitle)
-                    },
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                    color = colors.onTertiaryContainer,
+                    text = stringResource(R.string.queue_peek_resume_short),
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    ),
                     maxLines = 1,
+                    softWrap = false,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
                 )
             }
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-                itemVerticalAlignment = Alignment.CenterVertically,
+            if (onLocateCursor != null) {
+                OutlinedButton(
+                    onClick = onLocateCursor,
+                    shape = CircleShape,
+                    modifier = Modifier.height(36.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.MyLocation,
+                        contentDescription = null,
+                        modifier = Modifier.size(14.dp),
+                        tint = colors.onTertiaryContainer,
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        text = stringResource(R.string.queue_peek_cursor_short),
+                        style = MaterialTheme.typography.labelMedium.copy(fontSize = 11.5.sp),
+                        color = colors.onTertiaryContainer,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            FilledTonalButton(
+                onClick = onBackToActive,
+                shape = CircleShape,
+                modifier = Modifier
+                    .weight(1f)
+                    .height(36.dp),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                colors = ButtonDefaults.filledTonalButtonColors(
+                    containerColor = colors.surfaceContainerHighest.copy(alpha = 0.92f),
+                    contentColor = colors.onSurface,
+                ),
             ) {
-                FilledTonalButton(
-                    onClick = onResumeHere,
-                    shape = CircleShape,
-                    modifier = Modifier.height(34.dp),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                    colors = ButtonDefaults.filledTonalButtonColors(
-                        containerColor = colors.tertiary,
-                        contentColor = colors.onTertiary,
-                    ),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.PlayArrow,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp),
-                    )
-                    Spacer(Modifier.width(4.dp))
-                    Text(
-                        text = stringResource(R.string.queue_peek_resume_short),
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                        maxLines = 1,
-                        softWrap = false,
-                    )
-                }
-                if (onLocateCursor != null) {
-                    OutlinedButton(
-                        onClick = onLocateCursor,
-                        shape = CircleShape,
-                        modifier = Modifier.height(34.dp),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.MyLocation,
-                            contentDescription = null,
-                            modifier = Modifier.size(15.dp),
-                            tint = colors.onTertiaryContainer,
-                        )
-                        Spacer(Modifier.width(4.dp))
-                        Text(
-                            text = stringResource(R.string.queue_peek_cursor_short),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = colors.onTertiaryContainer,
-                            maxLines = 1,
-                            softWrap = false,
-                        )
-                    }
-                }
-                FilledTonalButton(
-                    onClick = onBackToActive,
-                    shape = CircleShape,
-                    modifier = Modifier.height(34.dp),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                    colors = ButtonDefaults.filledTonalButtonColors(
-                        containerColor = colors.surfaceContainerHighest.copy(alpha = 0.9f),
-                        contentColor = colors.onSurface,
-                    ),
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = null,
-                        modifier = Modifier.size(15.dp),
-                    )
-                    Spacer(Modifier.width(4.dp))
-                    Text(
-                        text = stringResource(R.string.queue_peek_back_to_active),
-                        style = MaterialTheme.typography.labelMedium,
-                        maxLines = 1,
-                        softWrap = false,
-                    )
-                }
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                    contentDescription = null,
+                    modifier = Modifier.size(14.dp),
+                )
+                Spacer(Modifier.width(4.dp))
+                Text(
+                    text = stringResource(R.string.queue_peek_back_to_active),
+                    style = MaterialTheme.typography.labelMedium.copy(fontSize = 11.5.sp),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
     }

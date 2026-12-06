@@ -83,6 +83,7 @@ import com.drliki.MusicLi.data.repository.MultiQueueRepository
 import com.drliki.MusicLi.data.repository.MusicRepository
 import com.drliki.MusicLi.data.service.MusicNotificationProvider
 import com.drliki.MusicLi.data.service.MusicService
+import com.drliki.MusicLi.data.service.http.MediaFileHttpServerService
 import com.drliki.MusicLi.data.service.player.DualPlayerEngine
 import com.drliki.MusicLi.data.worker.SyncManager
 import com.drliki.MusicLi.di.DispatcherProvider
@@ -312,6 +313,9 @@ class PlayerViewModel @Inject constructor(
     val multiQueueCoordinator: MultiQueueCoordinator,
     private val connectivityStateHolder: ConnectivityStateHolder,
     private val sleepTimerStateHolder: SleepTimerStateHolder,
+    private val castStateHolder: CastStateHolder,
+    private val castRouteStateHolder: CastRouteStateHolder,
+    private val castTransferStateHolder: CastTransferStateHolder,
     private val searchStateHolder: SearchStateHolder,
     private val libraryStateHolder: LibraryStateHolder,
     private val folderNavigationStateHolder: FolderNavigationStateHolder,
@@ -387,6 +391,17 @@ class PlayerViewModel @Inject constructor(
         val queueSpeed = if (perQueueEnabled) activeSummary?.playbackSpeed else null
         queueSpeed ?: globalSpeed
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 1.0f)
+
+    val chromecastEnabled: StateFlow<Boolean> = userPreferencesRepository.chromecastEnabledFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
+    val isRemotePlaybackActive: StateFlow<Boolean> = castStateHolder.isRemotePlaybackActive
+    val isCastConnecting: StateFlow<Boolean> = castStateHolder.isCastConnecting
+    val selectedCastRouteName: StateFlow<String?> = combine(
+        castStateHolder.isRemotePlaybackActive,
+        castStateHolder.selectedRoute
+    ) { active, route ->
+        if (active) route?.name?.takeIf { it.isNotBlank() } else null
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
     val stablePlayerState: StateFlow<StablePlayerState> = playbackStateHolder.stablePlayerState
     val albumArtPaletteStyle: StateFlow<AlbumArtPaletteStyle> = themePreferencesRepository
@@ -1003,8 +1018,49 @@ class PlayerViewModel @Inject constructor(
         listeningStatsTracker.initialize(viewModelScope)
         dailyMixStateHolder.initialize(viewModelScope)
         lyricsStateHolder.initialize(viewModelScope, lyricsLoadCallback, playbackStateHolder.stablePlayerState)
-        playbackStateHolder.initialize(coroutineScope = viewModelScope)
+        playbackStateHolder.initialize(
+            coroutineScope = viewModelScope,
+            onCastSeekBlocked = {
+                sendToast(context.getString(R.string.cast_seek_unavailable_for_format))
+            }
+        )
         themeStateHolder.initialize(viewModelScope)
+        userPreferencesRepository.chromecastEnabledFlow
+            .distinctUntilChanged()
+            .onEach { enabled ->
+                if (enabled) {
+                    castTransferStateHolder.initialize(
+                        scope = viewModelScope,
+                        getCurrentQueue = { _playerUiState.value.currentPlaybackQueue },
+                        updateQueue = { newQueue ->
+                            _playerUiState.update { state ->
+                                state.copy(currentPlaybackQueue = newQueue.toPlaybackQueue())
+                            }
+                            persistActiveQueueMutationSoon()
+                        },
+                        getSongsByIdMap = { libraryStateHolder.allSongsById.value },
+                        getPlaybackSpeed = { effectivePlaybackSpeed.value },
+                        onTransferBackComplete = {
+                            startProgressUpdates()
+                            persistActiveQueueMutationSoon()
+                        },
+                        onSheetVisible = { _isSheetVisible.value = true },
+                        onDisconnect = { },
+                        onCastError = { message -> sendToast(message) },
+                        onSongChanged = { }
+                    )
+                } else {
+                    castTransferStateHolder.disableChromecast()
+                }
+            }
+            .launchIn(viewModelScope)
+        effectivePlaybackSpeed
+            .onEach { speed ->
+                if (castStateHolder.isRemotePlaybackActive.value) {
+                    castStateHolder.castPlayer?.setPlaybackSpeed(speed)
+                }
+            }
+            .launchIn(viewModelScope)
         initDiscoverAlbums()
 
         viewModelScope.launch {
@@ -2226,6 +2282,39 @@ class PlayerViewModel @Inject constructor(
             if (contextSongs.any { it.id == song.id }) contextSongs else listOf(song)
         val resolvedDescriptor = queueDescriptor
             ?: QueueKey.inferFromSongs(playbackContext, queueName, playlistId)
+        val activeCastSession = castStateHolder.castSession.value
+        if (activeCastSession != null && activeCastSession.remoteMediaClient != null) {
+            val remoteStatus = activeCastSession.remoteMediaClient?.mediaStatus
+            val matchesRemoteQueue = castTransferStateHolder.lastRemoteQueue.matchesSongOrder(playbackContext)
+            val targetItemId = remoteStatus
+                ?.queueItems
+                ?.firstOrNull { it.customData?.optString("songId") == song.id }
+                ?.itemId
+                ?.takeIf { it > 0 }
+            when {
+                matchesRemoteQueue && targetItemId != null -> {
+                    castTransferStateHolder.markPendingRemoteSong(song)
+                    castStateHolder.castPlayer?.jumpToItem(targetItemId, 0L)
+                }
+                matchesRemoteQueue && castTransferStateHolder.lastRemoteSongId == song.id -> {
+                    castTransferStateHolder.markPendingRemoteSong(song)
+                }
+                else -> {
+                    if (isVoluntaryPlay) incrementSongScore(song)
+                    playSongs(playbackContext, song, queueName, playlistId, resolvedDescriptor)
+                    resetPredictiveBackState()
+                    return
+                }
+            }
+            if (isVoluntaryPlay) {
+                incrementSongScore(song)
+                if (playlistId != null && queueName != "None") {
+                    appShortcutManager.updateLastPlaylistShortcut(playlistId, queueName)
+                }
+            }
+            resetPredictiveBackState()
+            return
+        }
         val controller = mediaController
         val currentQueue = _playerUiState.value.currentPlaybackQueue
         val songIndexInQueue = indexInQueue ?: currentQueue.indexOfFirst { it.id == song.id }
@@ -3910,6 +3999,26 @@ class PlayerViewModel @Inject constructor(
         }
         _isSheetVisible.value = true
 
+        val activeCastSession = castStateHolder.castSession.value
+        if (activeCastSession != null && activeCastSession.remoteMediaClient != null) {
+            clearPreparingSongIfMatching()
+            val remoteLoaded = castTransferStateHolder.playRemoteQueue(
+                songsToPlay = songsToPlay,
+                startSong = effectiveStartSong,
+                isShuffleEnabled = effectiveShuffle
+            )
+            _playerUiState.update { it.copy(isLoadingInitialSongs = false) }
+            if (!remoteLoaded) {
+                Timber.tag("PlayerCastTransfer").w(
+                    "Remote queue load failed in internalPlaySongs (songId=%s queueSize=%d).",
+                    effectiveStartSong.id,
+                    songsToPlay.size
+                )
+                activeCastSession.remoteMediaClient?.requestStatus()
+            }
+            return
+        }
+
         val startMediaItem = buildResolvedPlaybackMediaItem(effectiveStartSong, playlistId)
 
         val playSongsAction = {
@@ -4886,6 +4995,26 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun playPause() {
+        val castSession = castStateHolder.castSession.value
+        val remoteMediaClient = castSession?.remoteMediaClient
+        if (castSession != null && remoteMediaClient != null) {
+            val isRemotePlaying = remoteMediaClient.isPlaying ||
+                playbackStateHolder.stablePlayerState.value.playWhenReady
+            val hasRemoteItems = remoteMediaClient.mediaQueue.itemCount > 0 ||
+                (remoteMediaClient.mediaStatus?.queueItems?.isNotEmpty() == true) ||
+                castTransferStateHolder.lastRemoteQueue.isNotEmpty()
+            val localQueue = _playerUiState.value.currentPlaybackQueue.toList()
+            val startSong = playbackStateHolder.stablePlayerState.value.currentSong ?: localQueue.firstOrNull()
+            if (!isRemotePlaying && !hasRemoteItems && localQueue.isNotEmpty() && startSong != null) {
+                viewModelScope.launch {
+                    internalPlaySongs(localQueue, startSong, _playerUiState.value.currentQueueSourceName)
+                }
+            } else {
+                playbackStateHolder.playPause()
+            }
+            return
+        }
+
         val controller = mediaController
         if (controller == null || !controller.isConnected) {
             playbackStateHolder.playPause()
@@ -6164,6 +6293,7 @@ class PlayerViewModel @Inject constructor(
         libraryStateHolder.onCleared(ownerScope)
         sleepTimerStateHolder.onCleared(ownerScope)
         connectivityStateHolder.onCleared(ownerScope)
+        castTransferStateHolder.onCleared(ownerScope)
         queueUndoStateHolder.onCleared()
         playlistDismissUndoStateHolder.onCleared()
     }
@@ -6229,7 +6359,18 @@ class PlayerViewModel @Inject constructor(
             playlistId = activeSummary?.playlistId,
             getUiState = { _playerUiState.value },
             updateUiState = { mutation -> _playerUiState.update(mutation) },
-            disconnectRemoteIfNeeded = {},
+            disconnectRemoteIfNeeded = {
+                val hasCastSession = castStateHolder.castSession.value != null
+                val shouldDisconnectRemote = hasCastSession ||
+                    castStateHolder.isRemotePlaybackActive.value ||
+                    castStateHolder.isCastConnecting.value
+                if (shouldDisconnectRemote) {
+                    if (hasCastSession) {
+                        castTransferStateHolder.skipNextTransferBack()
+                    }
+                    castRouteStateHolder.disconnect()
+                }
+            },
             clearPlayback = {
                 mediaController?.stop()
                 mediaController?.clearMediaItems()

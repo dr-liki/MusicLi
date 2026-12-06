@@ -54,6 +54,9 @@ class PlaybackStateHolderTest {
     }
     private val appContext: Context = mockk(relaxed = true)
     private val powerManager: PowerManager = mockk(relaxed = true)
+    private val castStateHolder: CastStateHolder = mockk(relaxed = true) {
+        every { castSession } returns kotlinx.coroutines.flow.MutableStateFlow(null)
+    }
 
     private fun createHolder(
         queueStateHolder: QueueStateHolder = this.queueStateHolder
@@ -62,6 +65,7 @@ class PlaybackStateHolderTest {
         userPreferencesRepository = userPreferencesRepository,
         queueStateHolder = queueStateHolder,
         multiQueueRepository = multiQueueRepository,
+        castStateHolder = castStateHolder,
         appContext = appContext
     )
 

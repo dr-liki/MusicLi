@@ -4,6 +4,7 @@ import androidx.annotation.StringRes
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.DeveloperBoard
 import androidx.compose.material.icons.rounded.DeveloperMode
+import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.LibraryMusic
@@ -42,6 +43,12 @@ enum class SettingsCategory(
         titleRes = R.string.settings_category_equalizer_title,
         subtitleRes = R.string.settings_category_equalizer_subtitle,
         icon = Icons.Rounded.GraphicEq
+    ),
+    CONNECTED_DEVICES(
+        id = "connected_devices",
+        titleRes = R.string.settings_category_connected_devices_title,
+        subtitleRes = R.string.settings_category_connected_devices_subtitle,
+        icon = Icons.Rounded.Devices
     ),
     BEHAVIOR(
         id = "behavior",

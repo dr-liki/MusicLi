@@ -157,10 +157,10 @@ private fun HomeResumeQueueCard(
 
     Card(
         modifier = Modifier
-            .width(276.dp)
-            .clip(RoundedCornerShape(20.dp))
+            .width(304.dp)
+            .clip(RoundedCornerShape(22.dp))
             .clickable(onClick = onClick),
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(22.dp),
         colors = CardDefaults.cardColors(
             containerColor = colors.surfaceContainerHigh
         ),
@@ -171,29 +171,144 @@ private fun HomeResumeQueueCard(
         },
     ) {
         Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                Box(modifier = Modifier.size(76.dp)) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    // Line 1: Queue source + compact Pin / Lock / Cloud / Speed icons
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Icon(
+                                imageVector = summary.sourceType.sourceIcon(),
+                                contentDescription = null,
+                                tint = colors.primary,
+                                modifier = Modifier.size(14.dp),
+                            )
+                            Text(
+                                text = summary.sourceType.displayLabel,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = colors.primary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        if (summary.isPinned || summary.isLocked || isCloudSource || speedLabel != null) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                if (summary.isPinned) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.PushPin,
+                                        contentDescription = stringResource(R.string.queue_badge_pinned),
+                                        tint = QueueSemanticPalette.pinnedTint(),
+                                        modifier = Modifier.size(13.dp),
+                                    )
+                                }
+                                if (summary.isLocked) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Lock,
+                                        contentDescription = stringResource(R.string.cd_queue_locked),
+                                        tint = QueueSemanticPalette.lockedTint(),
+                                        modifier = Modifier.size(13.dp),
+                                    )
+                                }
+                                if (isCloudSource) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Cloud,
+                                        contentDescription = stringResource(R.string.queue_badge_cloud),
+                                        tint = QueueSemanticPalette.cloudTint(),
+                                        modifier = Modifier.size(13.dp),
+                                    )
+                                }
+                                if (speedLabel != null) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Speed,
+                                            contentDescription = null,
+                                            tint = colors.onSurfaceVariant,
+                                            modifier = Modifier.size(13.dp),
+                                        )
+                                        Text(
+                                            text = speedLabel,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = colors.onSurfaceVariant,
+                                            maxLines = 1,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    // Line 2: Queue name (Bold)
+                    Text(
+                        text = summary.title.ifBlank { stringResource(R.string.queue_title) },
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontFamily = RoundedSans,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        color = colors.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    // Line 3: Song name
+                    Text(
+                        text = summary.currentTitle?.takeIf { it.isNotBlank() } ?: formatQueueCursorLine(summary),
+                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                        color = colors.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    // Line 4: Track number & duration details
+                    val trackLine = stringResource(
+                        R.string.home_resume_queue_track_progress,
+                        summary.safeCurrentIndex + 1,
+                        summary.trackCount
+                    )
+                    val remaining = formatQueueRemainingSummary(summary)
+                    Text(
+                        text = "$trackLine • $remaining",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = colors.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+
+                Box(modifier = Modifier.size(86.dp)) {
                     QueueArtworkCollage(
                         artworkUris = summary.artworkUris,
                         fallbackIcon = summary.sourceType.sourceIcon(),
-                        size = 76.dp,
+                        size = 86.dp,
                         shape = RoundedCornerShape(16.dp),
                     )
                     Box(
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
-                            .padding(3.dp)
+                            .padding(4.dp)
                     ) {
                         FilledTonalIconButton(
                             onClick = { menuExpanded = true },
-                            modifier = Modifier.size(30.dp),
+                            modifier = Modifier.size(34.dp),
                             colors = IconButtonDefaults.filledTonalIconButtonColors(
                                 containerColor = colors.surfaceContainerHighest.copy(alpha = 0.94f),
                                 contentColor = colors.onSurface,
@@ -202,7 +317,7 @@ private fun HomeResumeQueueCard(
                             Icon(
                                 imageVector = Icons.Rounded.MoreVert,
                                 contentDescription = stringResource(R.string.action_queue_options),
-                                modifier = Modifier.size(16.dp),
+                                modifier = Modifier.size(17.dp),
                             )
                         }
                         DropdownMenu(
@@ -279,120 +394,6 @@ private fun HomeResumeQueueCard(
                             )
                         }
                     }
-                }
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    // Line 1: Queue source + compact Pin / Lock / Cloud / Speed icons
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Row(
-                            modifier = Modifier.weight(1f),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            Icon(
-                                imageVector = summary.sourceType.sourceIcon(),
-                                contentDescription = null,
-                                tint = colors.primary,
-                                modifier = Modifier.size(13.dp),
-                            )
-                            Text(
-                                text = summary.sourceType.displayLabel,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = colors.primary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        if (summary.isPinned || summary.isLocked || isCloudSource || speedLabel != null) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                if (summary.isPinned) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.PushPin,
-                                        contentDescription = stringResource(R.string.queue_badge_pinned),
-                                        tint = QueueSemanticPalette.pinnedTint(),
-                                        modifier = Modifier.size(12.dp),
-                                    )
-                                }
-                                if (summary.isLocked) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Lock,
-                                        contentDescription = stringResource(R.string.cd_queue_locked),
-                                        tint = QueueSemanticPalette.lockedTint(),
-                                        modifier = Modifier.size(12.dp),
-                                    )
-                                }
-                                if (isCloudSource) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Cloud,
-                                        contentDescription = stringResource(R.string.queue_badge_cloud),
-                                        tint = QueueSemanticPalette.cloudTint(),
-                                        modifier = Modifier.size(12.dp),
-                                    )
-                                }
-                                if (speedLabel != null) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(2.dp),
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Speed,
-                                            contentDescription = null,
-                                            tint = colors.onSurfaceVariant,
-                                            modifier = Modifier.size(12.dp),
-                                        )
-                                        Text(
-                                            text = speedLabel,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = colors.onSurfaceVariant,
-                                            maxLines = 1,
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    // Line 2: Queue name (Bold)
-                    Text(
-                        text = summary.title.ifBlank { stringResource(R.string.queue_title) },
-                        style = MaterialTheme.typography.titleSmall.copy(
-                            fontFamily = RoundedSans,
-                            fontWeight = FontWeight.Bold
-                        ),
-                        color = colors.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    // Line 3: Song name
-                    Text(
-                        text = summary.currentTitle?.takeIf { it.isNotBlank() } ?: formatQueueCursorLine(summary),
-                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                        color = colors.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    // Line 4: Track number & duration details
-                    val trackLine = stringResource(
-                        R.string.home_resume_queue_track_progress,
-                        summary.safeCurrentIndex + 1,
-                        summary.trackCount
-                    )
-                    val remaining = formatQueueRemainingSummary(summary)
-                    Text(
-                        text = "$trackLine • $remaining",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colors.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
                 }
             }
 

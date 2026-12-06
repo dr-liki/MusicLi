@@ -330,6 +330,8 @@ constructor(
         val EXPLORE_DOWNLOAD_LANGUAGE_AS_GENRE = booleanPreferencesKey("explore_download_language_as_genre")
         val EXPLORE_DOWNLOAD_SAF_URI = stringPreferencesKey("explore_download_saf_uri")
         val EXPLORE_RECENT_SEARCHES = stringPreferencesKey("explore_recent_searches")
+        val CHROMECAST_ENABLED = booleanPreferencesKey("chromecast_enabled")
+        val ANDROID_AUTO_ENABLED = booleanPreferencesKey("android_auto_enabled")
         val ANDROID_AUTO_OFFLINE_ONLY = booleanPreferencesKey("android_auto_offline_only")
         val STATS_COMBINE_LOCAL_AND_STREAMED = booleanPreferencesKey("stats_combine_local_and_streamed")
         val STATS_DAILY_GOAL_MINUTES = intPreferencesKey("stats_daily_goal_minutes")
@@ -1442,6 +1444,26 @@ constructor(
     suspend fun setExploreDownloadLanguageAsGenre(enabled: Boolean) {
         dataStore.edit { preferences ->
             preferences[PreferencesKeys.EXPLORE_DOWNLOAD_LANGUAGE_AS_GENRE] = enabled
+        }
+    }
+
+    val chromecastEnabledFlow: Flow<Boolean> = dataStore.data.map { preferences ->
+        preferences[PreferencesKeys.CHROMECAST_ENABLED] ?: true
+    }.distinctUntilChanged()
+
+    suspend fun setChromecastEnabled(enabled: Boolean) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.CHROMECAST_ENABLED] = enabled
+        }
+    }
+
+    val androidAutoEnabledFlow: Flow<Boolean> = dataStore.data.map { preferences ->
+        preferences[PreferencesKeys.ANDROID_AUTO_ENABLED] ?: true
+    }.distinctUntilChanged()
+
+    suspend fun setAndroidAutoEnabled(enabled: Boolean) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.ANDROID_AUTO_ENABLED] = enabled
         }
     }
 

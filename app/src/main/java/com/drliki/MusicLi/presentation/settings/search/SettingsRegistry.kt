@@ -1035,13 +1035,38 @@ object SettingsRegistry {
                 type = SettingType.NAVIGABLE_CARD,
                 keywordsStatic = listOf("quick settings", "tile", "resume queue", "picker", "play pause")
             ),
+            // --- CONNECTED DEVICES & CASTING CATEGORY ---
+            SettingSpec(
+                id = "connected_chromecast_enabled",
+                itemKey = "item_connected_chromecast_enabled",
+                titleRes = R.string.setcat_chromecast_enabled_title,
+                subtitleRes = R.string.setcat_chromecast_enabled_subtitle,
+                category = SettingsCategory.CONNECTED_DEVICES,
+                subscreenRoute = Screen.SettingsCategory.createRoute("connected_devices"),
+                type = SettingType.SWITCH,
+                keywordsStatic = listOf("chromecast", "cast", "google cast", "speaker", "tv", "wireless", "output"),
+                getValue = { it.chromecastEnabled },
+                onToggle = { viewModel, checked -> viewModel.setChromecastEnabled(checked) }
+            ),
+            SettingSpec(
+                id = "connected_android_auto_enabled",
+                itemKey = "item_connected_android_auto_enabled",
+                titleRes = R.string.setcat_android_auto_enabled_title,
+                subtitleRes = R.string.setcat_android_auto_enabled_subtitle,
+                category = SettingsCategory.CONNECTED_DEVICES,
+                subscreenRoute = Screen.SettingsCategory.createRoute("connected_devices"),
+                type = SettingType.SWITCH,
+                keywordsStatic = listOf("android auto", "car", "driving", "gearhead", "vehicle"),
+                getValue = { it.androidAutoEnabled },
+                onToggle = { viewModel, checked -> viewModel.setAndroidAutoEnabled(checked) }
+            ),
             SettingSpec(
                 id = "playback_android_auto_offline",
                 itemKey = "item_playback_android_auto_offline",
                 titleRes = R.string.setcat_android_auto_offline_only_title,
                 subtitleRes = R.string.setcat_android_auto_offline_only_subtitle,
-                category = SettingsCategory.PLAYBACK,
-                subscreenRoute = Screen.SettingsCategory.createRoute("playback"),
+                category = SettingsCategory.CONNECTED_DEVICES,
+                subscreenRoute = Screen.SettingsCategory.createRoute("connected_devices"),
                 type = SettingType.SWITCH,
                 keywordsStatic = listOf("android auto", "car", "offline", "driving", "gearhead"),
                 getValue = { it.androidAutoOfflineOnly },

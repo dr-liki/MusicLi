@@ -62,6 +62,7 @@ import androidx.compose.material3.CircularWavyProgressIndicator
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material.icons.rounded.CastConnected
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -350,6 +351,9 @@ fun FullPlayerContent(
     val isExternalOutputActive = false
     val isBluetoothEnabled = fullPlayerSlice.isBluetoothEnabled
     val bluetoothName = fullPlayerSlice.bluetoothName
+    val isRemotePlaybackActive by playerViewModel.isRemotePlaybackActive.collectAsStateWithLifecycle()
+    val isCastConnecting by playerViewModel.isCastConnecting.collectAsStateWithLifecycle()
+    val selectedCastRouteName by playerViewModel.selectedCastRouteName.collectAsStateWithLifecycle()
     val navigationBarBottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val queueGestureBottomExclusion = maxOf(20.dp, navigationBarBottomInset + 8.dp)
     val queueGestureBottomExclusionPx = with(LocalDensity.current) {
@@ -977,22 +981,36 @@ fun FullPlayerContent(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             val bluetoothOutputName = bluetoothName?.takeIf { isBluetoothEnabled }
+                            val isCasting = isRemotePlaybackActive || isCastConnecting
                             Box(
                                 modifier = Modifier
                                     .size(38.dp)
                                     .clip(CircleShape)
-                                    .background(playerOnAccentColor.copy(alpha = 0.7f))
+                                    .background(
+                                        if (isRemotePlaybackActive) {
+                                            playerAccentColor.copy(alpha = 0.22f)
+                                        } else {
+                                            playerOnAccentColor.copy(alpha = 0.7f)
+                                        }
+                                    )
                                     .clickable { showAudioOutputSheet = true },
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
-                                    imageVector = if (bluetoothOutputName != null) {
-                                        Icons.Rounded.Bluetooth
-                                    } else {
-                                        Icons.Rounded.Speaker
+                                    imageVector = when {
+                                        isCasting -> Icons.Rounded.CastConnected
+                                        bluetoothOutputName != null -> Icons.Rounded.Bluetooth
+                                        else -> Icons.Rounded.Speaker
                                     },
-                                    contentDescription = bluetoothOutputName
-                                        ?: stringResource(R.string.player_audio_output_title),
+                                    contentDescription = when {
+                                        selectedCastRouteName != null -> stringResource(
+                                            R.string.player_audio_output_casting_to,
+                                            selectedCastRouteName!!
+                                        )
+                                        isCastConnecting -> stringResource(R.string.player_audio_output_cast_connecting)
+                                        bluetoothOutputName != null -> bluetoothOutputName
+                                        else -> stringResource(R.string.player_audio_output_title)
+                                    },
                                     tint = playerAccentColor,
                                     modifier = Modifier.size(20.dp)
                                 )

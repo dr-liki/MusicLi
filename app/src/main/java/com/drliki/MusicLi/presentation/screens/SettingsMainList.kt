@@ -50,6 +50,7 @@ internal val SettingsCategory.iconTone: SettingsIconTone
         SettingsCategory.BACKUP_RESTORE -> SettingsIconTone.TERTIARY
         SettingsCategory.DEVELOPER -> SettingsIconTone.SECONDARY
         SettingsCategory.EQUALIZER -> SettingsIconTone.TERTIARY
+        SettingsCategory.CONNECTED_DEVICES -> SettingsIconTone.SECONDARY
         SettingsCategory.DEVICE_CAPABILITIES -> SettingsIconTone.SECONDARY
         SettingsCategory.ABOUT -> SettingsIconTone.SECONDARY
     }

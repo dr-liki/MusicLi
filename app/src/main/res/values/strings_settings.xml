@@ -31,6 +31,8 @@
     <string name="settings_category_developer_subtitle">Experimental features and debugging</string>
     <string name="settings_category_equalizer_title">Equalizer</string>
     <string name="settings_category_equalizer_subtitle">Adjust audio frequencies and presets</string>
+    <string name="settings_category_connected_devices_title">Connected Devices &amp; Casting</string>
+    <string name="settings_category_connected_devices_subtitle">Chromecast speakers, Android Auto, and external outputs</string>
     <string name="settings_category_device_capabilities_title">Device Capabilities</string>
     <string name="settings_category_device_capabilities_subtitle">Audio specs, codecs, and decoder info</string>
     <string name="settings_category_about_title">About</string>
@@ -288,7 +290,12 @@
     <string name="setcat_explore_lyrics_subtitle">Embed synced lyrics into M4A tags and save standalone .lrc files</string>
     <string name="setcat_explore_language_genre_title">Save language as genre</string>
     <string name="setcat_explore_language_genre_subtitle">Write the song language (e.g., Tamil, Hindi) into the Genre tag when downloading</string>
+    <string name="setcat_chromecast_section">Chromecast</string>
+    <string name="setcat_chromecast_enabled_title">Enable Chromecast</string>
+    <string name="setcat_chromecast_enabled_subtitle">Show Cast speakers in the audio output sheet and allow casting playback</string>
     <string name="setcat_android_auto_section">Android Auto</string>
+    <string name="setcat_android_auto_enabled_title">Enable Android Auto</string>
+    <string name="setcat_android_auto_enabled_subtitle">Allow Android Auto to browse your library and control playback</string>
     <string name="setcat_android_auto_offline_only_title">Offline library only on Android Auto</string>
     <string name="setcat_android_auto_offline_only_subtitle">Hide un-downloaded Explore &amp; cloud streams when browsing or shuffling in Android Auto</string>
     <string name="setcat_explore_api_url_title">JioSaavn API base URL</string>
