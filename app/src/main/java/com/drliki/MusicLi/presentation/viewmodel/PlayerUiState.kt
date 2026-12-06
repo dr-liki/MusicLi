@@ -5,6 +5,10 @@ import com.drliki.MusicLi.data.model.Album
 import com.drliki.MusicLi.data.model.Artist
 import com.drliki.MusicLi.data.model.FolderSource
 import com.drliki.MusicLi.data.model.MusicFolder
+import com.drliki.MusicLi.data.model.PlaybackQueueDetail
+import com.drliki.MusicLi.data.model.QueueKey
+import com.drliki.MusicLi.data.model.QueueLockPromptState
+import com.drliki.MusicLi.data.model.QueueSourceType
 import com.drliki.MusicLi.data.model.Song
 import com.drliki.MusicLi.data.model.SearchResultItem
 import com.drliki.MusicLi.data.model.SortOption
@@ -17,6 +21,12 @@ import kotlinx.collections.immutable.persistentListOf
 data class PlayerUiState(
     val currentPlaybackQueue: ImmutableList<Song> = persistentListOf(),
     val currentQueueSourceName: String = "All Songs",
+    val currentQueueId: String = QueueKey.library(),
+    val currentQueueSourceType: QueueSourceType = QueueSourceType.LIBRARY,
+    val currentQueueIsPinned: Boolean = false,
+    val currentQueueIsLocked: Boolean = false,
+    val peekedQueueDetail: PlaybackQueueDetail? = null,
+    val queueLockPrompt: QueueLockPromptState? = null,
     val searchResults: ImmutableList<SearchResultItem> = persistentListOf(),
     val musicFolders: ImmutableList<MusicFolder> = persistentListOf(),
     val sortOption: SortOption = SortOption.SongDefaultOrder,

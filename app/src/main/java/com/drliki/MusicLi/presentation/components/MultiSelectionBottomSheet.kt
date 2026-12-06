@@ -93,6 +93,8 @@ import androidx.compose.ui.res.stringResource
 import com.drliki.MusicLi.R
 import com.drliki.MusicLi.presentation.components.subcomps.AutoSizingTextToFill
 import com.drliki.MusicLi.presentation.components.subcomps.TightWrapText
+import com.drliki.MusicLi.presentation.viewmodel.PlayerViewModel
+import com.drliki.MusicLi.presentation.viewmodel.sharedPlayerViewModel
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.toImmutableList
 
@@ -111,7 +113,8 @@ fun MultiSelectionBottomSheet(
     onDownloadAll: () -> Unit,
     onDeleteAll: (activity: Activity, onResult: (Boolean) -> Unit) -> Unit,
     onBatchEdit: () -> Unit,
-    onSelectBetween: (() -> Unit)? = null
+    onSelectBetween: (() -> Unit)? = null,
+    playerViewModel: PlayerViewModel = sharedPlayerViewModel()
 ) {
     val context = LocalContext.current
     val sheetState = rememberModalSheetState(skipPartiallyExpanded = true)
@@ -377,7 +380,59 @@ fun MultiSelectionBottomSheet(
                             }
                         }
                     }
-                    
+
+                    item {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(IntrinsicSize.Min),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            FilledTonalButton(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 54.dp),
+                                colors = ButtonDefaults.filledTonalButtonColors(
+                                    containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                    contentColor = MaterialTheme.colorScheme.onSurface
+                                ),
+                                contentPadding = PaddingValues(horizontal = 10.dp),
+                                shape = CircleShape,
+                                onClick = {
+                                    onDismiss()
+                                    playerViewModel.requestAddSongsToAnotherQueue(
+                                        songs = selectedSongs,
+                                        titleHint = "${selectedSongs.size} selected"
+                                    )
+                                }
+                            ) {
+                                Text("Add to queue...", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            FilledTonalButton(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 54.dp),
+                                colors = ButtonDefaults.filledTonalButtonColors(
+                                    containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                    contentColor = MaterialTheme.colorScheme.onSurface
+                                ),
+                                contentPadding = PaddingValues(horizontal = 10.dp),
+                                shape = CircleShape,
+                                onClick = {
+                                    onDismiss()
+                                    playerViewModel.openNewQueueDialog(
+                                        defaultTitle = "${selectedSongs.size} songs",
+                                        initialSongs = selectedSongs,
+                                        playImmediately = true
+                                    )
+                                }
+                            ) {
+                                Text("Play in new queue", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
+
                     item {
                         Row(
                             modifier = Modifier
@@ -445,7 +500,59 @@ fun MultiSelectionBottomSheet(
                             }
                         }
                     }
-                    
+
+                    item {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(IntrinsicSize.Min),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            FilledTonalButton(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 54.dp),
+                                colors = ButtonDefaults.filledTonalButtonColors(
+                                    containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                    contentColor = MaterialTheme.colorScheme.onSurface
+                                ),
+                                contentPadding = PaddingValues(horizontal = 10.dp),
+                                shape = CircleShape,
+                                onClick = {
+                                    onDismiss()
+                                    playerViewModel.requestAddSongsToAnotherQueue(
+                                        songs = selectedSongs,
+                                        titleHint = "${selectedSongs.size} selected"
+                                    )
+                                }
+                            ) {
+                                Text("Add to queue...", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            FilledTonalButton(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 54.dp),
+                                colors = ButtonDefaults.filledTonalButtonColors(
+                                    containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                    contentColor = MaterialTheme.colorScheme.onSurface
+                                ),
+                                contentPadding = PaddingValues(horizontal = 10.dp),
+                                shape = CircleShape,
+                                onClick = {
+                                    onDismiss()
+                                    playerViewModel.openNewQueueDialog(
+                                        defaultTitle = "${selectedSongs.size} songs",
+                                        initialSongs = selectedSongs,
+                                        playImmediately = true
+                                    )
+                                }
+                            ) {
+                                Text("Play in new queue", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
+
                     item {
                         Row(
                             modifier = Modifier

@@ -1,5 +1,9 @@
 package com.drliki.MusicLi.presentation.screens
 
+import com.drliki.MusicLi.data.model.QueueContextDescriptor
+import com.drliki.MusicLi.data.model.QueueKey
+import com.drliki.MusicLi.data.model.QueueSourceType
+
 import com.drliki.MusicLi.ui.theme.withInterfaceFont
 
 import com.drliki.MusicLi.presentation.components.scoped.navigateToSongAlbum
@@ -95,6 +99,7 @@ import com.drliki.MusicLi.presentation.components.DiscoverCarouselSection
 import com.drliki.MusicLi.presentation.components.HomeGradientTopBar
 import com.drliki.MusicLi.presentation.components.HomeOptionsBottomSheet
 import com.drliki.MusicLi.presentation.components.HomePlayQueueSection
+import com.drliki.MusicLi.presentation.components.queue.HomeResumeQueuesSection
 import com.drliki.MusicLi.presentation.components.MiniPlayerHeight
 import com.drliki.MusicLi.presentation.components.RecentlyAddedSection
 import com.drliki.MusicLi.presentation.components.RecentlyPlayedSection
@@ -235,6 +240,12 @@ fun HomeScreen(
         playerViewModel.stablePlayerState.map { it.currentSong }
     }.collectAsStateWithLifecycle(initialValue = initialCurrentSong)
     val currentQueue by playerViewModel.queueFlow.collectAsStateWithLifecycle()
+    val allSavedQueues by playerViewModel.allQueues.collectAsStateWithLifecycle()
+    val currentQueueId by remember(playerViewModel.playerUiState) {
+        playerViewModel.playerUiState
+            .map { it.currentQueueId }
+            .distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = "library")
 
     val isShuffleEnabled by remember(playerViewModel.stablePlayerState) {
         playerViewModel.stablePlayerState
@@ -261,7 +272,13 @@ fun HomeScreen(
                 playerViewModel.playSongs(
                     songsToPlay = refreshedQueue,
                     startSong = targetSong,
-                    queueName = recentlyPlayedQueueName
+                    queueName = recentlyPlayedQueueName,
+                    queueDescriptor = QueueContextDescriptor(
+                        queueId = QueueKey.recentlyPlayed(),
+                        title = recentlyPlayedQueueName,
+                        sourceType = QueueSourceType.RECENTLY_PLAYED,
+                        contextRef = "recently_played",
+                    ),
                 )
             }
         }
@@ -462,6 +479,27 @@ fun HomeScreen(
                     }
                 }
 
+                if (settingsUiState.showHomeResumeQueues && allSavedQueues.any { it.trackCount > 0 }) {
+                    item(
+                        key = "home_resume_queues_section",
+                        contentType = "home_resume_queues_section"
+                    ) {
+                        HomeResumeQueuesSection(
+                            queues = allSavedQueues,
+                            activeQueueId = currentQueueId,
+                            onOpenAllQueues = { playerViewModel.openQueueSwitcher() },
+                            onResumeQueue = { summary -> playerViewModel.resumeQueue(summary.queueId) },
+                            onPeekQueue = { summary ->
+                                playerViewModel.peekQueue(summary.queueId)
+                                playerViewModel.openQueueFromHome()
+                            },
+                            onTogglePin = { summary -> playerViewModel.togglePinQueue(summary.queueId) },
+                            onToggleLock = { summary -> playerViewModel.toggleLockQueue(summary.queueId) },
+                            onDeleteQueue = { summary -> playerViewModel.deleteQueue(summary.queueId) },
+                        )
+                    }
+                }
+
                 if (useNavigationRail && dailyMixSongs.isNotEmpty()) {
                     if (recentlyPlayedSongs.size >= RecentlyPlayedSectionMinSongsToShow) {
                         item(
@@ -533,7 +571,13 @@ fun HomeScreen(
                                     playerViewModel.showAndPlaySong(
                                         song = song,
                                         contextSongs = homeMixPreviewSongs,
-                                        queueName = recentlyAddedQueueName
+                                        queueName = recentlyAddedQueueName,
+                                        queueDescriptor = QueueContextDescriptor(
+                                            queueId = QueueKey.mixRecentlyAdded(),
+                                            title = recentlyAddedQueueName,
+                                            sourceType = QueueSourceType.MIX,
+                                            contextRef = "recently_added",
+                                        ),
                                     )
                                 },
                                 onSongLongClick = { song ->
@@ -548,7 +592,13 @@ fun HomeScreen(
                                         playerViewModel.showAndPlaySong(
                                             song = firstSong,
                                             contextSongs = homeMixPreviewSongs,
-                                            queueName = recentlyAddedQueueName
+                                            queueName = recentlyAddedQueueName,
+                                            queueDescriptor = QueueContextDescriptor(
+                                                queueId = QueueKey.mixRecentlyAdded(),
+                                                title = recentlyAddedQueueName,
+                                                sourceType = QueueSourceType.MIX,
+                                                contextRef = "recently_added",
+                                            ),
                                         )
                                     }
                                 },
@@ -616,7 +666,13 @@ fun HomeScreen(
                                     playerViewModel.showAndPlaySong(
                                         song = song,
                                         contextSongs = homeMixPreviewSongs,
-                                        queueName = recentlyAddedQueueName
+                                        queueName = recentlyAddedQueueName,
+                                        queueDescriptor = QueueContextDescriptor(
+                                            queueId = QueueKey.mixRecentlyAdded(),
+                                            title = recentlyAddedQueueName,
+                                            sourceType = QueueSourceType.MIX,
+                                            contextRef = "recently_added",
+                                        ),
                                     )
                                 },
                                 onSongLongClick = { song ->
@@ -631,7 +687,13 @@ fun HomeScreen(
                                         playerViewModel.showAndPlaySong(
                                             song = firstSong,
                                             contextSongs = homeMixPreviewSongs,
-                                            queueName = recentlyAddedQueueName
+                                            queueName = recentlyAddedQueueName,
+                                            queueDescriptor = QueueContextDescriptor(
+                                                queueId = QueueKey.mixRecentlyAdded(),
+                                                title = recentlyAddedQueueName,
+                                                sourceType = QueueSourceType.MIX,
+                                                contextRef = "recently_added",
+                                            ),
                                         )
                                     }
                                 },
@@ -681,6 +743,8 @@ fun HomeScreen(
             HomeOptionsBottomSheet(
                 showHomePlayQueue = settingsUiState.showHomePlayQueue,
                 onToggleShowHomePlayQueue = { settingsViewModel.setShowHomePlayQueue(it) },
+                showHomeResumeQueues = settingsUiState.showHomeResumeQueues,
+                onToggleShowHomeResumeQueues = { settingsViewModel.setShowHomeResumeQueues(it) },
                 onNavigateToMashup = {
                     scope.launch {
                         sheetState.hide()

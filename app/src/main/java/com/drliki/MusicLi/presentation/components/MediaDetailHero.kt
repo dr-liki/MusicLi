@@ -39,6 +39,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SkipNext
@@ -932,21 +933,35 @@ private fun HeroSegment(
 private fun Modifier.semanticsDescription(description: String): Modifier =
     semantics { contentDescription = description }
 
-/** Standard "+" menu for a list of songs: add to playlist, play next, add to queue. */
+/** Standard "+" menu for a list of songs: add to playlist, play next, add to queue, and optional saved-queue resume. */
 @Composable
 fun rememberSongCollectionMenuActions(
     onAddToPlaylist: () -> Unit,
     onPlayNext: () -> Unit,
     onAddToQueue: () -> Unit,
+    onResumeQueue: (() -> Unit)? = null,
+    resumeQueueLabel: String = "Resume saved queue",
 ): ImmutableList<DetailHeroMenuAction> {
     val addToPlaylist = stringResource(R.string.detail_hero_add_to_playlist)
     val playNext = stringResource(R.string.detail_hero_play_next)
     val addToQueue = stringResource(R.string.detail_hero_add_to_queue)
-    return remember(addToPlaylist, playNext, addToQueue, onAddToPlaylist, onPlayNext, onAddToQueue) {
-        persistentListOf(
-            DetailHeroMenuAction(addToPlaylist, Icons.AutoMirrored.Rounded.PlaylistAdd, onAddToPlaylist),
-            DetailHeroMenuAction(playNext, Icons.Rounded.SkipNext, onPlayNext),
-            DetailHeroMenuAction(addToQueue, Icons.AutoMirrored.Rounded.QueueMusic, onAddToQueue),
-        )
+    return remember(
+        addToPlaylist,
+        playNext,
+        addToQueue,
+        resumeQueueLabel,
+        onAddToPlaylist,
+        onPlayNext,
+        onAddToQueue,
+        onResumeQueue,
+    ) {
+        buildList {
+            if (onResumeQueue != null) {
+                add(DetailHeroMenuAction(resumeQueueLabel, Icons.Rounded.History, onResumeQueue))
+            }
+            add(DetailHeroMenuAction(addToPlaylist, Icons.AutoMirrored.Rounded.PlaylistAdd, onAddToPlaylist))
+            add(DetailHeroMenuAction(playNext, Icons.Rounded.SkipNext, onPlayNext))
+            add(DetailHeroMenuAction(addToQueue, Icons.AutoMirrored.Rounded.QueueMusic, onAddToQueue))
+        }.let { kotlinx.collections.immutable.persistentListOf(*it.toTypedArray()) }
     }
 }

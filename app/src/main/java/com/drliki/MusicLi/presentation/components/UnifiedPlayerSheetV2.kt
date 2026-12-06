@@ -12,6 +12,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.MutatorMutex
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -756,13 +757,22 @@ fun UnifiedPlayerSheetV2(
                                 enabled = sheetInteractionState.canDragSheet,
                                 handler = sheetInteractionState.sheetVerticalDragGestureHandler
                             )
-                            .clickable(
+                            .combinedClickable(
                                 enabled = tapBackgroundClosesPlayer || currentSheetContentState == PlayerSheetState.COLLAPSED,
                                 interactionSource = remember { MutableInteractionSource() },
-                                indication = null
-                            ) {
-                                playerViewModel.togglePlayerSheetState()
-                            }
+                                indication = null,
+                                onClick = {
+                                    playerViewModel.togglePlayerSheetState()
+                                },
+                                onLongClick = if (currentSheetContentState == PlayerSheetState.COLLAPSED) {
+                                    {
+                                        hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        playerViewModel.openQueueSwitcher()
+                                    }
+                                } else {
+                                    null
+                                }
+                            )
                             .semantics {
                                 contentDescription = playerSheetSemanticsDescription
                                 // Language-independent marker the baseline profile benchmarks

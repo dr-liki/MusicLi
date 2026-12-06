@@ -13,6 +13,7 @@ import com.drliki.MusicLi.data.backup.module.FavoritesModuleHandler
 import com.drliki.MusicLi.data.backup.module.GlobalSettingsModuleHandler
 import com.drliki.MusicLi.data.backup.module.LyricsModuleHandler
 import com.drliki.MusicLi.data.backup.module.PlaybackHistoryModuleHandler
+import com.drliki.MusicLi.data.backup.module.PlaybackQueuesModuleHandler
 import com.drliki.MusicLi.data.backup.module.PlaylistsModuleHandler
 import com.drliki.MusicLi.data.backup.module.QuickFillModuleHandler
 import com.drliki.MusicLi.data.backup.module.SearchHistoryModuleHandler
@@ -59,7 +60,8 @@ object BackupModule {
         artistImagesHandler: ArtistImagesModuleHandler,
         equalizerHandler: EqualizerModuleHandler,
         audioBookmarksHandler: AudioBookmarksModuleHandler,
-        syncedVideosHandler: SyncedVideosModuleHandler
+        syncedVideosHandler: SyncedVideosModuleHandler,
+        playbackQueuesHandler: PlaybackQueuesModuleHandler,
     ): Map<BackupSection, BackupModuleHandler> {
         return mapOf(
             BackupSection.PLAYLISTS to playlistsHandler,
@@ -74,7 +76,8 @@ object BackupModule {
             BackupSection.ARTIST_IMAGES to artistImagesHandler,
             BackupSection.EQUALIZER to equalizerHandler,
             BackupSection.AUDIO_BOOKMARKS to audioBookmarksHandler,
-            BackupSection.SYNCED_VIDEOS to syncedVideosHandler
+            BackupSection.SYNCED_VIDEOS to syncedVideosHandler,
+            BackupSection.PLAYBACK_QUEUES to playbackQueuesHandler,
         )
     }
 }

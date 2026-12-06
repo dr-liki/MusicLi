@@ -1,5 +1,8 @@
 package com.drliki.MusicLi.presentation.screens
 
+import com.drliki.MusicLi.data.model.QueueKey
+import com.drliki.MusicLi.presentation.components.queue.QueueResumePill
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -229,6 +232,15 @@ fun ExploreScreen(
     val detailState by exploreViewModel.detailState.collectAsStateWithLifecycle()
     val downloads by exploreViewModel.downloads.collectAsStateWithLifecycle()
     val downloadedIds by exploreViewModel.downloadedSongIds.collectAsStateWithLifecycle()
+    val allQueues by playerViewModel.allQueues.collectAsStateWithLifecycle()
+    val activeQueueSummary by playerViewModel.activeQueueSummary.collectAsStateWithLifecycle()
+    val savedExploreQueue = remember(allQueues, activeQueueSummary) {
+        allQueues.firstOrNull {
+            it.queueId == QueueKey.explore() &&
+                it.trackCount > 0 &&
+                it.queueId != activeQueueSummary?.queueId
+        }
+    }
     val scope = rememberCoroutineScope()
     val keyboard = LocalSoftwareKeyboardController.current
     val context = LocalContext.current
@@ -266,6 +278,7 @@ fun ExploreScreen(
                     song = startPlayerSong,
                     contextSongs = if (playerSongs.isNotEmpty()) playerSongs else listOf(startPlayerSong),
                     queueName = queueName,
+                    queueDescriptor = QueueKey.exploreDescriptor("Explore"),
                 )
             }
         }
@@ -448,6 +461,16 @@ fun ExploreScreen(
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp),
                 )
+            }
+
+            if (savedExploreQueue != null) {
+                item(key = "explore_resume_queue_pill") {
+                    QueueResumePill(
+                        summary = savedExploreQueue,
+                        onClick = { playerViewModel.resumeQueue(savedExploreQueue.queueId) },
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                    )
+                }
             }
 
             if (uiState.query.isBlank()) {
@@ -704,7 +727,16 @@ fun ExploreScreen(
                                 song = song,
                                 downloadItem = downloads.firstOrNull { it.song.id == song.id },
                                 isDownloaded = downloadedIds.contains(song.id),
-                                onPlayClick = { streamSongs(listOf(song), song, song.title) },
+                                onPlayClick = {
+                                    scope.launch {
+                                        val kbps = exploreViewModel.currentPreferredBitrateKbps()
+                                        val resolvedSong = exploreViewModel.resolvePlayableSong(song)
+                                        val playerSong = resolvedSong.toPlayerSong(kbps)
+                                        if (playerSong.contentUriString.isNotBlank()) {
+                                            playerViewModel.playExploreSearchSong(playerSong)
+                                        }
+                                    }
+                                },
                                 onDownloadClick = { exploreViewModel.downloadSong(song) },
                                 onPlayNextClick = { enqueueSong(song, true) },
                                 onAddToQueueClick = { enqueueSong(song, false) },

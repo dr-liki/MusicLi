@@ -2,6 +2,10 @@
 
 package com.drliki.MusicLi.presentation.screens
 
+import com.drliki.MusicLi.data.model.QueueKey
+import com.drliki.MusicLi.presentation.components.queue.QueueResumePill
+import com.drliki.MusicLi.presentation.components.queue.formatQueueCursorLine
+
 import com.drliki.MusicLi.presentation.components.albumTitleMarquee
 import com.drliki.MusicLi.presentation.components.rememberSwipeToQueue
 import com.drliki.MusicLi.presentation.navigation.navigateSafely
@@ -362,10 +366,27 @@ fun ArtistDetailScreen(
                         // The bar keeps the image menu on the right.
                         collapsedTitleEndPadding = 88.dp
                     )
+                    val artistQueueDescriptor = remember(artist.id, artist.name) {
+                        QueueKey.artistDescriptor(artist.id, artist.name)
+                    }
+                    val allQueues by playerViewModel.allQueues.collectAsStateWithLifecycle()
+                    val activeQueueSummary by playerViewModel.activeQueueSummary.collectAsStateWithLifecycle()
+                    val savedArtistQueue = remember(allQueues, activeQueueSummary, artistQueueDescriptor.queueId) {
+                        allQueues.firstOrNull {
+                            it.queueId == artistQueueDescriptor.queueId &&
+                                it.trackCount > 0 &&
+                                it.queueId != activeQueueSummary?.queueId
+                        }
+                    }
                     val artistMenuActions = rememberSongCollectionMenuActions(
                         onAddToPlaylist = { showArtistPlaylistSheet = true },
                         onPlayNext = { if (songs.isNotEmpty()) playerViewModel.addSelectedAsNext(songs) },
-                        onAddToQueue = { if (songs.isNotEmpty()) playerViewModel.addSelectedToQueue(songs) }
+                        onAddToQueue = { if (songs.isNotEmpty()) playerViewModel.addSelectedToQueue(songs) },
+                        onResumeQueue = savedArtistQueue?.let { summary ->
+                            { playerViewModel.resumeQueue(summary.queueId) }
+                        },
+                        resumeQueueLabel = savedArtistQueue?.let { "Resume • ${formatQueueCursorLine(it)}" }
+                            ?: "Resume saved queue",
                     )
                     val songIdsInScope = remember(songs) { songs.mapTo(HashSet()) { it.id } }
                     val currentSongId = stablePlayerState.currentSong?.id
@@ -376,12 +397,24 @@ fun ArtistDetailScreen(
                     }
                     val onHeroShuffle: () -> Unit = {
                         if (songs.isNotEmpty()) {
-                            playerViewModel.playSongsShuffled(songs, artist.name, startAtZero = true)
+                            playerViewModel.playSongsShuffled(
+                                songsToPlay = songs,
+                                queueName = artist.name,
+                                startAtZero = true,
+                                queueDescriptor = artistQueueDescriptor,
+                            )
                         }
                     }
                     val onHeroPlay: () -> Unit = {
                         if (heroPlayState == HeroPlayState.Idle) {
-                            songs.firstOrNull()?.let { first -> playerViewModel.showAndPlaySong(first, songs) }
+                            songs.firstOrNull()?.let { first ->
+                                playerViewModel.showAndPlaySong(
+                                    song = first,
+                                    contextSongs = songs,
+                                    queueName = artist.name,
+                                    queueDescriptor = artistQueueDescriptor,
+                                )
+                            }
                         } else {
                             playerViewModel.playPause()
                         }
@@ -499,6 +532,16 @@ fun ArtistDetailScreen(
                                 dock = heroDock
                             )
                         }
+                        if (savedArtistQueue != null) {
+                            item(key = "artist_resume_queue_pill") {
+                                QueueResumePill(
+                                    summary = savedArtistQueue,
+                                    onClick = { playerViewModel.resumeQueue(savedArtistQueue.queueId) },
+                                    modifier = Modifier
+                                        .padding(end = scrollbarInset, bottom = 8.dp),
+                                )
+                            }
+                        }
                         if (songs.isNotEmpty()) {
                             item(key = "artist_songs_summary", contentType = "detail_songs_summary") {
                                 Row(
@@ -552,7 +595,17 @@ fun ArtistDetailScreen(
                                     },
                                     onPlayAlbum = {
                                         section.songs.firstOrNull()?.let { firstSong ->
-                                            playerViewModel.showAndPlaySong(firstSong, section.songs)
+                                            val sectionDescriptor = if (section.albumId > 0L) {
+                                                QueueKey.albumDescriptor(section.albumId, section.title)
+                                            } else {
+                                                artistQueueDescriptor
+                                            }
+                                            playerViewModel.showAndPlaySong(
+                                                song = firstSong,
+                                                contextSongs = section.songs,
+                                                queueName = sectionDescriptor.title,
+                                                queueDescriptor = sectionDescriptor,
+                                            )
                                         }
                                     }
                                 )
@@ -603,7 +656,17 @@ fun ArtistDetailScreen(
                                             selection.toggle(song.id)
                                         },
                                         onSongClick = {
-                                            playerViewModel.showAndPlaySong(song, section.songs)
+                                            val sectionDescriptor = if (section.albumId > 0L) {
+                                                QueueKey.albumDescriptor(section.albumId, section.title)
+                                            } else {
+                                                artistQueueDescriptor
+                                            }
+                                            playerViewModel.showAndPlaySong(
+                                                song = song,
+                                                contextSongs = section.songs,
+                                                queueName = sectionDescriptor.title,
+                                                queueDescriptor = sectionDescriptor,
+                                            )
                                         },
                                         onSwipeToQueue = swipeToQueue?.let { { it(song) } },
                                         onMoreOptionsClick = {
@@ -664,9 +727,10 @@ fun ArtistDetailScreen(
                             onPlayClick = {
                                 if (songs.isNotEmpty()) {
                                     playerViewModel.playSongsShuffled(
-                                        songs,
-                                        artist.name,
-                                        startAtZero = true
+                                        songsToPlay = songs,
+                                        queueName = artist.name,
+                                        startAtZero = true,
+                                        queueDescriptor = artistQueueDescriptor,
                                     )
                                 }
                             },

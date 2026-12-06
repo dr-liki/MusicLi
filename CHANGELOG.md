@@ -4,6 +4,12 @@ All notable changes to PixelPlayerOSS will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+- **Multi-Queue Playback (Musicolet-style, Room DB `v9`)**: Separate persistent playback queues for each Folder (direct songs per folder path), Album, Artist, Playlist, Genre, Daily Mix, Liked Songs, Recently Played/Added, Search, Smart Mixes, Explore, Navidrome, and Jellyfin—each restoring its exact last track, playback position, repeat mode, and shuffle state anytime.
+- **Hybrid Queue Management & Protections**: Create manual custom queues (`+ New Queue`), Pin important queues (unlimited pinned + configurable cap for unpinned queues), Rename, Duplicate, Split at Track, Lock (strict freeze of track list and active track with Unlock / Play in New Queue prompt), Deduplicate, Sort, Reverse, Save as Playlist, Auto-Advance Chain (Next Queue / Smart Mix / All Songs on queue completion), Per-Queue Playback Speed, and Per-Queue Sleep Timer.
+- **Queue Switcher, Peek/Edit & UI Entry Points**: Interactive Queue Context Badge and Queue Switcher sheet with Peek & Edit mode (inspect/reorder other queues without interrupting current playback), clickable Now Playing top-bar Queue Context pill, long-press MiniPlayer and Queue icon shortcuts, standalone **Queues** navigation drawer screen, Home **Resume queues** shelf (individually toggleable alongside Play queue), and inline Resume Queue pills in Folders, Albums, Artists, Playlists, Genres, Mixes, Recently Played, Search, and Explore.
+- **System, Auto, Widgets & Backup Integration**: `Saved Queues` browse section and resumption in Android Auto, Quick Settings `Resume Queue` tile, launcher queue resume shortcuts, active queue context labels in Home Glance widgets, **Multi-Queue & Resumption** controls in Settings -> Playback (including configurable Explore Search track tap behavior), and full `PLAYBACK_QUEUES` Backup & Restore (`schemaVersion = 6`) with MediaStore ID and metadata resolution.
+
 ## [1.5.0] - 2026-12-03
 
 ### Added

@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.Switch
@@ -23,6 +24,8 @@ fun HomeOptionsBottomSheet(
     onNavigateToMashup: () -> Unit,
     showHomePlayQueue: Boolean = true,
     onToggleShowHomePlayQueue: (Boolean) -> Unit = {},
+    showHomeResumeQueues: Boolean = true,
+    onToggleShowHomeResumeQueues: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     Column(modifier.padding(bottom = 32.dp)) {
@@ -45,6 +48,26 @@ fun HomeOptionsBottomSheet(
                 .padding(horizontal = 20.dp, vertical = 6.dp)
                 .clip(RoundedCornerShape(18.dp))
                 .clickable { onToggleShowHomePlayQueue(!showHomePlayQueue) }
+        )
+        ListItem(
+            headlineContent = { Text("Show Resume Queues shelf") },
+            supportingContent = { Text("Display saved queues from folders, albums, artists, playlists, and Mixes on Home") },
+            leadingContent = {
+                Icon(
+                    imageVector = Icons.Rounded.History,
+                    contentDescription = "Show Resume Queues shelf"
+                )
+            },
+            trailingContent = {
+                Switch(
+                    checked = showHomeResumeQueues,
+                    onCheckedChange = onToggleShowHomeResumeQueues
+                )
+            },
+            modifier = Modifier
+                .padding(horizontal = 20.dp, vertical = 6.dp)
+                .clip(RoundedCornerShape(18.dp))
+                .clickable { onToggleShowHomeResumeQueues(!showHomeResumeQueues) }
         )
         ListItem(
             content = { Text(stringResource(R.string.home_option_dj_mashup)) },

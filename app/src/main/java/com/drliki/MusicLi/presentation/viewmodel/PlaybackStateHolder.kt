@@ -11,6 +11,7 @@ import com.drliki.MusicLi.data.service.player.DualPlayerEngine
 import com.drliki.MusicLi.data.preferences.PreviousButtonBehavior
 import com.drliki.MusicLi.data.preferences.UserPreferencesRepository
 import com.drliki.MusicLi.data.preferences.shouldRestartCurrentTrack
+import com.drliki.MusicLi.data.repository.MultiQueueRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -39,6 +40,7 @@ class PlaybackStateHolder @Inject constructor(
     private val dualPlayerEngine: DualPlayerEngine,
     private val userPreferencesRepository: UserPreferencesRepository,
     private val queueStateHolder: QueueStateHolder,
+    private val multiQueueRepository: MultiQueueRepository,
     @param:ApplicationContext private val appContext: Context
 ) {
     companion object {
@@ -151,16 +153,26 @@ class PlaybackStateHolder @Inject constructor(
             }
         }
         scope?.launch {
-            val snapshot = runCatching {
-                userPreferencesRepository.getPlaybackQueueSnapshotOnce()
-            }.getOrNull() ?: return@launch
+            val activeSummary = runCatching {
+                multiQueueRepository.getActiveQueueDetail()
+                    ?.takeIf { it.songs.isNotEmpty() && !it.summary.currentMediaId.isNullOrBlank() }
+                    ?.summary
+            }.getOrNull()
+            val (snapshotMediaId, snapshotPositionMs) = if (activeSummary != null) {
+                val id = activeSummary.currentMediaId
+                id to activeSummary.currentPositionMs.coerceAtLeast(0L)
+            } else {
+                val legacy = runCatching {
+                    userPreferencesRepository.getPlaybackQueueSnapshotOnce()
+                }.getOrNull()
+                val id = legacy?.currentMediaId
+                    ?: legacy?.items?.getOrNull(legacy.currentIndex)?.mediaId
+                id to (legacy?.currentPositionMs?.coerceAtLeast(0L) ?: 0L)
+            }
 
-            val snapshotMediaId = snapshot.currentMediaId
-                ?: snapshot.items.getOrNull(snapshot.currentIndex)?.mediaId
-                ?: return@launch
-            val snapshotPositionMs = snapshot.currentPositionMs.coerceAtLeast(0L)
+            val resolvedMediaId = snapshotMediaId ?: return@launch
             if (snapshotPositionMs <= 0L) return@launch
-            if (!rememberColdStartSnapshot(snapshotMediaId, snapshotPositionMs)) {
+            if (!rememberColdStartSnapshot(resolvedMediaId, snapshotPositionMs)) {
                 return@launch
             }
 
@@ -168,7 +180,7 @@ class PlaybackStateHolder @Inject constructor(
             if (
                 controller != null &&
                 !controller.isPlaying &&
-                controller.currentMediaItem?.mediaId == snapshotMediaId &&
+                controller.currentMediaItem?.mediaId == resolvedMediaId &&
                 _currentPosition.value == 0L
             ) {
                 _currentPosition.value = snapshotPositionMs

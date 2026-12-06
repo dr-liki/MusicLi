@@ -18,4 +18,6 @@ object MusicNotificationProvider {
     const val CUSTOM_COMMAND_CANCEL_SLEEP_TIMER = "com.drliki.MusicLi.CANCEL_SLEEP_TIMER"
     const val EXTRA_SLEEP_TIMER_MINUTES = "com.drliki.MusicLi.extra.SLEEP_TIMER_MINUTES"
     const val EXTRA_END_OF_TRACK_ENABLED = "com.drliki.MusicLi.extra.END_OF_TRACK_ENABLED"
+    const val CUSTOM_COMMAND_RESUME_QUEUE_BY_ID = "com.drliki.MusicLi.RESUME_QUEUE_BY_ID"
+    const val EXTRA_QUEUE_ID = "com.drliki.MusicLi.extra.QUEUE_ID"
 }

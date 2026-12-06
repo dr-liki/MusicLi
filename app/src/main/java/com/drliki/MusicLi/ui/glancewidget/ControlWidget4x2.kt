@@ -55,7 +55,12 @@ class ControlWidget4x2 : GlanceAppWidget() {
         context: Context
     ) {
         val title = playerInfo.songTitle.ifEmpty { "MusicLi" }
-        val artist = playerInfo.artistName.ifEmpty { "Tap to open" }
+        val baseArtist = playerInfo.artistName.ifEmpty { "Tap to open" }
+        val artist = if (playerInfo.songTitle.isNotEmpty() && playerInfo.queueSourceName.isNotBlank()) {
+            "$baseArtist • ${playerInfo.queueSourceName}"
+        } else {
+            baseArtist
+        }
         val isPlaying = playerInfo.isPlaying
         val isShuffleEnabled = playerInfo.isShuffleEnabled
         val repeatMode = playerInfo.repeatMode

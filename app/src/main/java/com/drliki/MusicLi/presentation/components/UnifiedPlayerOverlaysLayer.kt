@@ -238,6 +238,24 @@ internal fun UnifiedPlayerSongInfoLayer(
                         artistName = artistName
                     )
                 } else null,
+                onMoveToAnotherQueue = {
+                    val uiState = playerViewModel.playerUiState.value
+                    val peeked = uiState.peekedQueueDetail
+                    val sourceId = peeked?.summary?.queueId ?: uiState.currentQueueId
+                    val sourceSongs = peeked?.songs ?: currentPlaybackQueueProvider()
+                    val idx = sourceSongs.indexOfFirst { it.id == liveSong.id }
+                    onDismissSongInfo()
+                    if (idx >= 0) {
+                        playerViewModel.requestMoveOrCopySong(
+                            sourceQueueId = sourceId,
+                            songIndex = idx,
+                            songTitle = liveSong.title,
+                            removeFromSource = true,
+                        )
+                    } else {
+                        playerViewModel.requestAddSongsToAnotherQueue(listOf(liveSong), titleHint = liveSong.title)
+                    }
+                },
                 onNavigateToGenre = { onNavigateToGenre(liveSong) },
                 onEditSong = { title, artist, album, albumArtist, composer, genre, lyrics, trackNumber, discNumber, replayGainTrackGainDb, replayGainAlbumGainDb, coverArtUpdate, customMetadataChanges ->
                     playerViewModel.editSongMetadata(

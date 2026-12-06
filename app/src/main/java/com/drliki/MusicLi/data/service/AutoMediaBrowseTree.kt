@@ -21,7 +21,9 @@ import com.drliki.MusicLi.data.model.Song
 import com.drliki.MusicLi.data.model.StorageFilter
 import com.drliki.MusicLi.data.preferences.PlaylistPreferencesRepository
 import com.drliki.MusicLi.data.preferences.UserPreferencesRepository
+import com.drliki.MusicLi.data.repository.MultiQueueRepository
 import com.drliki.MusicLi.data.repository.MusicRepository
+import com.drliki.MusicLi.data.model.PlaybackQueueSummary
 import com.drliki.MusicLi.utils.MediaItemBuilder
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.first
@@ -41,6 +43,7 @@ class AutoMediaBrowseTree @Inject constructor(
     private val playlistPreferencesRepository: PlaylistPreferencesRepository,
     private val engagementDao: EngagementDao,
     private val userPreferencesRepository: UserPreferencesRepository,
+    private val multiQueueRepository: MultiQueueRepository,
 ) {
     data class ContextualMediaId(
         val containerId: String,
@@ -49,6 +52,7 @@ class AutoMediaBrowseTree @Inject constructor(
 
     companion object {
         const val ROOT_ID = "auto_root"
+        const val SAVED_QUEUES_ID = "auto_saved_queues"
         const val MIXES_ID = "auto_mixes"
         const val RECENTS_ID = "auto_recents"
         const val LIKED_ID = "auto_liked"
@@ -69,6 +73,7 @@ class AutoMediaBrowseTree @Inject constructor(
         const val PLAYLIST_PREFIX = "auto_playlist:"
         const val GENRE_PREFIX = "auto_genre:"
         const val FOLDER_PREFIX = "auto_folder:"
+        const val SAVED_QUEUE_PREFIX = "auto_queue:"
         const val SHUFFLE_PREFIX = "auto_shuffle:"
         const val CONTEXT_PREFIX = "auto_ctx|"
 
@@ -93,6 +98,7 @@ class AutoMediaBrowseTree @Inject constructor(
 
         internal fun isContainerId(mediaId: String): Boolean {
             return mediaId == ROOT_ID ||
+                mediaId == SAVED_QUEUES_ID ||
                 mediaId == MIXES_ID ||
                 mediaId == RECENTS_ID ||
                 mediaId == LIKED_ID ||
@@ -162,6 +168,12 @@ class AutoMediaBrowseTree @Inject constructor(
         val storageFilter = if (offlineOnly) StorageFilter.OFFLINE else StorageFilter.ALL
         val items: List<MediaItem> = when {
             parentId == ROOT_ID -> paginate(rootCategories(), page, pageSize)
+            parentId == SAVED_QUEUES_ID -> {
+                val queues = multiQueueRepository.getAllQueuesOnce()
+                    .filter { it.trackCount > 0 }
+                    .filter { summary -> !offlineOnly || !summary.hasStreamingItems }
+                paginate(queues, page, pageSize).map(::buildSavedQueueItem)
+            }
             parentId == MIXES_ID -> paginate(mixCategories(), page, pageSize)
             parentId == RECENTS_ID -> paginateSongsWithShuffleHeader(
                 songs = loadRecentlyPlayedSongs(offlineOnly),
@@ -291,6 +303,12 @@ class AutoMediaBrowseTree @Inject constructor(
         }
         if (mediaId == ROOT_ID) {
             return LibraryResult.ofItem(getLibraryRootItem(), null)
+        }
+        if (mediaId.startsWith(SAVED_QUEUE_PREFIX)) {
+            val queueId = mediaId.removePrefix(SAVED_QUEUE_PREFIX)
+            val summary = multiQueueRepository.getQueueSummary(queueId)
+                ?: return LibraryResult.ofError(SessionError.ERROR_BAD_VALUE)
+            return LibraryResult.ofItem(buildSavedQueueItem(summary), null)
         }
         if (mediaId.startsWith(SHUFFLE_PREFIX)) {
             return LibraryResult.ofItem(
@@ -539,6 +557,14 @@ class AutoMediaBrowseTree @Inject constructor(
 
     private fun rootCategories(): List<MediaItem> = listOf(
         buildFolderItem(
+            mediaId = SAVED_QUEUES_ID,
+            title = "Saved Queues",
+            subtitle = "Resume queues from their last track & position",
+            mediaType = MediaMetadata.MEDIA_TYPE_FOLDER_PLAYLISTS,
+            browsableStyleHint = CONTENT_STYLE_LIST_VALUE,
+            playableStyleHint = CONTENT_STYLE_LIST_VALUE,
+        ),
+        buildFolderItem(
             mediaId = MIXES_ID,
             title = "For You & Mixes",
             mediaType = MediaMetadata.MEDIA_TYPE_FOLDER_MIXED,
@@ -672,11 +698,13 @@ class AutoMediaBrowseTree @Inject constructor(
         title: String,
         subtitle: String? = null,
         mediaType: Int,
+        artworkUri: Uri? = null,
     ): MediaItem {
         val metadata = MediaMetadata.Builder()
             .setTitle(title)
             .apply {
                 if (!subtitle.isNullOrBlank()) setSubtitle(subtitle)
+                if (artworkUri != null) setArtworkUri(artworkUri)
             }
             .setIsBrowsable(false)
             .setIsPlayable(true)
@@ -686,6 +714,25 @@ class AutoMediaBrowseTree @Inject constructor(
             .setMediaId(mediaId)
             .setMediaMetadata(metadata)
             .build()
+    }
+
+    private fun buildSavedQueueItem(summary: PlaybackQueueSummary): MediaItem {
+        val trackLabel = "Track ${summary.safeCurrentIndex + 1}/${summary.trackCount}"
+        val subtitle = listOfNotNull(
+            summary.currentTitle?.takeIf { it.isNotBlank() },
+            trackLabel,
+        ).joinToString(" • ")
+        val artUri = MediaItemBuilder.externalControllerArtworkUri(
+            context,
+            summary.currentArtworkUri ?: summary.artworkUris.firstOrNull(),
+        )
+        return buildPlayableContainerItem(
+            mediaId = "$SAVED_QUEUE_PREFIX${summary.queueId}",
+            title = summary.title,
+            subtitle = subtitle,
+            mediaType = MediaMetadata.MEDIA_TYPE_PLAYLIST,
+            artworkUri = artUri,
+        )
     }
 
     private fun buildAlbumItem(album: Album): MediaItem {

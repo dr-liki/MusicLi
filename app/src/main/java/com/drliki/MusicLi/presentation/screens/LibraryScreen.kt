@@ -2,6 +2,9 @@
 
 package com.drliki.MusicLi.presentation.screens
 
+import com.drliki.MusicLi.data.model.QueueKey
+import com.drliki.MusicLi.presentation.components.queue.QueueResumePill
+
 import com.drliki.MusicLi.presentation.components.MusicLiDialog
 import com.drliki.MusicLi.ui.theme.withInterfaceFont
 
@@ -1705,13 +1708,21 @@ fun LibraryScreen(
                                                 )
                                             },
                                             onPlaySong = { song, queue ->
+                                                val folderPath = currentFolder?.path ?: ""
+                                                val folderName = currentFolder?.name ?: defaultFolderName
                                                 playerViewModel.showAndPlaySong(
-                                                    song,
-                                                    queue,
-                                                    currentFolder?.name ?: defaultFolderName
+                                                    song = song,
+                                                    contextSongs = queue,
+                                                    queueName = folderName,
+                                                    queueDescriptor = QueueKey.folderDescriptor(
+                                                        source = playerUiState.folderSource,
+                                                        path = folderPath,
+                                                        title = folderName,
+                                                    ),
                                                 )
                                             },
                                             onMoreOptionsClick = stableOnMoreOptionsClick,
+                                            folderSource = playerUiState.folderSource,
                                             isPlaylistView = playerUiState.isFoldersPlaylistView,
                                             isPlaylistGridView = playerUiState.isPlaylistsGridView,
                                             currentSortOption = playerUiState.currentFolderSortOption,
@@ -2907,6 +2918,7 @@ fun LibraryFoldersTab(
     playerViewModel: PlayerViewModel,
     bottomBarHeight: Dp,
     onMoreOptionsClick: (Song) -> Unit,
+    folderSource: FolderSource = FolderSource.INTERNAL,
     isPlaylistView: Boolean = false,
     isPlaylistGridView: Boolean = false,
     currentSortOption: SortOption = SortOption.FolderNameAZ,
@@ -3106,8 +3118,26 @@ fun LibraryFoldersTab(
         }
 
         val shouldShowLoading = isLoading && itemsToShow.isEmpty() && songsToShow.isEmpty() && isRoot
+        val allQueues by playerViewModel.allQueues.collectAsStateWithLifecycle()
+        val activeQueueSummary by playerViewModel.activeQueueSummary.collectAsStateWithLifecycle()
+        val savedFolderQueue = remember(allQueues, activeQueueSummary, activeFolder?.path, folderSource) {
+            val path = activeFolder?.path ?: return@remember null
+            val targetId = QueueKey.folder(folderSource, path)
+            allQueues.firstOrNull {
+                it.queueId == targetId &&
+                    it.trackCount > 0 &&
+                    it.queueId != activeQueueSummary?.queueId
+            }
+        }
 
         Column(modifier = Modifier.fillMaxSize()) {
+            if (savedFolderQueue != null && !shouldShowLoading) {
+                QueueResumePill(
+                    summary = savedFolderQueue,
+                    onClick = { playerViewModel.resumeQueue(savedFolderQueue.queueId) },
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                )
+            }
             when {
                 shouldShowLoading -> {
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {

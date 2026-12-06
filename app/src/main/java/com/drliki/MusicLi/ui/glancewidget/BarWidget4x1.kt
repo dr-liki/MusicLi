@@ -53,7 +53,12 @@ class BarWidget4x1 : GlanceAppWidget() {
         context: Context
     ) {
         val title = playerInfo.songTitle.ifEmpty { "MusicLi" }
-        val artist = playerInfo.artistName.ifEmpty { "Tap to open" }
+        val baseArtist = playerInfo.artistName.ifEmpty { "Tap to open" }
+        val artist = if (playerInfo.songTitle.isNotEmpty() && playerInfo.queueSourceName.isNotBlank()) {
+            "$baseArtist • ${playerInfo.queueSourceName}"
+        } else {
+            baseArtist
+        }
         val isPlaying = playerInfo.isPlaying
         val albumArtBitmapData = playerInfo.albumArtBitmapData
         val albumArtUri = playerInfo.albumArtUri

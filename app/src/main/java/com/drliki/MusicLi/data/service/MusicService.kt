@@ -216,6 +216,10 @@ class MusicService : MediaLibraryService() {
     @Inject
     lateinit var autoMediaBrowseTree: AutoMediaBrowseTree
     @Inject
+    lateinit var multiQueueRepository: com.drliki.MusicLi.data.repository.MultiQueueRepository
+    @Inject
+    lateinit var queueStateHolder: com.drliki.MusicLi.presentation.viewmodel.QueueStateHolder
+    @Inject
     @AppScope
     lateinit var appScope: CoroutineScope
 
@@ -256,6 +260,12 @@ class MusicService : MediaLibraryService() {
         PlaybackSnapshotItemCache<PlaybackQueueItemSnapshot>()
     private var isRestoringPlaybackSnapshot = false
     private var isPlaybackUnloadInProgress = false
+    @Volatile
+    private var activeQueueId: String? = null
+    @Volatile
+    private var activeQueueTitle: String = ""
+    @Volatile
+    private var isHandlingQueueFinishAction = false
     private val audioManager by lazy {
         getSystemService(Context.AUDIO_SERVICE) as AudioManager
     }
@@ -610,6 +620,7 @@ class MusicService : MediaLibraryService() {
                         MusicNotificationProvider.CUSTOM_COMMAND_SET_SLEEP_TIMER_DURATION,
                         MusicNotificationProvider.CUSTOM_COMMAND_SET_SLEEP_TIMER_END_OF_TRACK,
                         MusicNotificationProvider.CUSTOM_COMMAND_CANCEL_SLEEP_TIMER,
+                        MusicNotificationProvider.CUSTOM_COMMAND_RESUME_QUEUE_BY_ID,
                     ).map { SessionCommand(it, Bundle.EMPTY) }
                     customCommands.forEach { sessionCommandsBuilder.add(it) }
                 }
@@ -741,6 +752,14 @@ class MusicService : MediaLibraryService() {
                             targetFavoriteState = enabled
                         )
                     }
+                    MusicNotificationProvider.CUSTOM_COMMAND_RESUME_QUEUE_BY_ID -> {
+                        val queueId = args.getString(MusicNotificationProvider.EXTRA_QUEUE_ID)
+                        if (!queueId.isNullOrBlank()) {
+                            serviceScope.launch {
+                                playSavedQueueInService(queueId)
+                            }
+                        }
+                    }
                 }
                 return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
             }
@@ -773,6 +792,65 @@ class MusicService : MediaLibraryService() {
                 startPositionMs: Long
             ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
                 return serviceScope.future {
+                    if (mediaItems.size == 1 && mediaItems[0].mediaId.startsWith(AutoMediaBrowseTree.SAVED_QUEUE_PREFIX)) {
+                        val queueId = mediaItems[0].mediaId.removePrefix(AutoMediaBrowseTree.SAVED_QUEUE_PREFIX)
+                        persistPlaybackSnapshot(playWhenReadyOverride = false)
+                        val detail = multiQueueRepository.activateQueue(queueId)
+                        if (detail != null && detail.songs.isNotEmpty()) {
+                            val resolvedIndex = detail.summary.safeCurrentIndex.coerceIn(0, detail.songs.lastIndex)
+                            val exposeInternalArtwork = controller.packageName == packageName
+                            val songById = detail.songs.associateBy { it.id }.toMutableMap()
+                            val activeSong = detail.songs[resolvedIndex]
+                            if (activeSong.id.startsWith("saavn_")) {
+                                refreshSaavnSongIfNeeded(activeSong.id, activeSong)?.let { refreshed ->
+                                    songById[activeSong.id] = refreshed
+                                }
+                            }
+                            val builtItems = detail.songs.mapIndexed { idx, song ->
+                                val pid = detail.originalPlaylistIds.getOrNull(idx) ?: detail.summary.playlistId
+                                val targetSong = songById[song.id] ?: song
+                                val base = MediaItemBuilder.withPlaylistId(MediaItemBuilder.build(targetSong), pid)
+                                base
+                            }
+                            val resolvedItems = resolveMediaItemsWithTrustedArtworkGrants(builtItems) { mediaId ->
+                                songById[mediaId]?.let { s ->
+                                    if (exposeInternalArtwork) {
+                                        MediaItemBuilder.build(s)
+                                    } else {
+                                        MediaItemBuilder.buildForExternalController(this@MusicService, s)
+                                    }
+                                }
+                            }
+                            grantArtworkUriPermissions(
+                                controller.packageName,
+                                resolvedItems.trustedArtworkGrantItems
+                            )
+                            val finalItems = resolvedItems.mediaItems.mapIndexed { idx, built ->
+                                val pid = detail.originalPlaylistIds.getOrNull(idx) ?: detail.summary.playlistId
+                                MediaItemBuilder.withPlaylistId(built, pid)
+                            }
+                            withContext(Dispatchers.Main.immediate) {
+                                queueStateHolder.setOriginalQueueOrder(
+                                    detail.originalSongs.ifEmpty { detail.songs },
+                                    detail.originalPlaylistIds.ifEmpty { List(detail.songs.size) { detail.summary.playlistId } }
+                                )
+                                activeQueueId = detail.summary.queueId
+                                activeQueueTitle = detail.summary.title
+                                engine.masterPlayer.repeatMode = detail.summary.repeatMode
+                                    .coerceIn(Player.REPEAT_MODE_OFF, Player.REPEAT_MODE_ALL)
+                                engine.masterPlayer.shuffleModeEnabled = false
+                                isManualShuffleEnabled = detail.summary.isShuffleEnabled
+                            }
+                            mediaSession?.let { refreshMediaSessionUi(it) }
+                            val safeStartIndex = resolvedIndex.coerceIn(0, (finalItems.size - 1).coerceAtLeast(0))
+                            return@future MediaSession.MediaItemsWithStartPosition(
+                                finalItems,
+                                safeStartIndex,
+                                detail.summary.currentPositionMs.coerceAtLeast(0L)
+                            )
+                        }
+                    }
+
                     val (expandedItems, targetStartIndex) = expandItemsForSetMediaItems(
                         requestedItems = mediaItems,
                         requestedStartIndex = startIndex
@@ -901,6 +979,15 @@ class MusicService : MediaLibraryService() {
                 if (mediaSession?.player?.hasForegroundPlaybackIntent() != true) {
                     stopForeground(STOP_FOREGROUND_REMOVE)
                     clearTemporaryForegroundNotification()
+                }
+            }
+        }
+        serviceScope.launch {
+            multiQueueRepository.activeQueueSummaryFlow.collect { summary ->
+                if (summary != null) {
+                    activeQueueId = summary.queueId
+                    activeQueueTitle = summary.title
+                    requestWidgetFullUpdate(force = false)
                 }
             }
         }
@@ -1341,6 +1428,7 @@ class MusicService : MediaLibraryService() {
                 sleepTimerController.onPlaybackEnded()
                 reportNavidromePlayback("stopped")
                 stopNavidromePlaybackReporting()
+                maybeTriggerQueueFinishAction()
             } else {
                 syncLocalListeningStatsFromPlayer(mediaSession?.player ?: engine.masterPlayer)
             }
@@ -1628,11 +1716,104 @@ class MusicService : MediaLibraryService() {
         if (isRestoringPlaybackSnapshot) return
         val snapshot = capturePlaybackSnapshot(playWhenReadyOverride)
         runCatching {
-            userPreferencesRepository.setPlaybackQueueSnapshot(snapshot)
+            persistSnapshotToMultiQueue(snapshot)
         }.onFailure { e ->
-            Timber.tag(TAG).w(e, "Failed to persist playback snapshot")
+            Timber.tag(TAG).w(e, "Failed to persist multi-queue snapshot")
         }
     }
+
+    private suspend fun persistSnapshotToMultiQueue(snapshot: PlaybackQueueSnapshot?) {
+        if (snapshot == null || snapshot.items.isEmpty()) return
+        val targetQueueId = activeQueueId ?: com.drliki.MusicLi.data.model.QueueKey.library()
+        val existing = multiQueueRepository.getQueueSummary(targetQueueId)
+        val currentSnapItem = snapshot.items.getOrNull(snapshot.currentIndex)
+        val currentSong = currentSnapItem?.let { snap ->
+            snapshotItemToSong(snap)
+        }
+        val remainingDuration = snapshot.items
+            .drop(snapshot.currentIndex.coerceAtLeast(0))
+            .mapIndexed { offset, item ->
+                val dur = (item.durationMs ?: 0L).coerceAtLeast(0L)
+                if (offset == 0) (dur - snapshot.currentPositionMs.coerceAtLeast(0L)).coerceAtLeast(0L) else dur
+            }
+            .sum()
+
+        if (existing != null && existing.trackCount == snapshot.items.size) {
+            multiQueueRepository.updateCursor(
+                queueId = targetQueueId,
+                currentIndex = snapshot.currentIndex,
+                currentMediaId = snapshot.currentMediaId,
+                currentPositionMs = snapshot.currentPositionMs,
+                remainingDurationMs = remainingDuration,
+                isShuffleEnabled = snapshot.shuffleEnabled,
+                repeatMode = snapshot.repeatMode,
+                currentSong = currentSong,
+            )
+            return
+        }
+
+        // Preserve any existing items metadata when structure changed from external controller / notification.
+        val songs = snapshot.items.map(::snapshotItemToSong)
+        val playlistIds = snapshot.items.map { it.playlistId }
+        val originalSongs = if (snapshot.shuffleEnabled && queueStateHolder.hasOriginalQueue()) {
+            queueStateHolder.originalQueueOrder
+        } else {
+            songs
+        }
+        val originalPlaylistIds = if (snapshot.shuffleEnabled && queueStateHolder.hasOriginalQueue()) {
+            queueStateHolder.originalQueuePlaylistIds ?: playlistIds
+        } else {
+            playlistIds
+        }
+        val descriptor = if (existing != null) {
+            com.drliki.MusicLi.data.model.QueueContextDescriptor(
+                queueId = existing.queueId,
+                title = existing.title,
+                sourceType = existing.sourceType,
+                contextRef = existing.contextRef,
+                playlistId = existing.playlistId,
+                defaultSyncMode = existing.syncMode,
+            )
+        } else {
+            com.drliki.MusicLi.data.model.QueueContextDescriptor(
+                queueId = targetQueueId,
+                title = activeQueueTitle.ifBlank { "All Songs" },
+                sourceType = com.drliki.MusicLi.data.model.QueueSourceType.LIBRARY,
+            )
+        }
+        multiQueueRepository.saveOrUpdateQueue(
+            descriptor = descriptor,
+            activeSongs = songs,
+            originalSongs = originalSongs,
+            originalPlaylistIds = originalPlaylistIds,
+            currentIndex = snapshot.currentIndex,
+            currentPositionMs = snapshot.currentPositionMs,
+            isShuffleEnabled = snapshot.shuffleEnabled,
+            repeatMode = snapshot.repeatMode,
+            markActive = true,
+            preserveExistingFlags = true,
+        )
+        activeQueueId = targetQueueId
+        activeQueueTitle = descriptor.title
+    }
+
+    private fun snapshotItemToSong(snap: PlaybackQueueItemSnapshot): Song = Song(
+        id = snap.mediaId,
+        title = snap.title?.takeIf { it.isNotBlank() } ?: getString(R.string.unknown_song_title),
+        artist = snap.artist?.takeIf { it.isNotBlank() } ?: getString(R.string.unknown_artist),
+        artistId = -1L,
+        album = snap.albumTitle.orEmpty(),
+        albumId = -1L,
+        path = "",
+        contentUriString = snap.uri,
+        albumArtUriString = snap.artworkUri,
+        duration = snap.durationMs ?: 0L,
+        mimeType = null,
+        bitrate = null,
+        sampleRate = null,
+        navidromeId = snap.mediaId.removePrefix("navidrome_").takeIf { snap.mediaId.startsWith("navidrome_") },
+        jellyfinId = snap.mediaId.removePrefix("jellyfin_").takeIf { snap.mediaId.startsWith("jellyfin_") },
+    )
 
     private suspend fun capturePlaybackSnapshot(playWhenReadyOverride: Boolean? = null): PlaybackQueueSnapshot? =
         withContext(Dispatchers.Main.immediate) {
@@ -1733,41 +1914,49 @@ class MusicService : MediaLibraryService() {
         }
         if (alreadyHasQueue) return
 
-        val snapshot = runCatching {
-            userPreferencesRepository.getPlaybackQueueSnapshotOnce()
+        multiQueueRepository.migrateLegacySnapshotIfNeeded()
+        val detail = runCatching {
+            multiQueueRepository.getActiveQueueDetail()
         }.getOrNull() ?: return
 
-        if (snapshot.items.isEmpty()) {
+        if (detail.songs.isEmpty()) {
             return
         }
 
-        val allowBackgroundPlayback = runCatching {
-            userPreferencesRepository.keepPlayingInBackgroundFlow.first()
-        }.getOrDefault(keepPlayingInBackground)
-        val shouldRestorePlaying = snapshot.playWhenReady && allowBackgroundPlayback
+        val shouldRestorePlaying = false
 
-        val restoredItems = snapshot.items.mapNotNull(::buildMediaItemFromSnapshot)
+        val restoredItems = detail.songs.mapIndexed { idx, song ->
+            val playlistId = detail.originalPlaylistIds.getOrNull(idx) ?: detail.summary.playlistId
+            MediaItemBuilder.withPlaylistId(MediaItemBuilder.build(song), playlistId)
+        }
         if (restoredItems.isEmpty()) {
-            userPreferencesRepository.setPlaybackQueueSnapshot(null)
             return
         }
 
-        val resolvedIndex = when {
-            snapshot.currentIndex in restoredItems.indices -> snapshot.currentIndex
-            !snapshot.currentMediaId.isNullOrBlank() -> {
-                restoredItems.indexOfFirst { it.mediaId == snapshot.currentMediaId }
-                    .takeIf { it >= 0 } ?: 0
-            }
-            else -> 0
-        }
-
+        val resolvedIndex = detail.summary.safeCurrentIndex.coerceIn(0, restoredItems.lastIndex)
         val preparedItems = restoredItems.toMutableList()
         preparedItems.getOrNull(resolvedIndex)?.let { currentItem ->
-            val resolvedCurrentItem = runCatching { engine.resolveMediaItem(currentItem) }.getOrNull()
+            val resolvedCurrentItem = if (currentItem.mediaId.startsWith("saavn_")) {
+                refreshSaavnSongIfNeeded(currentItem.mediaId, detail.songs.getOrNull(resolvedIndex))?.let { refreshed ->
+                    MediaItemBuilder.withPlaylistId(
+                        MediaItemBuilder.build(refreshed),
+                        MediaItemBuilder.playlistIdOf(currentItem)
+                    )
+                }
+            } else {
+                runCatching { engine.resolveMediaItem(currentItem) }.getOrNull()
+            }
             if (resolvedCurrentItem != null && resolvedCurrentItem != currentItem) {
                 preparedItems[resolvedIndex] = resolvedCurrentItem
             }
         }
+
+        queueStateHolder.setOriginalQueueOrder(
+            detail.originalSongs.ifEmpty { detail.songs },
+            detail.originalPlaylistIds.ifEmpty { List(detail.songs.size) { detail.summary.playlistId } }
+        )
+        activeQueueId = detail.summary.queueId
+        activeQueueTitle = detail.summary.title
 
         withContext(Dispatchers.Main.immediate) {
             val player = engine.masterPlayer
@@ -1775,10 +1964,10 @@ class MusicService : MediaLibraryService() {
                 return@withContext
             }
 
-            val safeRepeatMode = when (snapshot.repeatMode) {
+            val safeRepeatMode = when (detail.summary.repeatMode) {
                 Player.REPEAT_MODE_OFF,
                 Player.REPEAT_MODE_ONE,
-                Player.REPEAT_MODE_ALL -> snapshot.repeatMode
+                Player.REPEAT_MODE_ALL -> detail.summary.repeatMode
                 else -> Player.REPEAT_MODE_OFF
             }
 
@@ -1787,31 +1976,125 @@ class MusicService : MediaLibraryService() {
                 player.setMediaItems(
                     preparedItems,
                     resolvedIndex,
-                    snapshot.currentPositionMs.coerceAtLeast(0L)
+                    detail.summary.currentPositionMs.coerceAtLeast(0L)
                 )
                 if (shouldRestorePlaying || preparedItems.size <= PAUSED_RESTORE_PREPARE_QUEUE_LIMIT) {
                     player.prepare()
                 }
                 player.repeatMode = safeRepeatMode
                 player.shuffleModeEnabled = false
-                isManualShuffleEnabled = snapshot.shuffleEnabled
-                if (shouldRestorePlaying) {
-                    player.playWhenReady = true
-                } else {
-                    player.playWhenReady = false
-                }
+                isManualShuffleEnabled = detail.summary.isShuffleEnabled
+                player.playWhenReady = shouldRestorePlaying
             } finally {
                 isRestoringPlaybackSnapshot = false
             }
         }
 
         Timber.tag(TAG).i(
-            "Restored playback snapshot: items=%d index=%d playWhenReady=%s",
+            "Restored active queue '%s': items=%d index=%d pos=%dms",
+            detail.summary.queueId,
             restoredItems.size,
-            snapshot.currentIndex,
-            shouldRestorePlaying
+            resolvedIndex,
+            detail.summary.currentPositionMs
         )
         schedulePlaybackSnapshotPersist(immediate = true)
+    }
+
+    private fun maybeTriggerQueueFinishAction() {
+        if (isHandlingQueueFinishAction || isRestoringPlaybackSnapshot || isPlaybackUnloadInProgress) return
+        val finishedQueueId = activeQueueId ?: return
+        val player = engine.masterPlayer
+        if (player.repeatMode != Player.REPEAT_MODE_OFF) return
+        val atLastItem = player.mediaItemCount > 0 && player.currentMediaItemIndex >= player.mediaItemCount - 1
+        if (!atLastItem) return
+
+        isHandlingQueueFinishAction = true
+        serviceScope.launch {
+            try {
+                val summary = multiQueueRepository.getQueueSummary(finishedQueueId) ?: return@launch
+                when (summary.finishAction) {
+                    com.drliki.MusicLi.data.model.QueueFinishAction.STOP -> Unit
+                    com.drliki.MusicLi.data.model.QueueFinishAction.CHAIN_NEXT_QUEUE -> {
+                        val nextQueue = multiQueueRepository.resolveNextChainQueue(finishedQueueId)
+                        if (nextQueue != null) {
+                            playSavedQueueInService(nextQueue.queueId)
+                        }
+                    }
+                    com.drliki.MusicLi.data.model.QueueFinishAction.CONTINUE_SMART_MIX -> {
+                        val mixQueue = multiQueueRepository.getQueueSummary(com.drliki.MusicLi.data.model.QueueKey.mixDaily())
+                        if (mixQueue != null && mixQueue.queueId != finishedQueueId && mixQueue.trackCount > 0) {
+                            playSavedQueueInService(mixQueue.queueId)
+                        }
+                    }
+                    com.drliki.MusicLi.data.model.QueueFinishAction.CONTINUE_ALL_SONGS -> {
+                        val libQueue = multiQueueRepository.getQueueSummary(com.drliki.MusicLi.data.model.QueueKey.library())
+                        if (libQueue != null && libQueue.queueId != finishedQueueId && libQueue.trackCount > 0) {
+                            playSavedQueueInService(libQueue.queueId)
+                        } else {
+                            val allSongs = withContext(Dispatchers.IO) { musicRepository.getAllSongsOnce() }
+                            if (allSongs.isNotEmpty()) {
+                                val descriptor = com.drliki.MusicLi.data.model.QueueContextDescriptor(
+                                    queueId = com.drliki.MusicLi.data.model.QueueKey.library(),
+                                    title = "All Songs",
+                                    sourceType = com.drliki.MusicLi.data.model.QueueSourceType.LIBRARY,
+                                )
+                                multiQueueRepository.saveOrUpdateQueue(descriptor, allSongs, markActive = true)
+                                playSavedQueueInService(descriptor.queueId)
+                            }
+                        }
+                    }
+                }
+            } finally {
+                isHandlingQueueFinishAction = false
+            }
+        }
+    }
+
+    private suspend fun playSavedQueueInService(queueId: String) {
+        persistPlaybackSnapshot(playWhenReadyOverride = false)
+        val detail = multiQueueRepository.activateQueue(queueId) ?: return
+        if (detail.songs.isEmpty()) return
+
+        val resolvedIndex = detail.summary.safeCurrentIndex.coerceIn(0, detail.songs.lastIndex)
+        val items = detail.songs.mapIndexed { idx, song ->
+            val playlistId = detail.originalPlaylistIds.getOrNull(idx) ?: detail.summary.playlistId
+            val targetSong = if (idx == resolvedIndex && song.id.startsWith("saavn_")) {
+                refreshSaavnSongIfNeeded(song.id, song) ?: song
+            } else {
+                song
+            }
+            MediaItemBuilder.withPlaylistId(MediaItemBuilder.build(targetSong), playlistId)
+        }.toMutableList()
+
+        items.getOrNull(resolvedIndex)?.let { currentItem ->
+            val resolved = runCatching { engine.resolveMediaItem(currentItem) }.getOrNull()
+            if (resolved != null) items[resolvedIndex] = resolved
+        }
+
+        queueStateHolder.setOriginalQueueOrder(
+            detail.originalSongs.ifEmpty { detail.songs },
+            detail.originalPlaylistIds.ifEmpty { List(detail.songs.size) { detail.summary.playlistId } }
+        )
+        activeQueueId = detail.summary.queueId
+        activeQueueTitle = detail.summary.title
+
+        withContext(Dispatchers.Main.immediate) {
+            engine.cancelNext()
+            val player = engine.masterPlayer
+            isRestoringPlaybackSnapshot = true
+            try {
+                player.setMediaItems(items, resolvedIndex, detail.summary.currentPositionMs.coerceAtLeast(0L))
+                player.repeatMode = detail.summary.repeatMode.coerceIn(Player.REPEAT_MODE_OFF, Player.REPEAT_MODE_ALL)
+                player.shuffleModeEnabled = false
+                isManualShuffleEnabled = detail.summary.isShuffleEnabled
+                player.prepare()
+                player.play()
+            } finally {
+                isRestoringPlaybackSnapshot = false
+            }
+        }
+        mediaSession?.let { refreshMediaSessionUi(it) }
+        requestWidgetFullUpdate(force = true)
     }
 
     private fun buildMediaItemFromSnapshot(snapshotItem: PlaybackQueueItemSnapshot): MediaItem? {
@@ -1910,6 +2193,7 @@ class MusicService : MediaLibraryService() {
         if (old.isShuffleEnabled != new.isShuffleEnabled) return true
         if (old.repeatMode != new.repeatMode) return true
         if (old.totalDurationMs != new.totalDurationMs) return true
+        if (old.queueSourceName != new.queueSourceName) return true
 
         val drift = kotlin.math.abs(old.currentPositionMs - new.currentPositionMs)
         return drift > 3000L
@@ -2101,6 +2385,7 @@ class MusicService : MediaLibraryService() {
             themeColors = widgetColors,
             isShuffleEnabled = shuffleEnabled,
             repeatMode = repeatMode,
+            queueSourceName = activeQueueTitle,
         )
     }
 
@@ -2491,7 +2776,8 @@ class MusicService : MediaLibraryService() {
         if (preservePlaybackSnapshot) {
             persistPlaybackSnapshotOnUnload()
         } else {
-            clearPlaybackSnapshotOnUnload()
+            // Keep the multi-queue entry resumable even when the user closes the notification.
+            persistPlaybackSnapshotOnUnload()
         }
 
         listeningStatsTracker.finalizeCurrentSession(forceSynchronousPersistence = true)
@@ -2520,9 +2806,9 @@ class MusicService : MediaLibraryService() {
         playbackSnapshotUnloadWriteJob?.cancel()
         playbackSnapshotUnloadWriteJob = appScope.launch {
             runCatching {
-                userPreferencesRepository.setPlaybackQueueSnapshot(snapshot)
+                persistSnapshotToMultiQueue(snapshot)
             }.onFailure { e ->
-                Timber.tag(TAG).w(e, "Failed to persist playback snapshot during unload")
+                Timber.tag(TAG).w(e, "Failed to persist multi-queue snapshot during unload")
             }
         }
     }
@@ -2779,6 +3065,47 @@ class MusicService : MediaLibraryService() {
                     finalItems,
                     nextIndex.coerceIn(0, (finalItems.size - 1).coerceAtLeast(0)),
                     positionMs,
+                )
+            }
+        }
+
+        multiQueueRepository.migrateLegacySnapshotIfNeeded()
+        val savedDetail = runCatching { multiQueueRepository.getActiveQueueDetail() }.getOrNull()
+        if (savedDetail != null && savedDetail.songs.isNotEmpty()) {
+            val filteredSongs = if (offlineOnly) {
+                savedDetail.songs.filter { song ->
+                    song.id.toLongOrNull() != null &&
+                        !song.contentUriString.startsWith("http", ignoreCase = true)
+                }
+            } else {
+                savedDetail.songs
+            }
+            if (filteredSongs.isNotEmpty()) {
+                val targetId = savedDetail.summary.currentMediaId
+                val resolvedIndex = targetId?.let { id ->
+                    filteredSongs.indexOfFirst { it.id == id }.takeIf { it >= 0 }
+                } ?: savedDetail.summary.safeCurrentIndex.coerceIn(0, filteredSongs.lastIndex)
+
+                val restoredItems = filteredSongs.mapIndexed { idx, song ->
+                    val targetSong = if (!offlineOnly && idx == resolvedIndex && song.id.startsWith("saavn_")) {
+                        refreshSaavnSongIfNeeded(song.id, song) ?: song
+                    } else {
+                        song
+                    }
+                    if (exposeInternal) MediaItemBuilder.build(targetSong)
+                    else MediaItemBuilder.buildForExternalController(this, targetSong)
+                }.toMutableList()
+                restoredItems.getOrNull(resolvedIndex)?.let { currentItem ->
+                    val resolved = runCatching { engine.resolveMediaItem(currentItem) }.getOrNull()
+                    if (resolved != null) restoredItems[resolvedIndex] = resolved
+                }
+                if (!exposeInternal) {
+                    grantArtworkUriPermissions(controller.packageName, restoredItems)
+                }
+                return MediaSession.MediaItemsWithStartPosition(
+                    restoredItems,
+                    resolvedIndex,
+                    savedDetail.summary.currentPositionMs.coerceAtLeast(0L),
                 )
             }
         }

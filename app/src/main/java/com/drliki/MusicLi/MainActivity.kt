@@ -497,6 +497,14 @@ class MainActivity : ComponentActivity() {
                 intent.action = null
             }
 
+            intent.action == MainActivityIntentContract.ACTION_RESUME_QUEUE -> {
+                intent.getStringExtra(MainActivityIntentContract.EXTRA_QUEUE_ID)?.let { queueId ->
+                    playerViewModel.resumeQueue(queueId)
+                    playerViewModel.showPlayer()
+                }
+                intent.action = null
+            }
+
             intent.action == MainActivityIntentContract.ACTION_OPEN_UPDATES -> {
                 _pendingUpdatesNavigation.value = true
                 intent.action = null
@@ -898,6 +906,7 @@ class MainActivity : ComponentActivity() {
                             launchSingleTop = true
                             restoreState = true
                         }
+                        DrawerDestination.Queues -> playerViewModel.openQueueSwitcher()
                         DrawerDestination.Stats -> navController.navigateSafely(Screen.Stats.route)
                         DrawerDestination.Equalizer -> navController.navigateSafely(Screen.Equalizer.route)
                         DrawerDestination.Bookmarks -> navController.navigateSafely(Screen.AudioBookmarks.route)
@@ -1094,6 +1103,10 @@ class MainActivity : ComponentActivity() {
                                 .align(Alignment.BottomCenter)
                                 .padding(bottom = innerPadding.calculateBottomPadding() + MiniPlayerHeight)
                                 .padding(horizontal = horizontalPadding)
+                        )
+
+                        com.drliki.MusicLi.presentation.components.queue.MultiQueueOverlaysHost(
+                            playerViewModel = playerViewModel
                         )
                     }
                 }

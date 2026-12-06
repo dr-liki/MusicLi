@@ -79,7 +79,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.Player
 import com.drliki.MusicLi.R
 import com.drliki.MusicLi.data.model.Song
+import com.drliki.MusicLi.data.model.PlaybackQueueDetail
+import com.drliki.MusicLi.data.model.QueueSourceType
+import com.drliki.MusicLi.presentation.components.QueueExpandedActionsMenu
+import com.drliki.MusicLi.presentation.components.QueuePeekBanner
+import com.drliki.MusicLi.presentation.components.queue.QueueToolsBottomSheet
 import com.drliki.MusicLi.presentation.components.ExpressiveScrollBar
+import kotlinx.collections.immutable.toImmutableList
 import com.drliki.MusicLi.presentation.components.QueueControlsToolbar
 import com.drliki.MusicLi.presentation.components.QueueHeader
 import com.drliki.MusicLi.presentation.components.QueuePlaylistSongItem
@@ -105,6 +111,23 @@ import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
 import kotlin.math.abs
 
+
+private data class EmbeddedQueueMultiQueueSlice(
+    val queueId: String = "library",
+    val sourceType: QueueSourceType = QueueSourceType.LIBRARY,
+    val isPinned: Boolean = false,
+    val isLocked: Boolean = false,
+    val peekedQueueDetail: PlaybackQueueDetail? = null,
+)
+
+private fun PlayerUiState.toEmbeddedQueueMultiQueueSlice(): EmbeddedQueueMultiQueueSlice =
+    EmbeddedQueueMultiQueueSlice(
+        queueId = currentQueueId,
+        sourceType = currentQueueSourceType,
+        isPinned = currentQueueIsPinned,
+        isLocked = currentQueueIsLocked,
+        peekedQueueDetail = peekedQueueDetail,
+    )
 
 private data class EmbeddedQueueUndoBarProjection(
     val isVisible: Boolean = false,
@@ -139,25 +162,47 @@ fun EmbeddedQueuePane(
     settingsViewModel: SettingsViewModel = hiltViewModel(),
     modifier: Modifier = Modifier
 ) {
-    val currentSongIndex = remember(queue, currentSongId, currentMediaItemIndex) {
-        if (currentMediaItemIndex in queue.indices && queue[currentMediaItemIndex].id == currentSongId) {
-            currentMediaItemIndex
+    val multiQueueSlice by remember(playerViewModel) {
+        playerViewModel.playerUiState
+            .map { it.toEmbeddedQueueMultiQueueSlice() }
+            .distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = EmbeddedQueueMultiQueueSlice())
+
+    val peekedDetail = multiQueueSlice.peekedQueueDetail
+    val isPeeking = peekedDetail != null && peekedDetail.summary.queueId != multiQueueSlice.queueId
+    val effectiveQueue = remember(isPeeking, peekedDetail, queue) {
+        if (isPeeking) peekedDetail!!.songs.toImmutableList() else queue
+    }
+    val effectiveQueueId = if (isPeeking) peekedDetail!!.summary.queueId else multiQueueSlice.queueId
+    val effectiveQueueName = if (isPeeking) peekedDetail!!.summary.title else currentQueueSourceName
+    val effectiveSourceType = if (isPeeking) peekedDetail!!.summary.sourceType else multiQueueSlice.sourceType
+    val effectiveIsPinned = if (isPeeking) peekedDetail!!.summary.isPinned else multiQueueSlice.isPinned
+    val effectiveIsLocked = if (isPeeking) peekedDetail!!.summary.isLocked else multiQueueSlice.isLocked
+    val effectiveCurrentSongId = if (isPeeking) peekedDetail!!.summary.currentMediaId else currentSongId
+    val effectiveCurrentMediaItemIndex = if (isPeeking) peekedDetail!!.summary.safeCurrentIndex else currentMediaItemIndex
+    val effectiveIsPlaying = isPlaying && !isPeeking
+
+    val currentSongIndex = remember(effectiveQueue, effectiveCurrentSongId, effectiveCurrentMediaItemIndex) {
+        if (effectiveCurrentMediaItemIndex in effectiveQueue.indices &&
+            effectiveQueue[effectiveCurrentMediaItemIndex].id == effectiveCurrentSongId
+        ) {
+            effectiveCurrentMediaItemIndex
         } else {
-            queue.indexOfFirst { it.id == currentSongId }
+            effectiveQueue.indexOfFirst { it.id == effectiveCurrentSongId }
         }
     }
 
     val settingsState by settingsViewModel.uiState.collectAsStateWithLifecycle()
-    val showQueueHistory = settingsState.showQueueHistory
+    val showQueueHistory = settingsState.showQueueHistory || isPeeking
     val queueIndexOffset = if (showQueueHistory || currentSongIndex < 0) 0 else currentSongIndex
 
-    val displaySongs = remember(queue, queueIndexOffset) {
+    val displaySongs = remember(effectiveQueue, queueIndexOffset) {
         if (queueIndexOffset == 0) {
-            queue
-        } else if (queue is RandomAccess) {
-            queue.subList(queueIndexOffset, queue.size)
+            effectiveQueue
+        } else if (effectiveQueue is RandomAccess) {
+            effectiveQueue.subList(queueIndexOffset, effectiveQueue.size)
         } else {
-            queue.drop(queueIndexOffset)
+            effectiveQueue.drop(queueIndexOffset)
         }
     }
 
@@ -174,6 +219,7 @@ fun EmbeddedQueuePane(
     var showSpeedSheet by rememberSaveable { mutableStateOf(false) }
     var showClearQueueDialog by rememberSaveable { mutableStateOf(false) }
     var showSavePlaylistSheet by rememberSaveable { mutableStateOf(false) }
+    var showQueueToolsSheet by rememberSaveable { mutableStateOf(false) }
 
     val queueUndoBarState by remember(playerViewModel) {
         playerViewModel.playerUiState
@@ -214,7 +260,7 @@ fun EmbeddedQueuePane(
         lazyListState = listState,
         onMove = { from, to ->
             if (reorderPreviewOrder == null) {
-                reorderPreviewBaseQueue = queue
+                reorderPreviewBaseQueue = effectiveQueue
             }
             val currentOrder = reorderPreviewOrder
                 ?: List(displaySongCount) { queueIndexOffset + it }
@@ -310,9 +356,11 @@ fun EmbeddedQueuePane(
         remapCommittedKeysForDisplay(displaySongs)
     }
 
-    val latestQueue by rememberUpdatedState(queue)
+    val latestQueue by rememberUpdatedState(effectiveQueue)
     val latestQueueIndexOffset by rememberUpdatedState(queueIndexOffset)
     val latestOnReorder by rememberUpdatedState(onReorder)
+    val latestIsPeeking by rememberUpdatedState(isPeeking)
+    val latestEffectiveQueueId by rememberUpdatedState(effectiveQueueId)
 
     LaunchedEffect(isReordering) {
         if (!isReordering) {
@@ -343,7 +391,11 @@ fun EmbeddedQueuePane(
                     committedDisplaySongIds = finalPreview.mapNotNull { baseQueue.getOrNull(it)?.id }
                 }
 
-                latestOnReorder(fromGlobal, toGlobal)
+                if (latestIsPeeking) {
+                    playerViewModel.reorderAnyQueueItem(latestEffectiveQueueId, fromGlobal, toGlobal)
+                } else {
+                    latestOnReorder(fromGlobal, toGlobal)
+                }
             } else if (finalPreview != null && baseQueue != null) {
                 reorderPreviewOrder = null
                 reorderPreviewKeys = null
@@ -358,9 +410,9 @@ fun EmbeddedQueuePane(
         }
     }
 
-    LaunchedEffect(queue) {
+    LaunchedEffect(effectiveQueue) {
         val expected = pendingReorderExpectedIds ?: return@LaunchedEffect
-        val currentIds = queue.map { it.id }
+        val currentIds = effectiveQueue.map { it.id }
         if (currentIds == expected) {
             pendingReorderExpectedIds = null
             pendingReorderGraceUpdates = 0
@@ -386,7 +438,7 @@ fun EmbeddedQueuePane(
     val activeSongSource = if (reorderPreviewOrder != null && reorderPreviewBaseQueue != null) {
         reorderPreviewBaseQueue!!
     } else {
-        queue
+        effectiveQueue
     }
 
     fun activeQueueIndexAt(displayIndex: Int): Int {
@@ -422,12 +474,16 @@ fun EmbeddedQueuePane(
             modifier = Modifier.fillMaxSize()
         ) {
             QueueHeader(
-                queueSourceName = currentQueueSourceName,
+                queueSourceName = effectiveQueueName,
+                sourceType = effectiveSourceType,
+                isPinned = effectiveIsPinned,
+                isLocked = effectiveIsLocked,
                 queueCount = displaySongCount,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp)
                     .padding(top = 20.dp, bottom = 12.dp),
+                onSourceBadgeClick = { playerViewModel.openQueueSwitcher() },
                 onLocateCurrentSong = {
                     if (currentSongDisplayIndex in 0 until displaySongCount) {
                         queueCoroutineScope.launch {
@@ -441,6 +497,15 @@ fun EmbeddedQueuePane(
                 },
                 onClose = onClose
             )
+
+            if (isPeeking) {
+                QueuePeekBanner(
+                    queueTitle = effectiveQueueName,
+                    onResumeHere = { playerViewModel.resumeQueue(effectiveQueueId) },
+                    onBackToActive = { playerViewModel.closePeekQueue() },
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                )
+            }
 
             if (displaySongCount == 0) {
                 Box(
@@ -486,7 +551,7 @@ fun EmbeddedQueuePane(
                             if (queueIndex !in activeSongSource.indices) return@items
                             val itemStableKey = activeKeyAt(index)
                             val song = activeSongSource[queueIndex]
-                            val canReorder = index > currentSongDisplayIndex
+                            val canReorder = isPeeking || index > currentSongDisplayIndex
                             ReorderableItem(
                                 state = reorderableState,
                                 key = itemStableKey,
@@ -521,19 +586,37 @@ fun EmbeddedQueuePane(
                                             scaleX = scale
                                              scaleY = scale
                                         },
-                                    onClick = { onPlaySong(song, queueIndex) },
+                                    onClick = {
+                                        if (isPeeking) {
+                                            playerViewModel.playFromPeekedQueue(song, queueIndex)
+                                        } else {
+                                            onPlaySong(song, queueIndex)
+                                        }
+                                    },
                                     onLongClick = { onSongInfoClick(song) },
                                     song = song,
                                     isCurrentSong = index == currentSongDisplayIndex,
-                                    isPlaying = isPlaying,
+                                    isPlaying = effectiveIsPlaying,
                                     isDragging = isDragging,
-                                    onRemoveClick = { onRemoveSong(song.id) },
+                                    onRemoveClick = {
+                                        if (isPeeking) {
+                                            playerViewModel.removeSongFromAnyQueue(effectiveQueueId, song.id, queueIndex)
+                                        } else {
+                                            onRemoveSong(song.id)
+                                        }
+                                    },
                                     isReorderModeEnabled = false,
                                     isDragHandleVisible = canReorder,
                                     isRemoveButtonVisible = false,
                                     enableSwipeToDismiss = canReorder,
                                     swipeStateIdentity = itemStableKey,
-                                    onDismissSong = { onRemoveSong(song.id) },
+                                    onDismissSong = {
+                                        if (isPeeking) {
+                                            playerViewModel.removeSongFromAnyQueue(effectiveQueueId, song.id, queueIndex)
+                                        } else {
+                                            onRemoveSong(song.id)
+                                        }
+                                    },
                                     isFromPlaylist = false,
                                     onMoreOptionsClick = { onSongInfoClick(song) },
                                     dragHandle = {
@@ -723,57 +806,62 @@ fun EmbeddedQueuePane(
                                 .zIndex(30f),
                             contentAlignment = Alignment.BottomCenter
                         ) {
-                            Column(
+                            QueueExpandedActionsMenu(
                                 modifier = Modifier
                                     .wrapContentWidth(Alignment.CenterHorizontally)
                                     .padding(bottom = 12.dp + 70.dp + 16.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                if (currentSongDisplayIndex >= 0 && currentSongDisplayIndex < displaySongCount) {
-                                    QueueToolbarMenuButton(
-                                        text = stringResource(R.string.presentation_batch_e_action_locate_current_song),
-                                        icon = Icons.Rounded.MyLocation,
-                                        containerColor = MaterialTheme.colorScheme.tertiaryContainer,
-                                        contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
-                                        onClick = {
-                                            isFabExpanded = false
-                                            queueCoroutineScope.launch {
-                                                val firstVisible = listState.firstVisibleItemIndex
-                                                if (abs(currentSongDisplayIndex - firstVisible) > 20) {
-                                                    listState.scrollToItem(currentSongDisplayIndex)
-                                                } else {
-                                                    listState.animateScrollToItem(currentSongDisplayIndex)
-                                                }
-                                            }
+                                canLocateCurrent = currentSongDisplayIndex in 0 until displaySongCount,
+                                isQueueLocked = effectiveIsLocked,
+                                onLocateCurrent = {
+                                    isFabExpanded = false
+                                    queueCoroutineScope.launch {
+                                        val firstVisible = listState.firstVisibleItemIndex
+                                        if (abs(currentSongDisplayIndex - firstVisible) > 20) {
+                                            listState.scrollToItem(currentSongDisplayIndex)
+                                        } else {
+                                            listState.animateScrollToItem(currentSongDisplayIndex)
                                         }
-                                    )
-                                }
-                                QueueToolbarMenuButton(
-                                    text = stringResource(R.string.presentation_batch_e_action_clear_queue),
-                                    icon = Icons.Filled.ClearAll,
-                                    containerColor = MaterialTheme.colorScheme.errorContainer,
-                                    contentColor = MaterialTheme.colorScheme.onErrorContainer,
-                                    onClick = {
-                                        isFabExpanded = false
-                                        showClearQueueDialog = true
                                     }
-                                )
-                                QueueToolbarMenuButton(
-                                    text = stringResource(R.string.presentation_batch_e_action_save_as_playlist),
-                                    icon = Icons.Filled.LibraryAdd,
-                                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    onClick = {
-                                        isFabExpanded = false
-                                        showSavePlaylistSheet = true
-                                    }
-                                )
-                            }
+                                },
+                                onSwitchQueue = {
+                                    isFabExpanded = false
+                                    playerViewModel.openQueueSwitcher()
+                                },
+                                onNewQueue = {
+                                    isFabExpanded = false
+                                    playerViewModel.openNewQueueDialog()
+                                },
+                                onToggleLock = {
+                                    isFabExpanded = false
+                                    playerViewModel.toggleLockQueue(effectiveQueueId)
+                                },
+                                onOpenTools = {
+                                    isFabExpanded = false
+                                    showQueueToolsSheet = true
+                                },
+                                onClearQueue = {
+                                    isFabExpanded = false
+                                    showClearQueueDialog = true
+                                },
+                                onSaveAsPlaylist = {
+                                    isFabExpanded = false
+                                    showSavePlaylistSheet = true
+                                },
+                            )
                         }
                     }
                 }
             }
+        }
+
+        if (showQueueToolsSheet) {
+            QueueToolsBottomSheet(
+                onDismiss = { showQueueToolsSheet = false },
+                onSort = { option -> playerViewModel.sortQueue(effectiveQueueId, option) },
+                onReverse = { playerViewModel.reverseQueue(effectiveQueueId) },
+                onDeduplicate = { playerViewModel.deduplicateQueue(effectiveQueueId) },
+                onClearPlayed = { playerViewModel.clearPlayedSongs(effectiveQueueId) },
+            )
         }
 
         if (showTimerOptions) {
@@ -808,7 +896,11 @@ fun EmbeddedQueuePane(
                 title = stringResource(R.string.presentation_batch_e_clear_queue_dialog_title),
                 confirmText = stringResource(R.string.presentation_batch_b_clear),
                 onConfirm = {
-                    playerViewModel.clearQueueExceptCurrent()
+                    if (isPeeking) {
+                        playerViewModel.clearAnyQueue(effectiveQueueId)
+                    } else {
+                        playerViewModel.clearQueueExceptCurrent()
+                    }
                     showClearQueueDialog = false
                 },
                 dismissText = stringResource(R.string.cancel),

@@ -703,6 +703,18 @@ object SettingsRegistry {
                 onToggle = { viewModel, checked -> viewModel.setDiscoverShowGradient(checked) }
             ),
             SettingSpec(
+                id = "appearance_home_resume_queues",
+                itemKey = "item_appearance_home_resume_queues",
+                titleRes = R.string.setcat_home_resume_queues_title,
+                subtitleRes = R.string.setcat_home_resume_queues_subtitle,
+                category = SettingsCategory.APPEARANCE,
+                subscreenRoute = Screen.SettingsCategory.createRoute("appearance"),
+                type = SettingType.SWITCH,
+                keywordsStatic = listOf("home", "resume queues", "multi queue", "saved queues", "shelf"),
+                getValue = { it.showHomeResumeQueues },
+                onToggle = { viewModel, checked -> viewModel.setShowHomeResumeQueues(checked) }
+            ),
+            SettingSpec(
                 id = "appearance_navbar_style",
                 itemKey = "item_appearance_navbar_style",
                 titleRes = R.string.setcat_navbar_style_label,
@@ -948,6 +960,48 @@ object SettingsRegistry {
                 keywordsStatic = listOf("video", "music video", "youtube", "synced video", "watch video", "mv"),
                 getValue = { it.syncedVideoEnabled },
                 onToggle = { viewModel, checked -> viewModel.setSyncedVideoEnabled(checked) }
+            ),
+            SettingSpec(
+                id = "playback_multi_queue_lru_cap",
+                itemKey = "item_playback_multi_queue_lru_cap",
+                titleRes = R.string.setcat_multi_queue_lru_cap_label,
+                subtitleRes = R.string.setcat_multi_queue_lru_cap_desc,
+                category = SettingsCategory.PLAYBACK,
+                subscreenRoute = Screen.SettingsCategory.createRoute("playback"),
+                type = SettingType.NAVIGABLE_CARD,
+                keywordsStatic = listOf("multi queue", "multiple queues", "retention", "limit", "cap", "pinned")
+            ),
+            SettingSpec(
+                id = "playback_explore_search_tap",
+                itemKey = "item_playback_explore_search_tap",
+                titleRes = R.string.setcat_explore_search_tap_label,
+                subtitleRes = R.string.setcat_explore_search_tap_desc,
+                category = SettingsCategory.PLAYBACK,
+                subscreenRoute = Screen.SettingsCategory.createRoute("playback"),
+                type = SettingType.NAVIGABLE_CARD,
+                keywordsStatic = listOf("explore", "search", "tap", "ask", "queue", "multi queue")
+            ),
+            SettingSpec(
+                id = "playback_folder_live_sync",
+                itemKey = "item_playback_folder_live_sync",
+                titleRes = R.string.setcat_folder_live_sync_title,
+                subtitleRes = R.string.setcat_folder_live_sync_subtitle,
+                category = SettingsCategory.PLAYBACK,
+                subscreenRoute = Screen.SettingsCategory.createRoute("playback"),
+                type = SettingType.SWITCH,
+                keywordsStatic = listOf("live sync", "folder", "playlist", "snapshot", "multi queue"),
+                getValue = { it.folderPlaylistLiveSyncDefault },
+                onToggle = { viewModel, checked -> viewModel.setFolderPlaylistLiveSyncDefault(checked) }
+            ),
+            SettingSpec(
+                id = "playback_queue_finish_action",
+                itemKey = "item_playback_queue_finish_action",
+                titleRes = R.string.setcat_queue_finish_action_label,
+                subtitleRes = R.string.setcat_queue_finish_action_desc,
+                category = SettingsCategory.PLAYBACK,
+                subscreenRoute = Screen.SettingsCategory.createRoute("playback"),
+                type = SettingType.NAVIGABLE_CARD,
+                keywordsStatic = listOf("queue finish", "chaining", "auto resume", "next queue", "multi queue")
             ),
             SettingSpec(
                 id = "playback_android_auto_offline",

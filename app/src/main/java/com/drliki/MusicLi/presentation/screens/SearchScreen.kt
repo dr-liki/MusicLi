@@ -1,5 +1,9 @@
 package com.drliki.MusicLi.presentation.screens
 
+import com.drliki.MusicLi.data.model.QueueContextDescriptor
+import com.drliki.MusicLi.data.model.QueueKey
+import com.drliki.MusicLi.data.model.QueueSourceType
+
 import com.drliki.MusicLi.presentation.components.scoped.navigateToSongAlbum
 import com.drliki.MusicLi.presentation.components.scoped.navigateToSongArtist
 import com.drliki.MusicLi.presentation.navigation.navigateSafely
@@ -1220,7 +1224,17 @@ fun SearchResultsList(
             } else {
                 listOf(song)
             }
-            playerViewModel.showAndPlaySong(song, playbackQueue, searchQueueName)
+            playerViewModel.showAndPlaySong(
+                song = song,
+                contextSongs = playbackQueue,
+                queueName = searchQueueName,
+                queueDescriptor = QueueContextDescriptor(
+                    queueId = QueueKey.search(),
+                    title = searchQueueName,
+                    sourceType = QueueSourceType.SEARCH,
+                    contextRef = "search",
+                ),
+            )
             onItemSelected()
         }
     }
@@ -1403,9 +1417,11 @@ fun SearchResultsList(
                                         val songs = playerViewModel.getSongs(item.playlist.songIds)
                                         if (songs.isNotEmpty()) {
                                             playerViewModel.playSongs(
-                                                songs,
-                                                songs.first(),
-                                                item.playlist.name
+                                                songsToPlay = songs,
+                                                startSong = songs.first(),
+                                                queueName = item.playlist.name,
+                                                playlistId = item.playlist.id,
+                                                queueDescriptor = QueueKey.playlistDescriptor(item.playlist.id, item.playlist.name),
                                             )
                                             if (playerStableState.isShuffleEnabled) playerViewModel.toggleShuffle()
                                         } else {

@@ -280,3 +280,95 @@ val MIGRATION_7_8 = object : Migration(7, 8) {
     }
 }
 
+/**
+ * v8 -> v9: multi-queue persistence — stores named/per-context playback queues, their active
+ * and original unshuffled track lists, per-queue cursor/position, and lock/pin/sync/chain metadata.
+ */
+val MIGRATION_8_9 = object : Migration(8, 9) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            """
+                CREATE TABLE IF NOT EXISTS `playback_queues` (
+                    `queue_id` TEXT NOT NULL,
+                    `title` TEXT NOT NULL,
+                    `source_type` TEXT NOT NULL,
+                    `context_ref` TEXT,
+                    `playlist_id` TEXT,
+                    `track_count` INTEGER NOT NULL DEFAULT 0,
+                    `current_index` INTEGER NOT NULL DEFAULT 0,
+                    `current_media_id` TEXT,
+                    `current_title` TEXT,
+                    `current_artist` TEXT,
+                    `current_artwork_uri` TEXT,
+                    `current_duration_ms` INTEGER NOT NULL DEFAULT 0,
+                    `current_position_ms` INTEGER NOT NULL DEFAULT 0,
+                    `total_duration_ms` INTEGER NOT NULL DEFAULT 0,
+                    `remaining_duration_ms` INTEGER NOT NULL DEFAULT 0,
+                    `is_shuffle_enabled` INTEGER NOT NULL DEFAULT 0,
+                    `repeat_mode` INTEGER NOT NULL DEFAULT 0,
+                    `is_pinned` INTEGER NOT NULL DEFAULT 0,
+                    `is_locked` INTEGER NOT NULL DEFAULT 0,
+                    `sync_mode` TEXT NOT NULL DEFAULT 'live_sync',
+                    `finish_action` TEXT NOT NULL DEFAULT 'stop',
+                    `chain_target_queue_id` TEXT,
+                    `is_active` INTEGER NOT NULL DEFAULT 0,
+                    `has_streaming_items` INTEGER NOT NULL DEFAULT 0,
+                    `artwork_uris_json` TEXT NOT NULL DEFAULT '[]',
+                    `last_played_at_ms` INTEGER NOT NULL DEFAULT 0,
+                    `updated_at_ms` INTEGER NOT NULL DEFAULT 0,
+                    `created_at_ms` INTEGER NOT NULL DEFAULT 0,
+                    PRIMARY KEY(`queue_id`)
+                )
+            """.trimIndent()
+        )
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS `index_playback_queues_is_active` ON `playback_queues` (`is_active`)"
+        )
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS `index_playback_queues_is_pinned_last_played_at_ms` ON `playback_queues` (`is_pinned`, `last_played_at_ms`)"
+        )
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS `index_playback_queues_last_played_at_ms` ON `playback_queues` (`last_played_at_ms`)"
+        )
+        db.execSQL(
+            """
+                CREATE TABLE IF NOT EXISTS `playback_queue_items` (
+                    `queue_id` TEXT NOT NULL,
+                    `order_kind` TEXT NOT NULL,
+                    `sort_order` INTEGER NOT NULL,
+                    `media_id` TEXT NOT NULL,
+                    `uri` TEXT NOT NULL,
+                    `title` TEXT NOT NULL,
+                    `artist` TEXT NOT NULL,
+                    `artist_id` INTEGER NOT NULL DEFAULT -1,
+                    `album_title` TEXT NOT NULL DEFAULT '',
+                    `album_id` INTEGER NOT NULL DEFAULT -1,
+                    `album_artist` TEXT,
+                    `path` TEXT NOT NULL DEFAULT '',
+                    `artwork_uri` TEXT,
+                    `duration_ms` INTEGER NOT NULL DEFAULT 0,
+                    `genre` TEXT,
+                    `track_number` INTEGER NOT NULL DEFAULT 0,
+                    `disc_number` INTEGER,
+                    `year` INTEGER NOT NULL DEFAULT 0,
+                    `date_added` INTEGER NOT NULL DEFAULT 0,
+                    `mime_type` TEXT,
+                    `bitrate` INTEGER,
+                    `sample_rate` INTEGER,
+                    `playlist_id` TEXT,
+                    `navidrome_id` TEXT,
+                    `jellyfin_id` TEXT,
+                    PRIMARY KEY(`queue_id`, `order_kind`, `sort_order`),
+                    FOREIGN KEY(`queue_id`) REFERENCES `playback_queues`(`queue_id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                )
+            """.trimIndent()
+        )
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS `index_playback_queue_items_queue_id_order_kind_sort_order` ON `playback_queue_items` (`queue_id`, `order_kind`, `sort_order`)"
+        )
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS `index_playback_queue_items_media_id` ON `playback_queue_items` (`media_id`)"
+        )
+    }
+}
+

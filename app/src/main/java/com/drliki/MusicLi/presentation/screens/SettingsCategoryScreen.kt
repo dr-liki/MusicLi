@@ -70,6 +70,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.Explore
+import androidx.compose.material.icons.rounded.Sync
+import com.drliki.MusicLi.data.model.ExploreSearchTapBehavior
+import com.drliki.MusicLi.data.model.QueueFinishAction
 import androidx.compose.material.icons.outlined.Album
 import androidx.compose.material.icons.outlined.ClearAll
 import androidx.compose.material.icons.outlined.Folder
@@ -946,6 +951,13 @@ fun SettingsCategoryScreen(
                                     onCheckedChange = { settingsViewModel.setShowHomePlayQueue(it) },
                                     modifier = Modifier.settingHighlight("item_appearance_home_play_queue", highlightKey)
                                 )
+                                SwitchSettingItem(
+                                    title = stringResource(R.string.setcat_home_resume_queues_title),
+                                    subtitle = stringResource(R.string.setcat_home_resume_queues_subtitle),
+                                    checked = uiState.showHomeResumeQueues,
+                                    onCheckedChange = { settingsViewModel.setShowHomeResumeQueues(it) },
+                                    modifier = Modifier.settingHighlight("item_appearance_home_resume_queues", highlightKey)
+                                )
                             }
 
                             SettingsSubsection(title = stringResource(R.string.setcat_navigation_bar)) {
@@ -1378,6 +1390,71 @@ fun SettingsCategoryScreen(
                                     },
                                     leadingIcon = { Icon(androidx.compose.material.icons.Icons.Rounded.HighQuality, null, tint = MaterialTheme.colorScheme.secondary) },
                                     modifier = Modifier.settingHighlight("item_playback_default_video_quality", highlightKey)
+                                )
+                            }
+
+                            SettingsSubsection(
+                                title = stringResource(R.string.setcat_multi_queue_section)
+                            ) {
+                                ThemeSelectorItem(
+                                    label = stringResource(R.string.setcat_multi_queue_lru_cap_label),
+                                    description = stringResource(R.string.setcat_multi_queue_lru_cap_desc),
+                                    options = linkedMapOf(
+                                        "15" to "15 queues",
+                                        "25" to "25 queues (Default)",
+                                        "40" to "40 queues",
+                                        "60" to "60 queues",
+                                    ),
+                                    selectedKey = uiState.multiQueueLruCap.toString(),
+                                    onSelectionChanged = { key ->
+                                        key.toIntOrNull()?.let { settingsViewModel.setMultiQueueLruCap(it) }
+                                    },
+                                    leadingIcon = { Icon(Icons.AutoMirrored.Rounded.QueueMusic, null, tint = MaterialTheme.colorScheme.secondary) },
+                                    modifier = Modifier.settingHighlight("item_playback_multi_queue_lru_cap", highlightKey)
+                                )
+                                ThemeSelectorItem(
+                                    label = stringResource(R.string.setcat_explore_search_tap_label),
+                                    description = stringResource(R.string.setcat_explore_search_tap_desc),
+                                    options = linkedMapOf(
+                                        ExploreSearchTapBehavior.ASK.storageKey to "Ask each time",
+                                        ExploreSearchTapBehavior.REPLACE.storageKey to "Replace Explore queue",
+                                        ExploreSearchTapBehavior.PLAY_NEXT.storageKey to "Play next in Explore",
+                                        ExploreSearchTapBehavior.ADD_TO_END.storageKey to "Add to Explore queue",
+                                    ),
+                                    selectedKey = uiState.exploreSearchTapBehavior.storageKey,
+                                    onSelectionChanged = { key ->
+                                        settingsViewModel.setExploreSearchTapBehavior(
+                                            ExploreSearchTapBehavior.fromStorageKey(key)
+                                        )
+                                    },
+                                    leadingIcon = { Icon(Icons.Rounded.Explore, null, tint = MaterialTheme.colorScheme.secondary) },
+                                    modifier = Modifier.settingHighlight("item_playback_explore_search_tap", highlightKey)
+                                )
+                                SwitchSettingItem(
+                                    title = stringResource(R.string.setcat_folder_live_sync_title),
+                                    subtitle = stringResource(R.string.setcat_folder_live_sync_subtitle),
+                                    checked = uiState.folderPlaylistLiveSyncDefault,
+                                    onCheckedChange = { settingsViewModel.setFolderPlaylistLiveSyncDefault(it) },
+                                    leadingIcon = { Icon(Icons.Rounded.Sync, null, tint = MaterialTheme.colorScheme.secondary) },
+                                    modifier = Modifier.settingHighlight("item_playback_folder_live_sync", highlightKey)
+                                )
+                                ThemeSelectorItem(
+                                    label = stringResource(R.string.setcat_queue_finish_action_label),
+                                    description = stringResource(R.string.setcat_queue_finish_action_desc),
+                                    options = linkedMapOf(
+                                        QueueFinishAction.STOP.storageKey to "Stop playback",
+                                        QueueFinishAction.CHAIN_NEXT_QUEUE.storageKey to "Play next saved queue",
+                                        QueueFinishAction.CONTINUE_SMART_MIX.storageKey to "Continue with Smart Mix",
+                                        QueueFinishAction.CONTINUE_ALL_SONGS.storageKey to "Continue with All Songs",
+                                    ),
+                                    selectedKey = uiState.defaultQueueFinishAction.storageKey,
+                                    onSelectionChanged = { key ->
+                                        settingsViewModel.setDefaultQueueFinishAction(
+                                            QueueFinishAction.fromStorageKey(key)
+                                        )
+                                    },
+                                    leadingIcon = { Icon(Icons.Rounded.History, null, tint = MaterialTheme.colorScheme.secondary) },
+                                    modifier = Modifier.settingHighlight("item_playback_queue_finish_action", highlightKey)
                                 )
                             }
 

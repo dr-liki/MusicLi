@@ -2,6 +2,10 @@
 
 package com.drliki.MusicLi.presentation.screens
 
+import com.drliki.MusicLi.data.model.QueueContextDescriptor
+import com.drliki.MusicLi.data.model.QueueKey
+import com.drliki.MusicLi.data.model.QueueSourceType
+
 import com.drliki.MusicLi.ui.theme.rememberDisplayFont
 import com.drliki.MusicLi.ui.theme.withInterfaceFont
 
@@ -512,7 +516,27 @@ fun StatsScreen(
                                         coroutineScope.launch {
                                             val queue = statsViewModel.refreshExploreSongsIfNeeded(songs)
                                             val resolvedSong = queue.firstOrNull { it.id == song.id } ?: song
-                                            playerViewModel.showAndPlaySong(resolvedSong, queue, queueName = label)
+                                            val descriptor = when (label) {
+                                                "Rising This Week" -> QueueContextDescriptor(
+                                                    queueId = QueueKey.mixRising(),
+                                                    title = label,
+                                                    sourceType = QueueSourceType.MIX,
+                                                    contextRef = "rising_this_week",
+                                                )
+                                                "Rediscover Favorites" -> QueueContextDescriptor(
+                                                    queueId = QueueKey.mixRediscover(),
+                                                    title = label,
+                                                    sourceType = QueueSourceType.MIX,
+                                                    contextRef = "rediscover_favorites",
+                                                )
+                                                else -> null
+                                            }
+                                            playerViewModel.showAndPlaySong(
+                                                song = resolvedSong,
+                                                contextSongs = queue,
+                                                queueName = label,
+                                                queueDescriptor = descriptor,
+                                            )
                                         }
                                     },
                                     modifier = Modifier.padding(horizontal = ScreenGutter)

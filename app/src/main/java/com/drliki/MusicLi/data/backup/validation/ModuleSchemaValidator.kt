@@ -73,6 +73,7 @@ class ModuleSchemaValidator @Inject constructor(
             }
             BackupSection.AUDIO_BOOKMARKS -> validateAudioBookmarks(jsonElement.asJsonArray, errors)
             BackupSection.SYNCED_VIDEOS -> validateSyncedVideos(jsonElement.asJsonArray, errors)
+            BackupSection.PLAYBACK_QUEUES -> validatePlaybackQueues(jsonElement.asJsonArray, errors)
         }
 
         return if (errors.any { it.severity == Severity.ERROR }) {
@@ -391,6 +392,34 @@ class ModuleSchemaValidator @Inject constructor(
             val timestamp = readNumericField(obj, "timestampMs", "timestamp_ms")
             if (timestamp.present && (timestamp.value == null || timestamp.value < 0)) {
                 errors.add(ValidationError("INVALID_TIMESTAMP", "AudioBookmarks[$i]: invalid timestampMs", module = "audio_bookmarks", severity = Severity.WARNING))
+            }
+        }
+    }
+
+    private fun validatePlaybackQueues(array: com.google.gson.JsonArray, errors: MutableList<ValidationError>) {
+        array.forEachIndexed { i, element ->
+            if (!element.isJsonObject) {
+                errors.add(
+                    ValidationError(
+                        "INVALID_QUEUE_ENTRY",
+                        "PlaybackQueues[$i]: entry is not a JSON object",
+                        module = BackupSection.PLAYBACK_QUEUES.key,
+                        severity = Severity.WARNING,
+                    )
+                )
+                return@forEachIndexed
+            }
+            val obj = element.asJsonObject
+            val queueId = readStringField(obj, "queueId", "queue_id")
+            if (queueId.isNullOrBlank()) {
+                errors.add(
+                    ValidationError(
+                        "MISSING_QUEUE_ID",
+                        "PlaybackQueues[$i]: missing queueId",
+                        module = BackupSection.PLAYBACK_QUEUES.key,
+                        severity = Severity.WARNING,
+                    )
+                )
             }
         }
     }

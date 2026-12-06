@@ -1,5 +1,9 @@
 package com.drliki.MusicLi.presentation.components
 
+import com.drliki.MusicLi.data.model.QueueContextDescriptor
+import com.drliki.MusicLi.data.model.QueueKey
+import com.drliki.MusicLi.data.model.QueueSourceType
+
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -71,7 +75,28 @@ fun SmartMixHost(
             onClearError = smartMixViewModel::clearError,
             onPlay = {
                 smartMixViewModel.takeMixPreviewForPlayback()?.let { mix ->
-                    playerViewModel.playSongs(mix.songs, mix.songs.first(), mix.savedName ?: mix.suggestedName)
+                    val mixTitle = mix.savedName ?: mix.suggestedName
+                    val descriptor = if (currentTarget == SmartMixTarget.DailyMix) {
+                        QueueContextDescriptor(
+                            queueId = QueueKey.mixDaily(),
+                            title = mixTitle,
+                            sourceType = QueueSourceType.MIX,
+                            contextRef = "daily_mix",
+                        )
+                    } else {
+                        QueueContextDescriptor(
+                            queueId = QueueKey.mixSmart(mixTitle),
+                            title = mixTitle,
+                            sourceType = QueueSourceType.MIX,
+                            contextRef = "smart_mix:$mixTitle",
+                        )
+                    }
+                    playerViewModel.playSongs(
+                        songsToPlay = mix.songs,
+                        startSong = mix.songs.first(),
+                        queueName = mixTitle,
+                        queueDescriptor = descriptor,
+                    )
                 }
             },
             onSave = smartMixViewModel::saveMixPreview,

@@ -91,6 +91,13 @@ enum class BackupSection(
         description = "Saved and matched video links for songs.",
         iconRes = R.drawable.alt_video,
         sinceVersion = 5
+    ),
+    PLAYBACK_QUEUES(
+        key = "playback_queues",
+        label = "Playback Queues",
+        description = "Your saved multi-queues, pins, locks, and resume positions.",
+        iconRes = R.drawable.rounded_queue_music_24,
+        sinceVersion = 6
     );
 
     companion object {

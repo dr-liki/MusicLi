@@ -95,8 +95,10 @@ import androidx.core.net.toUri
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import com.drliki.MusicLi.data.media.CoverArtUpdate
 import com.drliki.MusicLi.data.media.CustomMetadataChanges
+import com.drliki.MusicLi.presentation.viewmodel.PlayerViewModel
 import com.drliki.MusicLi.presentation.viewmodel.SongInfoBottomSheetViewModel
 import com.drliki.MusicLi.presentation.viewmodel.SongInfoBottomSheetViewModel.ToneTarget
+import com.drliki.MusicLi.presentation.viewmodel.sharedPlayerViewModel
 import kotlinx.coroutines.launch
 
 import androidx.compose.ui.graphics.TransformOrigin
@@ -142,7 +144,10 @@ fun SongInfoBottomSheet(
     onNavigateToExploreArtist: ((String) -> Unit)? = null,
     onDownloadExploreTrack: (() -> Unit)? = null,
     explicitExploreSong: ExploreSong? = null,
-    songInfoViewModel: SongInfoBottomSheetViewModel = hiltViewModel()
+    onAddToAnotherQueue: (() -> Unit)? = null,
+    onMoveToAnotherQueue: (() -> Unit)? = null,
+    songInfoViewModel: SongInfoBottomSheetViewModel = hiltViewModel(),
+    playerViewModel: PlayerViewModel = sharedPlayerViewModel()
 ) {
     val context = LocalContext.current
     var showEditSheet by remember { mutableStateOf(false) }
@@ -605,6 +610,93 @@ fun SongInfoBottomSheet(
                                                     )
                                                     Spacer(Modifier.width(8.dp))
                                                     Text(stringResource(R.string.action_queue_next))
+                                                }
+                                            }
+                                        }
+
+                                        item {
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .height(IntrinsicSize.Min),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                            ) {
+                                                FilledTonalButton(
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .heightIn(min = 54.dp),
+                                                    colors = ButtonDefaults.filledTonalButtonColors(
+                                                        containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                                        contentColor = MaterialTheme.colorScheme.onSurface
+                                                    ),
+                                                    contentPadding = PaddingValues(horizontal = 12.dp),
+                                                    shape = CircleShape,
+                                                    onClick = {
+                                                        if (onAddToAnotherQueue != null) {
+                                                            onAddToAnotherQueue()
+                                                        } else {
+                                                            onDismiss()
+                                                            playerViewModel.requestAddSongsToAnotherQueue(
+                                                                songs = listOf(song),
+                                                                titleHint = song.title
+                                                            )
+                                                        }
+                                                    }
+                                                ) {
+                                                    Text(
+                                                        text = "Add to queue...",
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+                                                if (onMoveToAnotherQueue != null) {
+                                                    FilledTonalButton(
+                                                        modifier = Modifier
+                                                            .weight(1f)
+                                                            .heightIn(min = 54.dp),
+                                                        colors = ButtonDefaults.filledTonalButtonColors(
+                                                            containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                                            contentColor = MaterialTheme.colorScheme.onSurface
+                                                        ),
+                                                        contentPadding = PaddingValues(horizontal = 12.dp),
+                                                        shape = CircleShape,
+                                                        onClick = {
+                                                            onMoveToAnotherQueue()
+                                                        }
+                                                    ) {
+                                                        Text(
+                                                            text = "Move to queue...",
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                    }
+                                                } else {
+                                                    FilledTonalButton(
+                                                        modifier = Modifier
+                                                            .weight(1f)
+                                                            .heightIn(min = 54.dp),
+                                                        colors = ButtonDefaults.filledTonalButtonColors(
+                                                            containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                                            contentColor = MaterialTheme.colorScheme.onSurface
+                                                        ),
+                                                        contentPadding = PaddingValues(horizontal = 12.dp),
+                                                        shape = CircleShape,
+                                                        onClick = {
+                                                            onDismiss()
+                                                            playerViewModel.openNewQueueDialog(
+                                                                defaultTitle = song.title,
+                                                                initialSongs = listOf(song),
+                                                                playImmediately = true
+                                                            )
+                                                        }
+                                                    ) {
+                                                        Text(
+                                                            text = "Play in new queue",
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                    }
                                                 }
                                             }
                                         }

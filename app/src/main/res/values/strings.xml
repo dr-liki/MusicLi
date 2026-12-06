@@ -377,5 +377,27 @@
     <string name="bulk_lyrics_notif_rate_limit_body">Waiting for provider cooldown before auto-resuming.</string>
     <string name="bulk_lyrics_notif_permission_title">File permission needed</string>
     <string name="bulk_lyrics_notif_permission_body">Open Auto-embed synced lyrics to grant file modification access.</string>
+    <string name="tile_resume_queue">Resume Queue</string>
+    <string name="setcat_home_resume_queues_title">Show Resume Queues shelf</string>
+    <string name="setcat_home_resume_queues_subtitle">Display saved queues from folders, albums, artists, playlists, and Mixes on Home</string>
+    <string name="setcat_multi_queue_section">Multi-Queue &amp; Resumption</string>
+    <string name="setcat_multi_queue_lru_cap_label">Unpinned queue retention</string>
+    <string name="setcat_multi_queue_lru_cap_desc">Maximum number of auto-created unpinned queues kept (pinned queues are always unlimited)</string>
+    <string name="setcat_explore_search_tap_label">Explore Search song tap</string>
+    <string name="setcat_explore_search_tap_desc">Choose what happens when tapping an individual track in Explore Search results</string>
+    <string name="setcat_folder_live_sync_title">Live-sync folders &amp; playlists</string>
+    <string name="setcat_folder_live_sync_subtitle">Automatically add or remove tracks in saved folder and playlist queues as files change</string>
+    <string name="setcat_queue_finish_action_label">When a queue finishes</string>
+    <string name="setcat_queue_finish_action_desc">Default behavior when the last track in a saved queue ends (with repeat off)</string>
+    <string name="cd_queue_locked">Queue locked</string>
+    <string name="cd_switch_queue">Switch queue</string>
+    <string name="action_switch_queue">Switch queue</string>
+    <string name="action_new_queue">New queue</string>
+    <string name="action_lock_queue">Lock queue</string>
+    <string name="action_unlock_queue">Unlock queue</string>
+    <string name="action_queue_tools">Sort &amp; clean up</string>
+    <string name="queue_peek_banner_title">Peeking \"%1$s\" (playback continues in active queue)</string>
+    <string name="queue_peek_resume_here">Resume here</string>
+    <string name="queue_peek_back_to_active">Back to active</string>
 
 </resources>

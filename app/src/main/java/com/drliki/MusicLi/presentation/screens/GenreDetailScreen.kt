@@ -1,5 +1,8 @@
 package com.drliki.MusicLi.presentation.screens
 
+import com.drliki.MusicLi.data.model.QueueKey
+import com.drliki.MusicLi.presentation.components.queue.QueueResumePill
+
 import com.drliki.MusicLi.presentation.components.rememberSwipeToQueue
 import com.drliki.MusicLi.presentation.navigation.navigateSafely
 import com.drliki.MusicLi.presentation.navigation.navigateSafelyReplacing
@@ -293,6 +296,18 @@ fun GenreDetailScreen(
     }
     val genreDisplayName = themeGenre?.name ?: uiState.genre?.name ?: initialDisplayName
     val genreShuffleLabel = stringResource(R.string.presentation_batch_b_genre_shuffle_label, genreDisplayName)
+    val genreQueueDescriptor = remember(decodedGenreId, genreDisplayName) {
+        QueueKey.genreDescriptor(decodedGenreId, genreDisplayName)
+    }
+    val allQueues by playerViewModel.allQueues.collectAsStateWithLifecycle()
+    val activeQueueSummary by playerViewModel.activeQueueSummary.collectAsStateWithLifecycle()
+    val savedGenreQueue = remember(allQueues, activeQueueSummary, genreQueueDescriptor.queueId) {
+        allQueues.firstOrNull {
+            it.queueId == genreQueueDescriptor.queueId &&
+                it.trackCount > 0 &&
+                it.queueId != activeQueueSummary?.queueId
+        }
+    }
     val genreFastScrollLabelProvider = remember(uiState.flattenedItems, uiState.sortOption) {
         { index: Int ->
             genreFastScrollLabel(
@@ -386,6 +401,15 @@ fun GenreDetailScreen(
                         }
                     )
             ) {
+                if (savedGenreQueue != null) {
+                    item(key = "genre_resume_queue_pill") {
+                        QueueResumePill(
+                            summary = savedGenreQueue,
+                            onClick = { playerViewModel.resumeQueue(savedGenreQueue.queueId) },
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                        )
+                    }
+                }
                 items(
                     items = displayItems,
                     key = { it.key },
@@ -400,7 +424,12 @@ fun GenreDetailScreen(
                                 album = item.album,
                                 useArtistStyle = item.useArtistStyle,
                                 onSongClick = { song ->
-                                    playerViewModel.showAndPlaySong(song, uiState.sortedSongs, genreDisplayName)
+                                    playerViewModel.showAndPlaySong(
+                                        song = song,
+                                        contextSongs = uiState.sortedSongs,
+                                        queueName = genreDisplayName,
+                                        queueDescriptor = genreQueueDescriptor,
+                                    )
                                 }
                             )
                         }
@@ -409,7 +438,12 @@ fun GenreDetailScreen(
                                 item = item,
                                 stablePlayerState = stablePlayerState,
                                 onSongClick = { song ->
-                                    playerViewModel.showAndPlaySong(song, uiState.sortedSongs, genreDisplayName)
+                                    playerViewModel.showAndPlaySong(
+                                        song = song,
+                                        contextSongs = uiState.sortedSongs,
+                                        queueName = genreDisplayName,
+                                        queueDescriptor = genreQueueDescriptor,
+                                    )
                                 },
                                 onMoreOptionsClick = { song -> showSongOptionsSheet = song },
                                 onSwipeToQueue = swipeToQueue,
@@ -541,7 +575,8 @@ fun GenreDetailScreen(
                             playerViewModel.playSongsShuffled(
                                 songsToPlay = uiState.sortedSongs,
                                 queueName = genreShuffleLabel,
-                                startAtZero = true
+                                startAtZero = true,
+                                queueDescriptor = genreQueueDescriptor,
                             )
                             showSortSheet = false
                         }
@@ -606,7 +641,12 @@ fun GenreDetailScreen(
                         },
                         onDismiss = { showSongOptionsSheet = null },
                         onPlaySong = {
-                            playerViewModel.showAndPlaySong(song, uiState.sortedSongs, genreDisplayName)
+                            playerViewModel.showAndPlaySong(
+                                song = song,
+                                contextSongs = uiState.sortedSongs,
+                                queueName = genreDisplayName,
+                                queueDescriptor = genreQueueDescriptor,
+                            )
                             showSongOptionsSheet = null
                         },
                         onAddToQueue = {

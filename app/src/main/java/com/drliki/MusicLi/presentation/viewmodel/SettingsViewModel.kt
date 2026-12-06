@@ -15,6 +15,8 @@ import com.drliki.MusicLi.data.backup.model.RestorePlan
 import com.drliki.MusicLi.data.backup.model.RestoreResult
 import com.drliki.MusicLi.data.backup.model.ValidationError
 import com.drliki.MusicLi.data.model.AudioOutputMode
+import com.drliki.MusicLi.data.model.ExploreSearchTapBehavior
+import com.drliki.MusicLi.data.model.QueueFinishAction
 import com.drliki.MusicLi.data.preferences.AppLanguage
 import com.drliki.MusicLi.data.preferences.AppThemeMode
 import com.drliki.MusicLi.data.preferences.CarouselStyle
@@ -150,6 +152,11 @@ data class SettingsUiState(
     val syncedVideoEnabled: Boolean = true,
     val preferredVideoQuality: Int = 720,
     val showHomePlayQueue: Boolean = true,
+    val showHomeResumeQueues: Boolean = true,
+    val multiQueueLruCap: Int = 25,
+    val exploreSearchTapBehavior: ExploreSearchTapBehavior = ExploreSearchTapBehavior.ASK,
+    val folderPlaylistLiveSyncDefault: Boolean = true,
+    val defaultQueueFinishAction: QueueFinishAction = QueueFinishAction.STOP,
     val exploreEnabled: Boolean = true,
     val exploreApiBaseUrl: String = UserPreferencesRepository.DEFAULT_EXPLORE_API_BASE_URL,
     val exploreStreamQuality: Int = 320,
@@ -371,6 +378,36 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             userPreferencesRepository.showHomePlayQueueFlow.collect { show ->
                 _uiState.update { it.copy(showHomePlayQueue = show) }
+            }
+        }
+
+        viewModelScope.launch {
+            userPreferencesRepository.showHomeResumeQueuesFlow.collect { show ->
+                _uiState.update { it.copy(showHomeResumeQueues = show) }
+            }
+        }
+
+        viewModelScope.launch {
+            userPreferencesRepository.multiQueueLruCapFlow.collect { cap ->
+                _uiState.update { it.copy(multiQueueLruCap = cap) }
+            }
+        }
+
+        viewModelScope.launch {
+            userPreferencesRepository.exploreSearchTapBehaviorFlow.collect { behavior ->
+                _uiState.update { it.copy(exploreSearchTapBehavior = behavior) }
+            }
+        }
+
+        viewModelScope.launch {
+            userPreferencesRepository.folderPlaylistLiveSyncDefaultFlow.collect { liveSync ->
+                _uiState.update { it.copy(folderPlaylistLiveSyncDefault = liveSync) }
+            }
+        }
+
+        viewModelScope.launch {
+            userPreferencesRepository.defaultQueueFinishActionFlow.collect { action ->
+                _uiState.update { it.copy(defaultQueueFinishAction = action) }
             }
         }
 
@@ -1001,6 +1038,36 @@ class SettingsViewModel @Inject constructor(
     fun setShowHomePlayQueue(enabled: Boolean) {
         viewModelScope.launch {
             userPreferencesRepository.setShowHomePlayQueue(enabled)
+        }
+    }
+
+    fun setShowHomeResumeQueues(enabled: Boolean) {
+        viewModelScope.launch {
+            userPreferencesRepository.setShowHomeResumeQueues(enabled)
+        }
+    }
+
+    fun setMultiQueueLruCap(cap: Int) {
+        viewModelScope.launch {
+            userPreferencesRepository.setMultiQueueLruCap(cap)
+        }
+    }
+
+    fun setExploreSearchTapBehavior(behavior: ExploreSearchTapBehavior) {
+        viewModelScope.launch {
+            userPreferencesRepository.setExploreSearchTapBehavior(behavior)
+        }
+    }
+
+    fun setFolderPlaylistLiveSyncDefault(enabled: Boolean) {
+        viewModelScope.launch {
+            userPreferencesRepository.setFolderPlaylistLiveSyncDefault(enabled)
+        }
+    }
+
+    fun setDefaultQueueFinishAction(action: QueueFinishAction) {
+        viewModelScope.launch {
+            userPreferencesRepository.setDefaultQueueFinishAction(action)
         }
     }
 

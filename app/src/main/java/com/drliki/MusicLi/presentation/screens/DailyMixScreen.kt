@@ -1,5 +1,10 @@
 package com.drliki.MusicLi.presentation.screens
 
+import com.drliki.MusicLi.data.model.QueueContextDescriptor
+import com.drliki.MusicLi.data.model.QueueKey
+import com.drliki.MusicLi.data.model.QueueSourceType
+import com.drliki.MusicLi.presentation.components.queue.QueueResumePill
+
 import com.drliki.MusicLi.ui.theme.withInterfaceFont
 
 import com.drliki.MusicLi.presentation.components.rememberSwipeToQueue
@@ -156,7 +161,18 @@ fun DailyMixScreen(
             onToggleFavorite = { playerViewModel.toggleFavoriteSpecificSong(song) },
             onDismiss = { showSongInfoSheet = false },
             onPlaySong = {
-                playerViewModel.showAndPlaySong(song, dailyMixSongs, dailyMixTitle, isVoluntaryPlay = false)
+                playerViewModel.showAndPlaySong(
+                    song = song,
+                    contextSongs = dailyMixSongs,
+                    queueName = dailyMixTitle,
+                    isVoluntaryPlay = false,
+                    queueDescriptor = QueueContextDescriptor(
+                        queueId = QueueKey.mixDaily(),
+                        title = dailyMixTitle,
+                        sourceType = QueueSourceType.MIX,
+                        contextRef = "daily_mix",
+                    ),
+                )
                 showSongInfoSheet = false
             },
             onAddToQueue = {
@@ -252,6 +268,14 @@ fun DailyMixScreen(
                 }
 
                 item(key = "play_shuffle_buttons") {
+                    val dailyMixDescriptor = remember(dailyMixTitle) {
+                        QueueContextDescriptor(
+                            queueId = QueueKey.mixDaily(),
+                            title = dailyMixTitle,
+                            sourceType = QueueSourceType.MIX,
+                            contextRef = "daily_mix",
+                        )
+                    }
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -262,7 +286,12 @@ fun DailyMixScreen(
                         Button(
                             onClick = {
                                 if (dailyMixSongs.isNotEmpty()) {
-                                    playerViewModel.playSongs(dailyMixSongs, dailyMixSongs.first(), dailyMixTitle)
+                                    playerViewModel.playSongs(
+                                        songsToPlay = dailyMixSongs,
+                                        startSong = dailyMixSongs.first(),
+                                        queueName = dailyMixTitle,
+                                        queueDescriptor = dailyMixDescriptor,
+                                    )
                                     if (isShuffleEnabled) playerViewModel.toggleShuffle()
                                 }
                             },
@@ -289,6 +318,7 @@ fun DailyMixScreen(
                                         songsToPlay = dailyMixSongs,
                                         queueName = dailyMixTitle,
                                         startAtZero = true,
+                                        queueDescriptor = dailyMixDescriptor,
                                     )
                                 }
                             },
@@ -311,6 +341,25 @@ fun DailyMixScreen(
                     }
                 }
 
+                item(key = "daily_mix_resume_pill") {
+                    val allQueues by playerViewModel.allQueues.collectAsStateWithLifecycle()
+                    val activeQueueSummary by playerViewModel.activeQueueSummary.collectAsStateWithLifecycle()
+                    val savedDailyMixQueue = remember(allQueues, activeQueueSummary) {
+                        allQueues.firstOrNull {
+                            it.queueId == QueueKey.mixDaily() &&
+                                it.trackCount > 0 &&
+                                it.queueId != activeQueueSummary?.queueId
+                        }
+                    }
+                    if (savedDailyMixQueue != null) {
+                        QueueResumePill(
+                            summary = savedDailyMixQueue,
+                            onClick = { playerViewModel.resumeQueue(savedDailyMixQueue.queueId) },
+                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+                        )
+                    }
+                }
+
                 itemsIndexed(
                     items = dailyMixSongs,
                     key = { _, song -> song.id },
@@ -323,7 +372,20 @@ fun DailyMixScreen(
                         customShape = getSegmentedItemShape(index, dailyMixSongs.size),
                         isCurrentSong = currentSongId == song.id,
                         isPlaying = currentSongId == song.id && isPlaying,
-                        onClick = { playerViewModel.showAndPlaySong(song, dailyMixSongs, dailyMixTitle, isVoluntaryPlay = false) },
+                        onClick = {
+                            playerViewModel.showAndPlaySong(
+                                song = song,
+                                contextSongs = dailyMixSongs,
+                                queueName = dailyMixTitle,
+                                isVoluntaryPlay = false,
+                                queueDescriptor = QueueContextDescriptor(
+                                    queueId = QueueKey.mixDaily(),
+                                    title = dailyMixTitle,
+                                    sourceType = QueueSourceType.MIX,
+                                    contextRef = "daily_mix",
+                                ),
+                            )
+                        },
                         onSwipeToQueue = swipeToQueue?.let { { it(song) } },
                         onMoreOptionsClick = {
                             playerViewModel.selectSongForInfo(song)

@@ -9,6 +9,7 @@ import com.drliki.MusicLi.data.model.PlaybackQueueSnapshot
 import com.drliki.MusicLi.data.model.Song
 import com.drliki.MusicLi.data.preferences.PreviousButtonBehavior
 import com.drliki.MusicLi.data.preferences.UserPreferencesRepository
+import com.drliki.MusicLi.data.repository.MultiQueueRepository
 import com.drliki.MusicLi.data.service.player.DualPlayerEngine
 import com.drliki.MusicLi.utils.MediaItemBuilder
 import androidx.media3.common.MediaItem
@@ -48,6 +49,9 @@ class PlaybackStateHolderTest {
     private val dualPlayerEngine: DualPlayerEngine = mockk(relaxed = true)
     private val userPreferencesRepository: UserPreferencesRepository = mockk(relaxed = true)
     private val queueStateHolder: QueueStateHolder = mockk(relaxed = true)
+    private val multiQueueRepository: MultiQueueRepository = mockk(relaxed = true) {
+        coEvery { getActiveQueueDetail() } returns null
+    }
     private val appContext: Context = mockk(relaxed = true)
     private val powerManager: PowerManager = mockk(relaxed = true)
 
@@ -57,6 +61,7 @@ class PlaybackStateHolderTest {
         dualPlayerEngine = dualPlayerEngine,
         userPreferencesRepository = userPreferencesRepository,
         queueStateHolder = queueStateHolder,
+        multiQueueRepository = multiQueueRepository,
         appContext = appContext
     )
 

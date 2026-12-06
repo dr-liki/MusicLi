@@ -29,9 +29,44 @@ class AppShortcutManager @Inject constructor(
 ) {
     companion object {
         private const val SHORTCUT_ID_LAST_PLAYLIST = "last_playlist"
+        private const val SHORTCUT_ID_LAST_QUEUE = "last_queue"
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    fun updateActiveQueueShortcut(queueId: String, queueTitle: String) {
+        if (queueId.isBlank() || queueTitle.isBlank()) return
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N_MR1) return
+        val intent = Intent(context, MainActivity::class.java).apply {
+            action = MainActivityIntentContract.ACTION_RESUME_QUEUE
+            putExtra(MainActivityIntentContract.EXTRA_QUEUE_ID, queueId)
+        }
+        val shortcut = ShortcutInfoCompat.Builder(context, SHORTCUT_ID_LAST_QUEUE)
+            .setShortLabel("Resume $queueTitle".take(24))
+            .setLongLabel("Resume queue: $queueTitle")
+            .setIcon(IconCompat.createWithResource(context, R.drawable.shortcut_playlist_purple))
+            .setIntent(intent)
+            .build()
+        ShortcutManagerCompat.pushDynamicShortcut(context, shortcut)
+    }
+
+    fun pushPinnedQueueShortcuts(pinnedQueues: List<Pair<String, String>>) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N_MR1) return
+        pinnedQueues.take(2).forEachIndexed { idx, (queueId, queueTitle) ->
+            if (queueId.isBlank() || queueTitle.isBlank()) return@forEachIndexed
+            val intent = Intent(context, MainActivity::class.java).apply {
+                action = MainActivityIntentContract.ACTION_RESUME_QUEUE
+                putExtra(MainActivityIntentContract.EXTRA_QUEUE_ID, queueId)
+            }
+            val shortcut = ShortcutInfoCompat.Builder(context, "pinned_queue_$idx")
+                .setShortLabel(queueTitle.take(24))
+                .setLongLabel("Play queue: $queueTitle")
+                .setIcon(IconCompat.createWithResource(context, R.drawable.shortcut_playlist_purple))
+                .setIntent(intent)
+                .build()
+            ShortcutManagerCompat.pushDynamicShortcut(context, shortcut)
+        }
+    }
 
     /**
      * Updates the dynamic shortcut for the last played playlist and persists

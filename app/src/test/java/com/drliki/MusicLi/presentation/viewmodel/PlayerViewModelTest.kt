@@ -89,6 +89,8 @@ class PlayerViewModelTest {
     private val mockQueueUndoStateHolder: QueueUndoStateHolder = mockk(relaxed = true)
     private val mockPlaylistDismissUndoStateHolder: PlaylistDismissUndoStateHolder = mockk(relaxed = true)
     private val mockPlaybackStateHolder: PlaybackStateHolder = mockk(relaxed = true)
+    private val mockMultiQueueRepository: com.drliki.MusicLi.data.repository.MultiQueueRepository = mockk(relaxed = true)
+    private val mockMultiQueueCoordinator: MultiQueueCoordinator = mockk(relaxed = true)
     private val mockConnectivityStateHolder: ConnectivityStateHolder = mockk(relaxed = true)
     private val mockSleepTimerStateHolder: SleepTimerStateHolder = mockk(relaxed = true)
     private val mockSearchStateHolder: SearchStateHolder = mockk(relaxed = true)
@@ -217,6 +219,32 @@ class PlayerViewModelTest {
         coEvery { mockMusicRepository.getFavoriteSongIdsSorted(any(), any()) } returns emptyList()
         every { mockLyricsStateHolder.songUpdates } returns MutableSharedFlow()
 
+        every { mockDailyMixStateHolder.dailyMixSongs } returns MutableStateFlow(persistentListOf())
+        every { mockUserPreferencesRepository.showHomeResumeQueuesFlow } returns flowOf(true)
+        every { mockMultiQueueCoordinator.multiQueueRepository } returns mockMultiQueueRepository
+        every { mockMultiQueueCoordinator.allQueuesFlow } returns flowOf(emptyList())
+        every { mockMultiQueueCoordinator.activeQueueSummaryFlow } returns flowOf(null)
+        every { mockMultiQueueCoordinator.peekedQueueDetailFlow } returns flowOf(null)
+        every { mockMultiQueueCoordinator.showQueueSwitcher } returns MutableStateFlow(false)
+        every { mockMultiQueueCoordinator.targetQueuePicker } returns MutableStateFlow(null)
+        every { mockMultiQueueCoordinator.newQueueDialog } returns MutableStateFlow(null)
+        every { mockMultiQueueCoordinator.exploreSearchTapSong } returns MutableStateFlow(null)
+        every { mockMultiQueueCoordinator.queueLockPrompt } returns MutableStateFlow(null)
+        every { mockMultiQueueCoordinator.peekedQueueId } returns MutableStateFlow(null)
+        coEvery { mockMultiQueueCoordinator.checkLockedContextPlay(any(), any(), any(), any()) } returns false
+        coEvery { mockMultiQueueRepository.getActiveQueueDetail() } returns null
+        coEvery { mockMultiQueueRepository.getQueueSummary(any()) } returns null
+        coEvery {
+            mockMultiQueueRepository.saveOrUpdateQueue(any(), any(), any(), any(), any(), any(), any(), any(), any(), any())
+        } answers {
+            val descriptor = firstArg<com.drliki.MusicLi.data.model.QueueContextDescriptor>()
+            com.drliki.MusicLi.data.model.PlaybackQueueSummary(
+                queueId = descriptor.queueId,
+                title = descriptor.title,
+                sourceType = descriptor.sourceType,
+            )
+        }
+
         val sessionToken = mockk<SessionToken>(relaxed = true)
         mockMediaControllerFactory = mockk(relaxed = true)
         
@@ -251,6 +279,7 @@ class PlayerViewModelTest {
             mockQueueUndoStateHolder,
             mockPlaylistDismissUndoStateHolder,
             mockPlaybackStateHolder,
+            mockMultiQueueCoordinator,
             mockConnectivityStateHolder,
             mockSleepTimerStateHolder,
             mockSearchStateHolder,
@@ -1288,6 +1317,60 @@ class PlayerViewModelTest {
                 assertEquals(newFilter, emittedItem.selectedSearchFilter)
                 cancelAndConsumeRemainingEvents()
             }
+        }
+    }
+
+    @Nested
+    @DisplayName("Multi-Queue Behavior Tests")
+    inner class MultiQueueBehaviorTests {
+        private val sampleSong = Song(
+            id = "saavn_99",
+            title = "Explore Hit",
+            artist = "Explore Artist",
+            artistId = 99L,
+            album = "Explore Album",
+            albumId = 99L,
+            contentUriString = "https://stream.saavn/99",
+            albumArtUriString = "art://99",
+            duration = 200_000L,
+            genre = "Pop",
+            path = "",
+            mimeType = "audio/mp4",
+            bitrate = null,
+            sampleRate = null,
+        )
+
+        @Test
+        fun `playExploreSearchSong prompts when Explore queue already exists and behavior is ASK`() = runTest {
+            coEvery {
+                mockMultiQueueRepository.getQueueSummary(com.drliki.MusicLi.data.model.QueueKey.explore())
+            } returns com.drliki.MusicLi.data.model.PlaybackQueueSummary(
+                queueId = com.drliki.MusicLi.data.model.QueueKey.explore(),
+                title = "Explore",
+                sourceType = com.drliki.MusicLi.data.model.QueueSourceType.EXPLORE,
+                trackCount = 5,
+            )
+            coEvery { mockMultiQueueCoordinator.getExploreSearchBehavior() } returns
+                com.drliki.MusicLi.data.model.ExploreSearchTapBehavior.ASK
+            coEvery { mockMultiQueueCoordinator.promptExploreSearchTap(any()) } just Runs
+
+            playerViewModel.playExploreSearchSong(sampleSong)
+            advanceUntilIdle()
+
+            coVerify { mockMultiQueueCoordinator.promptExploreSearchTap(sampleSong) }
+        }
+
+        @Test
+        fun `togglePinQueue and toggleLockQueue delegate to repository`() = runTest {
+            coEvery { mockMultiQueueRepository.togglePin(any()) } returns true
+            coEvery { mockMultiQueueRepository.toggleLock(any()) } returns true
+
+            playerViewModel.togglePinQueue("album:42")
+            playerViewModel.toggleLockQueue("album:42")
+            advanceUntilIdle()
+
+            coVerify { mockMultiQueueRepository.togglePin("album:42") }
+            coVerify { mockMultiQueueRepository.toggleLock("album:42") }
         }
     }
 

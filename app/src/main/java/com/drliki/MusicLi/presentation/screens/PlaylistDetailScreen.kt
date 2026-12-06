@@ -1,5 +1,8 @@
 package com.drliki.MusicLi.presentation.screens
 
+import com.drliki.MusicLi.data.model.QueueKey
+import com.drliki.MusicLi.presentation.components.queue.QueueResumePill
+
 import com.drliki.MusicLi.presentation.components.SwipeToQueueBox
 import com.drliki.MusicLi.presentation.components.MusicLiDialog
 import com.drliki.MusicLi.presentation.components.rememberSwipeToQueue
@@ -227,6 +230,21 @@ fun PlaylistDetailScreen(
     val toastAddedToQueue = stringResource(R.string.toast_added_to_queue)
     val toastPlayingNext = stringResource(R.string.toast_playing_next)
     val currentPlaylist = uiState.currentPlaylistDetails
+    val playlistQueueDescriptor = remember(currentPlaylist?.id, currentPlaylist?.name, playlistId) {
+        QueueKey.playlistDescriptor(
+            playlistId = currentPlaylist?.id ?: playlistId,
+            name = currentPlaylist?.name ?: "",
+        )
+    }
+    val allQueues by playerViewModel.allQueues.collectAsStateWithLifecycle()
+    val activeQueueSummary by playerViewModel.activeQueueSummary.collectAsStateWithLifecycle()
+    val savedPlaylistQueue = remember(allQueues, activeQueueSummary, playlistQueueDescriptor.queueId) {
+        allQueues.firstOrNull {
+            it.queueId == playlistQueueDescriptor.queueId &&
+                it.trackCount > 0 &&
+                it.queueId != activeQueueSummary?.queueId
+        }
+    }
     val isFolderPlaylist = currentPlaylist?.id?.startsWith(FOLDER_PLAYLIST_PREFIX) == true
     val isSmartPlaylist = currentPlaylist?.isSmartPlaylist == true
     val isEditablePlaylist = !isFolderPlaylist && !isSmartPlaylist
@@ -475,10 +493,11 @@ fun PlaylistDetailScreen(
                         onClick = {
                             if (localReorderableSongs.isNotEmpty()) {
                                 playerViewModel.playSongs(
-                                    localReorderableSongs,
-                                    localReorderableSongs.first(),
-                                    currentPlaylist.name,
-                                    currentPlaylist.id,
+                                    songsToPlay = localReorderableSongs,
+                                    startSong = localReorderableSongs.first(),
+                                    queueName = currentPlaylist.name,
+                                    playlistId = currentPlaylist.id,
+                                    queueDescriptor = playlistQueueDescriptor,
                                 )
                                 if (playerStableState.isShuffleEnabled) playerViewModel.toggleShuffle()
                             }
@@ -521,6 +540,7 @@ fun PlaylistDetailScreen(
                                     queueName = currentPlaylist.name,
                                     playlistId = currentPlaylist.id,
                                     startAtZero = true,
+                                    queueDescriptor = playlistQueueDescriptor,
                                 )
                             }
                         },
@@ -771,6 +791,14 @@ fun PlaylistDetailScreen(
                     }
                 }
 
+                if (savedPlaylistQueue != null) {
+                    QueueResumePill(
+                        summary = savedPlaylistQueue,
+                        onClick = { playerViewModel.resumeQueue(savedPlaylistQueue.queueId) },
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
+                    )
+                }
+
                 if (localReorderableSongs.isEmpty()) {
                     Box(Modifier
                         .fillMaxSize()
@@ -867,10 +895,11 @@ fun PlaylistDetailScreen(
                                                     selection.toggle(selectionKey)
                                                 } else {
                                                     playerViewModel.playSongs(
-                                                        localReorderableSongs,
-                                                        song,
-                                                        currentPlaylist.name,
-                                                        currentPlaylist.id
+                                                        songsToPlay = localReorderableSongs,
+                                                        startSong = song,
+                                                        queueName = currentPlaylist.name,
+                                                        playlistId = currentPlaylist.id,
+                                                        queueDescriptor = playlistQueueDescriptor,
                                                     )
                                                 }
                                             },

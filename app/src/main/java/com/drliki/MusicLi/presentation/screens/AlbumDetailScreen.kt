@@ -2,6 +2,10 @@
 
 package com.drliki.MusicLi.presentation.screens
 
+import com.drliki.MusicLi.data.model.QueueKey
+import com.drliki.MusicLi.presentation.components.queue.QueueResumePill
+import com.drliki.MusicLi.presentation.components.queue.formatQueueCursorLine
+
 import com.drliki.MusicLi.ui.theme.withInterfaceFont
 
 import com.drliki.MusicLi.presentation.components.rememberSwipeToQueue
@@ -224,6 +228,18 @@ fun AlbumDetailScreen(
             uiState.album != null -> {
                 val album = uiState.album!!
                 val songs = uiState.songs
+                val albumQueueDescriptor = remember(album.id, album.title) {
+                    QueueKey.albumDescriptor(album.id, album.title)
+                }
+                val allQueues by playerViewModel.allQueues.collectAsStateWithLifecycle()
+                val activeQueueSummary by playerViewModel.activeQueueSummary.collectAsStateWithLifecycle()
+                val savedAlbumQueue = remember(allQueues, activeQueueSummary, albumQueueDescriptor.queueId) {
+                    allQueues.firstOrNull {
+                        it.queueId == albumQueueDescriptor.queueId &&
+                            it.trackCount > 0 &&
+                            it.queueId != activeQueueSummary?.queueId
+                    }
+                }
                 val immutableSongs = remember(songs) { songs.toImmutableList() }
                 val cloudSongs = remember(songs) {
                     CloudOfflineRepository.downloadCandidates(songs)
@@ -261,12 +277,24 @@ fun AlbumDetailScreen(
                 }
                 val onHeroShuffle: () -> Unit = {
                     if (songs.isNotEmpty()) {
-                        playerViewModel.playSongsShuffled(songs, album.title, startAtZero = true)
+                        playerViewModel.playSongsShuffled(
+                            songsToPlay = songs,
+                            queueName = album.title,
+                            startAtZero = true,
+                            queueDescriptor = albumQueueDescriptor,
+                        )
                     }
                 }
                 val onHeroPlay: () -> Unit = {
                     if (heroPlayState == HeroPlayState.Idle) {
-                        songs.firstOrNull()?.let { first -> playerViewModel.showAndPlaySong(first, songs) }
+                        songs.firstOrNull()?.let { first ->
+                            playerViewModel.showAndPlaySong(
+                                song = first,
+                                contextSongs = songs,
+                                queueName = album.title,
+                                queueDescriptor = albumQueueDescriptor,
+                            )
+                        }
                     } else {
                         playerViewModel.playPause()
                     }
@@ -274,7 +302,12 @@ fun AlbumDetailScreen(
                 val albumMenuActions = rememberSongCollectionMenuActions(
                     onAddToPlaylist = { showAlbumPlaylistSheet = true },
                     onPlayNext = { if (songs.isNotEmpty()) playerViewModel.addSelectedAsNext(songs) },
-                    onAddToQueue = { if (songs.isNotEmpty()) playerViewModel.addSelectedToQueue(songs) }
+                    onAddToQueue = { if (songs.isNotEmpty()) playerViewModel.addSelectedToQueue(songs) },
+                    onResumeQueue = savedAlbumQueue?.let { summary ->
+                        { playerViewModel.resumeQueue(summary.queueId) }
+                    },
+                    resumeQueueLabel = savedAlbumQueue?.let { "Resume • ${formatQueueCursorLine(it)}" }
+                        ?: "Resume saved queue",
                 )
 
                 val statusBarHeight = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
@@ -498,6 +531,15 @@ fun AlbumDetailScreen(
                                 titleStyle = heroTitleStyle
                             )
                         }
+                        if (savedAlbumQueue != null) {
+                            item(key = "album_resume_queue_pill") {
+                                QueueResumePill(
+                                    summary = savedAlbumQueue,
+                                    onClick = { playerViewModel.resumeQueue(savedAlbumQueue.queueId) },
+                                    modifier = Modifier.padding(top = 4.dp, bottom = 4.dp),
+                                )
+                            }
+                        }
                         if (songs.isNotEmpty()) {
                             item(key = "album_songs_summary", contentType = "detail_songs_summary") {
                                 DetailSongsSummary(
@@ -536,7 +578,14 @@ fun AlbumDetailScreen(
                                         playerViewModel.selectSongForInfo(song)
                                         showSongInfoBottomSheet = true
                                     },
-                                    onClick = { playerViewModel.showAndPlaySong(song, songs) }
+                                    onClick = {
+                                        playerViewModel.showAndPlaySong(
+                                            song = song,
+                                            contextSongs = songs,
+                                            queueName = album.title,
+                                            queueDescriptor = albumQueueDescriptor,
+                                        )
+                                    }
                                 )
                             }
                         }
@@ -587,7 +636,12 @@ fun AlbumDetailScreen(
                             onPlayClick = {
                                 if (songs.isNotEmpty()) {
                                     val randomSong = songs.random()
-                                    playerViewModel.showAndPlaySong(randomSong, songs)
+                                    playerViewModel.showAndPlaySong(
+                                        song = randomSong,
+                                        contextSongs = songs,
+                                        queueName = album.title,
+                                        queueDescriptor = albumQueueDescriptor,
+                                    )
                                 }
                             }
                         )

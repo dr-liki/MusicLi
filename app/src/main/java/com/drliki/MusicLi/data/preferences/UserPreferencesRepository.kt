@@ -114,7 +114,8 @@ constructor(
         // Update settings describe this install's release channel preferences; keep them local.
         PreferencesKeys.UPDATE_CHANNEL.name,
         PreferencesKeys.UPDATE_AUTO_CHECK.name,
-        PreferencesKeys.UPDATE_LAST_NOTIFIED_VERSION.name
+        PreferencesKeys.UPDATE_LAST_NOTIFIED_VERSION.name,
+        PreferencesKeys.MULTI_QUEUE_LEGACY_MIGRATED.name
     )
 
     private object PreferencesKeys {
@@ -339,6 +340,13 @@ constructor(
         val LYRICS_PROVIDER_ORDER = stringPreferencesKey("lyrics_provider_order")
         val LYRICS_ROMANIZATION_STYLE = stringPreferencesKey("lyrics_romanization_style")
         val LYRICS_ROMANIZED_FIRST = booleanPreferencesKey("lyrics_romanized_first")
+
+        val MULTI_QUEUE_LRU_CAP = intPreferencesKey("multi_queue_lru_cap")
+        val EXPLORE_SEARCH_TAP_BEHAVIOR = stringPreferencesKey("explore_search_tap_behavior")
+        val FOLDER_PLAYLIST_LIVE_SYNC_DEFAULT = booleanPreferencesKey("folder_playlist_live_sync_default")
+        val DEFAULT_QUEUE_FINISH_ACTION = stringPreferencesKey("default_queue_finish_action")
+        val SHOW_HOME_RESUME_QUEUES = booleanPreferencesKey("show_home_resume_queues")
+        val MULTI_QUEUE_LEGACY_MIGRATED = booleanPreferencesKey("multi_queue_legacy_migrated")
     }
 
     /** Null until the user picks a channel; the updater then follows the installed build. */
@@ -1082,6 +1090,76 @@ constructor(
     suspend fun setShowHomePlayQueue(enabled: Boolean) {
         dataStore.edit { preferences ->
             preferences[PreferencesKeys.SHOW_HOME_PLAY_QUEUE] = enabled
+        }
+    }
+
+    val showHomeResumeQueuesFlow: Flow<Boolean> = dataStore.data.map { preferences ->
+        preferences[PreferencesKeys.SHOW_HOME_RESUME_QUEUES] ?: true
+    }
+
+    suspend fun setShowHomeResumeQueues(enabled: Boolean) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.SHOW_HOME_RESUME_QUEUES] = enabled
+        }
+    }
+
+    val multiQueueLruCapFlow: Flow<Int> = dataStore.data.map { preferences ->
+        preferences[PreferencesKeys.MULTI_QUEUE_LRU_CAP] ?: 25
+    }
+
+    suspend fun setMultiQueueLruCap(cap: Int) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.MULTI_QUEUE_LRU_CAP] = cap
+        }
+    }
+
+    val exploreSearchTapBehaviorFlow: Flow<com.drliki.MusicLi.data.model.ExploreSearchTapBehavior> =
+        dataStore.data.map { preferences ->
+            com.drliki.MusicLi.data.model.ExploreSearchTapBehavior.fromStorageKey(
+                preferences[PreferencesKeys.EXPLORE_SEARCH_TAP_BEHAVIOR]
+            )
+        }
+
+    suspend fun setExploreSearchTapBehavior(
+        behavior: com.drliki.MusicLi.data.model.ExploreSearchTapBehavior
+    ) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.EXPLORE_SEARCH_TAP_BEHAVIOR] = behavior.storageKey
+        }
+    }
+
+    val folderPlaylistLiveSyncDefaultFlow: Flow<Boolean> = dataStore.data.map { preferences ->
+        preferences[PreferencesKeys.FOLDER_PLAYLIST_LIVE_SYNC_DEFAULT] ?: true
+    }
+
+    suspend fun setFolderPlaylistLiveSyncDefault(enabled: Boolean) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.FOLDER_PLAYLIST_LIVE_SYNC_DEFAULT] = enabled
+        }
+    }
+
+    val defaultQueueFinishActionFlow: Flow<com.drliki.MusicLi.data.model.QueueFinishAction> =
+        dataStore.data.map { preferences ->
+            com.drliki.MusicLi.data.model.QueueFinishAction.fromStorageKey(
+                preferences[PreferencesKeys.DEFAULT_QUEUE_FINISH_ACTION]
+            )
+        }
+
+    suspend fun setDefaultQueueFinishAction(
+        action: com.drliki.MusicLi.data.model.QueueFinishAction
+    ) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.DEFAULT_QUEUE_FINISH_ACTION] = action.storageKey
+        }
+    }
+
+    val multiQueueLegacyMigratedFlow: Flow<Boolean> = dataStore.data.map { preferences ->
+        preferences[PreferencesKeys.MULTI_QUEUE_LEGACY_MIGRATED] ?: false
+    }
+
+    suspend fun setMultiQueueLegacyMigrated(migrated: Boolean) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.MULTI_QUEUE_LEGACY_MIGRATED] = migrated
         }
     }
 

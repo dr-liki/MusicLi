@@ -1,5 +1,9 @@
 package com.drliki.MusicLi.presentation.screens
 
+import com.drliki.MusicLi.data.model.QueueContextDescriptor
+import com.drliki.MusicLi.data.model.QueueKey
+import com.drliki.MusicLi.data.model.QueueSourceType
+
 import com.drliki.MusicLi.ui.theme.withInterfaceFont
 
 import com.drliki.MusicLi.data.explore.isExploreStream
@@ -180,6 +184,12 @@ fun RecentlyPlayedScreen(
                         songsToPlay = refreshedQueue,
                         queueName = queueRecentlyPlayed,
                         startAtZero = true,
+                        queueDescriptor = QueueContextDescriptor(
+                            queueId = QueueKey.recentlyPlayed(),
+                            title = queueRecentlyPlayed,
+                            sourceType = QueueSourceType.RECENTLY_PLAYED,
+                            contextRef = "recently_played",
+                        ),
                     )
                 } else {
                     val targetSong = startSong?.let { target ->
@@ -188,7 +198,13 @@ fun RecentlyPlayedScreen(
                     playerViewModel.playSongs(
                         songsToPlay = refreshedQueue,
                         startSong = targetSong,
-                        queueName = queueRecentlyPlayed
+                        queueName = queueRecentlyPlayed,
+                        queueDescriptor = QueueContextDescriptor(
+                            queueId = QueueKey.recentlyPlayed(),
+                            title = queueRecentlyPlayed,
+                            sourceType = QueueSourceType.RECENTLY_PLAYED,
+                            contextRef = "recently_played",
+                        ),
                     )
                 }
             }

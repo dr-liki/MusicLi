@@ -1,5 +1,9 @@
 package com.drliki.MusicLi.presentation.components
 
+import com.drliki.MusicLi.data.model.QueueContextDescriptor
+import com.drliki.MusicLi.data.model.QueueKey
+import com.drliki.MusicLi.data.model.QueueSourceType
+
 import com.drliki.MusicLi.ui.theme.withInterfaceFont
 
 import androidx.compose.foundation.background
@@ -127,7 +131,13 @@ fun DailyMixSection(
                     song = song,
                     contextSongs = songs,
                     queueName = dailyMixQueueName,
-                    isVoluntaryPlay = false
+                    isVoluntaryPlay = false,
+                    queueDescriptor = QueueContextDescriptor(
+                        queueId = QueueKey.mixDaily(),
+                        title = dailyMixQueueName,
+                        sourceType = QueueSourceType.MIX,
+                        contextRef = "daily_mix",
+                    ),
                 )
                 showSongInfoSheet = false
             },
@@ -376,7 +386,13 @@ private fun DailyMixSongList(
                         song = song,
                         contextSongs = playbackQueue,
                         queueName = dailyMixQueueName,
-                        isVoluntaryPlay = false
+                        isVoluntaryPlay = false,
+                        queueDescriptor = QueueContextDescriptor(
+                            queueId = QueueKey.mixDaily(),
+                            title = dailyMixQueueName,
+                            sourceType = QueueSourceType.MIX,
+                            contextRef = "daily_mix",
+                        ),
                     )
                 },
                 modifier = Modifier.fillMaxWidth()

@@ -28,9 +28,11 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         OfflineTrackEntity::class,
         SyncedVideoEntity::class,
         PlaybackEventEntity::class,
-        StreamedSongSnapshotEntity::class
+        StreamedSongSnapshotEntity::class,
+        PlaybackQueueEntity::class,
+        PlaybackQueueItemEntity::class
     ],
-    version = 8,
+    version = 9,
     exportSchema = true
 )
 abstract class PixelPlayerDatabase : RoomDatabase() {
@@ -49,6 +51,7 @@ abstract class PixelPlayerDatabase : RoomDatabase() {
     abstract fun offlineTrackDao(): OfflineTrackDao
     abstract fun syncedVideoDao(): SyncedVideoDao
     abstract fun statsDao(): StatsDao
+    abstract fun playbackQueueDao(): PlaybackQueueDao
 
     companion object {
         fun installFavoriteSyncTriggers(db: SupportSQLiteDatabase) {

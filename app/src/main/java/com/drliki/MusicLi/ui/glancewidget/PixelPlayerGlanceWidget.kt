@@ -105,7 +105,12 @@ class PixelPlayerGlanceWidget : GlanceAppWidget() {
         context: Context
     ) {
         val title = playerInfo.songTitle.ifEmpty { context.getString(R.string.app_name) }
-        val artist = playerInfo.artistName.ifEmpty { context.getString(R.string.widget_tap_to_open) }
+        val baseArtist = playerInfo.artistName.ifEmpty { context.getString(R.string.widget_tap_to_open) }
+        val artist = if (playerInfo.songTitle.isNotEmpty() && playerInfo.queueSourceName.isNotBlank()) {
+            "$baseArtist • ${playerInfo.queueSourceName}"
+        } else {
+            baseArtist
+        }
         val isPlaying = playerInfo.isPlaying
         val isFavorite = playerInfo.isFavorite
         val albumArtBitmapData = playerInfo.albumArtBitmapData

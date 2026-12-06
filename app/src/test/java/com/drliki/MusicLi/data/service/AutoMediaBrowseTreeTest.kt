@@ -9,6 +9,9 @@ import com.drliki.MusicLi.data.model.Playlist
 import com.drliki.MusicLi.data.model.Song
 import com.drliki.MusicLi.data.preferences.PlaylistPreferencesRepository
 import com.drliki.MusicLi.data.preferences.UserPreferencesRepository
+import com.drliki.MusicLi.data.model.PlaybackQueueSummary
+import com.drliki.MusicLi.data.model.QueueSourceType
+import com.drliki.MusicLi.data.repository.MultiQueueRepository
 import com.drliki.MusicLi.data.repository.MusicRepository
 import io.mockk.coEvery
 import io.mockk.every
@@ -122,6 +125,25 @@ class AutoMediaBrowseTreeTest {
             val engagementDao = mockk<EngagementDao>(relaxed = true)
             val userPrefs = mockk<UserPreferencesRepository>(relaxed = true)
             every { userPrefs.androidAutoOfflineOnlyFlow } returns flowOf(true)
+            val multiQueueRepo = mockk<MultiQueueRepository>(relaxed = true)
+            coEvery { multiQueueRepo.getAllQueuesOnce() } returns listOf(
+                PlaybackQueueSummary(
+                    queueId = "album:2",
+                    title = "Alaipayuthey",
+                    sourceType = QueueSourceType.ALBUM,
+                    trackCount = 8,
+                    currentIndex = 2,
+                    currentTitle = "Pachai Nirame",
+                    hasStreamingItems = false,
+                ),
+                PlaybackQueueSummary(
+                    queueId = "explore",
+                    title = "Explore",
+                    sourceType = QueueSourceType.EXPLORE,
+                    trackCount = 4,
+                    hasStreamingItems = true,
+                ),
+            )
 
             val tree = AutoMediaBrowseTree(
                 context = context,
@@ -129,6 +151,7 @@ class AutoMediaBrowseTreeTest {
                 playlistPreferencesRepository = playlistPrefs,
                 engagementDao = engagementDao,
                 userPreferencesRepository = userPrefs,
+                multiQueueRepository = multiQueueRepo,
             )
 
             assertEquals("MusicLi", tree.getLibraryRootItem().mediaMetadata.title?.toString())
@@ -145,6 +168,10 @@ class AutoMediaBrowseTreeTest {
             assertFalse(searchResults.any { it.mediaId == "${AutoMediaBrowseTree.PLAYLIST_PREFIX}p2" })
             assertTrue(searchResults.any { it.mediaId == "101" })
             assertFalse(searchResults.any { it.mediaId == "saavn_abc" })
+
+            val savedQueues = tree.getChildren(AutoMediaBrowseTree.SAVED_QUEUES_ID, page = 0, pageSize = 20).value!!
+            assertEquals(1, savedQueues.size)
+            assertEquals("${AutoMediaBrowseTree.SAVED_QUEUE_PREFIX}album:2", savedQueues[0].mediaId)
         } finally {
             unmockkObject(MediaItemBuilder)
         }

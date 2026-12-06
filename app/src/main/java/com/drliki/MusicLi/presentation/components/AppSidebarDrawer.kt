@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.Edit
@@ -75,6 +76,7 @@ private val PredictiveBackMaxOffset = 16.dp
 sealed class DrawerDestination(val route: String) {
     object Home : DrawerDestination("home")
     object Explore : DrawerDestination("explore")
+    object Queues : DrawerDestination("queues")
     object Stats : DrawerDestination("stats")
     object Equalizer : DrawerDestination("equalizer")
     object Bookmarks : DrawerDestination("audio_bookmarks")
@@ -248,6 +250,7 @@ private fun DrawerItem(
 private fun shortcutLabel(key: String): String = when (key) {
     SidebarShortcutKeys.HOME -> stringResource(R.string.tab_home)
     SidebarShortcutKeys.EXPLORE -> stringResource(R.string.tab_explore)
+    SidebarShortcutKeys.QUEUES -> "Saved Queues"
     SidebarShortcutKeys.STATS -> stringResource(R.string.presentation_batch_g_stats_title)
     SidebarShortcutKeys.EQUALIZER -> stringResource(R.string.settings_category_equalizer_title)
     SidebarShortcutKeys.AUDIO_BOOKMARKS -> stringResource(R.string.audio_bookmarks_title)
@@ -327,6 +330,15 @@ private fun DrawerContent(
                 label = shortcutLabel(SidebarShortcutKeys.EXPLORE),
                 selected = selectedRoute == DrawerDestination.Explore.route,
                 onClick = { onDestinationSelected(DrawerDestination.Explore) }
+            )
+        }
+
+        if (SidebarShortcutKeys.QUEUES in enabledShortcuts) {
+            DrawerItem(
+                icon = rememberVectorPainter(Icons.AutoMirrored.Rounded.QueueMusic),
+                label = shortcutLabel(SidebarShortcutKeys.QUEUES),
+                selected = false,
+                onClick = { onDestinationSelected(DrawerDestination.Queues) }
             )
         }
 

@@ -121,7 +121,11 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Speaker
+import com.drliki.MusicLi.data.model.QueueSourceType
+import com.drliki.MusicLi.presentation.components.queue.sourceIcon
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import com.drliki.MusicLi.data.explore.ExploreDownloadStatus
@@ -176,6 +180,8 @@ import com.drliki.MusicLi.presentation.components.WavySliderExpressive
 import com.drliki.MusicLi.presentation.components.ToggleSegmentButton
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import com.drliki.MusicLi.presentation.components.rememberModalSheetState
 
@@ -323,6 +329,13 @@ fun FullPlayerContent(
     }
     
     val lyricsSearchUiState by playerViewModel.lyricsSearchUiState.collectAsStateWithLifecycle()
+    val queueBadgeSlice by remember(playerViewModel) {
+        playerViewModel.playerUiState
+            .map { Triple(it.currentQueueSourceType, it.currentQueueIsPinned, it.currentQueueIsLocked) }
+            .distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = Triple(QueueSourceType.LIBRARY, false, false))
+    val currentQueueSourceType = queueBadgeSlice.first
+    val currentQueueIsLocked = queueBadgeSlice.third
 
     val fullPlayerSlice by playerViewModel.fullPlayerSlice.collectAsStateWithLifecycle()
     val currentSongArtists = fullPlayerSlice.currentSongArtists
@@ -870,14 +883,52 @@ fun FullPlayerContent(
                         if (!isOutputConnecting) {
                             AnimatedVisibility(visible = (!isExternalOutputActive)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(
-                                        modifier = Modifier.padding(start = 10.dp),
-                                        text = stringResource(R.string.setcat_now_playing),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        style = MaterialTheme.typography.labelLargeEmphasized,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
+                                    Surface(
+                                        modifier = Modifier
+                                            .padding(start = 6.dp)
+                                            .widthIn(max = 200.dp)
+                                            .clip(CircleShape)
+                                            .clickable { playerViewModel.openQueueSwitcher() },
+                                        shape = CircleShape,
+                                        color = LocalMaterialTheme.current.onPrimaryContainer.copy(alpha = 0.12f),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = currentQueueSourceType.sourceIcon(),
+                                                contentDescription = null,
+                                                tint = LocalMaterialTheme.current.onPrimaryContainer,
+                                                modifier = Modifier.size(14.dp)
+                                            )
+                                            if (currentQueueIsLocked) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Lock,
+                                                    contentDescription = stringResource(R.string.cd_queue_locked),
+                                                    tint = MaterialTheme.colorScheme.error,
+                                                    modifier = Modifier.size(12.dp)
+                                                )
+                                            }
+                                            Text(
+                                                text = currentQueueSourceName.ifBlank {
+                                                    stringResource(R.string.setcat_now_playing)
+                                                },
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                style = MaterialTheme.typography.labelLargeEmphasized,
+                                                fontWeight = FontWeight.SemiBold,
+                                                modifier = Modifier.weight(1f, fill = false)
+                                            )
+                                            Icon(
+                                                imageVector = Icons.Rounded.KeyboardArrowDown,
+                                                contentDescription = stringResource(R.string.cd_switch_queue),
+                                                tint = LocalMaterialTheme.current.onPrimaryContainer.copy(alpha = 0.78f),
+                                                modifier = Modifier.size(15.dp)
+                                            )
+                                        }
+                                    }
 
                                     if (currentSong != null && currentSong.contentUriString.startsWith("http")) {
                                         Icon(
@@ -969,17 +1020,20 @@ fun FullPlayerContent(
                                             playerOnAccentColor.copy(alpha = 0.7f)
                                         }
                                     )
-                                    .clickable {
-                                        if (isFoldableTwoPane) {
-                                            foldableRightPane = if (foldableRightPane == FoldableRightPane.QUEUE) {
-                                                null
+                                    .combinedClickable(
+                                        onClick = {
+                                            if (isFoldableTwoPane) {
+                                                foldableRightPane = if (foldableRightPane == FoldableRightPane.QUEUE) {
+                                                    null
+                                                } else {
+                                                    FoldableRightPane.QUEUE
+                                                }
                                             } else {
-                                                FoldableRightPane.QUEUE
+                                                onShowQueueClicked()
                                             }
-                                        } else {
-                                            onShowQueueClicked()
-                                        }
-                                    },
+                                        },
+                                        onLongClick = { playerViewModel.openQueueSwitcher() }
+                                    ),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
