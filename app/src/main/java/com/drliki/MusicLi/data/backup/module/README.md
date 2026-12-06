@@ -14,6 +14,7 @@ Modular backup handlers (`BackupModuleHandler`) and cross-device song ID resolut
 - `[GlobalSettingsModuleHandler.kt:GlobalSettingsModuleHandler]`: Handles `BackupSection.GLOBAL_SETTINGS` while excluding keys owned by dedicated handlers (`EXCLUDED_KEYS`).
 - `[LyricsModuleHandler.kt:LyricsModuleHandler]`: Handles `BackupSection.LYRICS` via `LyricsDao`.
 - `[PlaybackHistoryModuleHandler.kt:PlaybackHistoryModuleHandler]`: Handles `BackupSection.PLAYBACK_HISTORY` via `PlaybackStatsRepository`.
+- `[PlaybackQueuesModuleHandler.kt:PlaybackQueuesModuleHandler]`: Handles `BackupSection.PLAYBACK_QUEUES` (`schemaVersion = 7`) via `MultiQueueRepository` and `BackupSongResolver`.
 - `[PlaylistsModuleHandler.kt:PlaylistsModuleHandler]`: Handles `BackupSection.PLAYLISTS` (`PlaylistsBackupPayload`, `PLAYLIST_KEYS`, `LEGACY_USER_PLAYLISTS_KEY`, `LEGACY_PLAYLIST_ORDER_MODES_KEY`, `LEGACY_PLAYLIST_SORT_OPTION_KEY`), cover images, legacy preference lists, and post-sync deferred song matching.
 - `[QuickFillModuleHandler.kt:QuickFillModuleHandler]`: Handles `BackupSection.QUICK_FILL` (`QUICK_FILL_KEYS`: `"custom_genres"`, `"custom_genre_icons"`).
 - `[SearchHistoryModuleHandler.kt:SearchHistoryModuleHandler]`: Handles `BackupSection.SEARCH_HISTORY` via `SearchHistoryDao`.

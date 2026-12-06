@@ -13,9 +13,10 @@ Immutable domain models, enums, Parcelable/Serializable payloads, sort-option ca
 - `[SortOption.kt:SortOption]` & `[SortOption.kt:SortDirection]`: Sealed sort hierarchy (64 concrete sort objects across `SONGS`, `SONG_SECONDARY`, `ALBUMS`, `ARTISTS`, `PLAYLISTS`, `FOLDERS`, `FOLDER_SONGS`, `LIKED`, `GENRES`) with `canFlipDirection`, `methodOption`, `resolveForDirection`, `flipDirection`, `resolveSecondarySongSort`, and `fromStorageKey`.
 - `[LibraryTabId.kt:LibraryTabId]`: Library tab enum (`SONGS`, `ALBUMS`, `ARTISTS`, `PLAYLISTS`, `FOLDERS`, `LIKED`, `GENRES`), `fromStorageKey`, and `String.toLibraryTabIdOrNull`.
 - `[Lyrics.kt]`: `@Serializable` lyrics hierarchy (`Lyrics`, `SyncedLine`, `BackgroundVocals`, `SyncedWord`) and `[LyricsSourcePreference.kt:LyricsSourcePreference]` (`API_FIRST`, `EMBEDDED_FIRST`, `LOCAL_FIRST`, `fromOrdinal`, `fromName`).
-- `[PlaybackQueueSnapshot.kt]` & `[PlayerInfo.kt]`: Serializable queue persistence (`PlaybackQueueItemSnapshot`, `PlaybackQueueSnapshot`) and widget state (`QueueItem`, `WidgetThemeColors`, `PlayerInfo`).
+- `[PlaybackQueueSnapshot.kt]` & `[PlayerInfo.kt]`: Serializable queue persistence (`PlaybackQueueItemSnapshot`, `PlaybackQueueSnapshot`) and widget state (`QueueItem`, `WidgetQueueSummary`, `WidgetThemeColors`, `PlayerInfo`).
 - `[SearchFilterType.kt:SearchFilterType]`, `[SearchHistoryItem.kt:SearchHistoryItem]`, `[SearchResultItem.kt:SearchResultItem]`: Search filter tabs, history items, and sealed result wrappers (`SongItem`, `AlbumItem`, `ArtistItem`, `PlaylistItem`).
 - `[AudioOutputMode.kt:AudioOutputMode]`: Output mode enum (`SYSTEM_DEFAULT`, `DIRECT`, `PCM_FLOAT`, `BIT_PERFECT_USB`) with `usesFloatOutput`, `usesUnmodifiedMedia3AudioSink`, `fromStorageKey`, and `isBitPerfectUsbAvailable`.
+- `[MultiQueueModels.kt]`: Domain models and enums for Multi-Queue playback (`QueueSourceType`, `QueueSyncMode`, `QueueFinishAction`, `QueueSortOption`, `ExploreSearchTapBehavior`, `QueuesNavigationMode`, `ResumeQueueTileAction`, `QueueSwitcherSortOption`, `QueueOrderKind`, `QueueContextDescriptor`, `QueueKey`, `PlaybackQueueSummary`, `PlaybackQueueDetail`, `LockedQueueBlockedAction`, `QueueLockPromptState`).
 - `[Transition.kt]`: Crossfade/transition models (`TransitionMode`, `Curve`, `TransitionSource`, `TransitionSettings`, `TransitionResolution`, `TransitionRule`).
 
 ## Invariants

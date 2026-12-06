@@ -23,6 +23,7 @@ Top-level Jetpack Compose presentation screens, tab views, onboarding pages, mod
 - `ExploreScreen(...)`, `ExploreLanguagePill(...)`, `ExploreSongInfoSheet(...)` (`[ExploreScreen.kt:ExploreScreen]`) — animated PixelMusic-style language pills, single-song search playback, full-height `skipPartiallyExpanded = true` detail sheets, and Queue-style `SongInfoBottomSheet` song menus.
 - `ExploreDownloadsScreen(...)` (`[ExploreDownloadsScreen.kt:ExploreDownloadsScreen]`).
 - `CloudDownloadsScreen(...)` (`[CloudDownloadsScreen.kt:CloudDownloadsScreen]`).
+- `QueuesScreen(...)` (`[QueuesScreen.kt:QueuesScreen]`) — Saved Queues screen with search, filter/sort chips, multi-select actions, and adaptive two-pane Preview & Edit split mode.
 - `TabAnimation(...)` (`[TabAnimation.kt:TabAnimation]`).
 
 ### Detail, Mix, Playlist & Bookmark Screens
@@ -50,7 +51,7 @@ Top-level Jetpack Compose presentation screens, tab views, onboarding pages, mod
 
 ### Settings, Onboarding, Accounts & Info Screens
 - `SettingsScreen(...)`, `ExpressiveNavigationItem(...)`, `ExpressiveCategoryItem(...)`, `ExpressiveSettingsGroup(...)` (`[SettingsScreen.kt:SettingsScreen]`, `[SettingsScreen.kt:ExpressiveNavigationItem]`, `[SettingsScreen.kt:ExpressiveCategoryItem]`, `[SettingsScreen.kt:ExpressiveSettingsGroup]`).
-- `SettingsCategoryScreen(...)` (`[SettingsCategoryScreen.kt:SettingsCategoryScreen]`).
+- `SettingsCategory`: `PLAYBACK`, `CONNECTED_DEVICES`, `LIBRARY`, `APPEARANCE`, etc. alongside `SettingsCategoryScreen(...)` (`[SettingsCategoryScreen.kt:SettingsCategoryScreen]`).
 - `SettingsComponents.kt`: `SettingsSection`, `SettingsItem`, `SwitchSettingItem`, `ThemeSelectorItem`, `OptionSelectionSheet`, `ExpressiveSettingsGroup`, `SliderSettingsItem`, `RefreshLibraryItem`, `RefreshLyricsItem`, `ActionSettingsItem` (`[SettingsComponents.kt:SettingsSection]`, `[SettingsComponents.kt:OptionSelectionSheet]`, `[SettingsComponents.kt:RefreshLibraryItem]`).
 - `SettingsMainList.kt`: `internal SettingsIconTone`, `internal ColorScheme.settingsIconColors`, `internal ColorScheme.settingsAccentColor`, `internal SettingsCategory.iconTone`, `internal MainSettingsEntry` (`.Category`, `.Destination`), `internal mainSettingsEntries`, `internal settingsGroupItemShape` (`[SettingsMainList.kt:MainSettingsEntry]`, `[SettingsMainList.kt:mainSettingsEntries]`).
 - `ArtistSettingsScreen(...)` (`[ArtistSettingsScreen.kt:ArtistSettingsScreen]`).

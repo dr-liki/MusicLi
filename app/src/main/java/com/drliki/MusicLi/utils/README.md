@@ -35,6 +35,7 @@ Core application utility layer (`com.drliki.MusicLi.utils`) providing album art 
 - **Playback, Queue, UI Colors & Formatting**:
   - [`PlaybackSpeedUtils`](PlaybackSpeedUtils.kt): `[PlaybackSpeedUtils.kt:PlaybackSpeedUtils]` (`MIN_HUNDREDTHS`, `MAX_HUNDREDTHS`, `DEFAULT_HUNDREDTHS`, `FINE_STEP_HUNDREDTHS`, `MIN_SPEED`, `MAX_SPEED`, `DEFAULT_SPEED`, `SLIDER_STEPS`, `PRESETS`, `MAX_INPUT_LENGTH`, `toHundredths`, `normalize`, `snapToFineStep`, `stepBy`, `canStep`, `matches`, `isNormal`, `parse`, `isEditableInput`, `formatCompact`, `formatFixed`).
   - [`QueueUtils`](QueueUtils.kt): `[QueueUtils.kt:QueueUtils]` (`fisherYatesCopy`, `buildAnchoredShuffleQueue`, `buildAnchoredShuffleQueueSuspending`, `neighborArtworkUris`).
+  - [`MultiQueueOperations`](MultiQueueOperations.kt): Pure queue transformation helpers (`sortSongs`, `reverseSongs`, `deduplicateSongs`, `clearPlayedSongs`, `splitAt`).
   - [`Envelope`](Envelope.kt): `[Envelope.kt:envelope]`.
   - [`ColorUtils`](ColorUtils.kt) & [`PlaylistCoverColors`](PlaylistCoverColors.kt): `[ColorUtils.kt:getContrastColor]`, `[ColorUtils.kt:createScalableBackgroundBitmap]`, `[PlaylistCoverColors.kt:resolvePlaylistCoverContentColor]`.
   - [`Extensions`](Extensions.kt): `[Extensions.kt:Color.toHexString]`, `[Extensions.kt:normalizeMetadataText]`, `[Extensions.kt:repairUtf8Mojibake]`, `[Extensions.kt:normalizeMetadataTextOrEmpty]`, `[Extensions.kt:DEFAULT_WORD_DELIMITERS]`, `[Extensions.kt:splitArtistsByDelimiters]`, `[Extensions.kt:splitStreamingArtistNames]`, `[Extensions.kt:extractArtistsFromTitle]`.

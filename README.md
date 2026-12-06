@@ -5,7 +5,7 @@
 <h1 align="center">MusicLi</h1>
 
 <p align="center">
-  A Local-first beautiful Material 3 Expressive Android music player with self-hosted and HQ song streaming and downloads, home discover carousel and horizontal play queue, in-player music video playback, multi-provider synced lyrics lookup and bulk auto lyrics embed and download support.
+  A Local-first beautiful Material 3 Expressive Android music player with Musicolet-style multi-queue playback, Chromecast output, self-hosted and HQ song streaming and downloads, home resume queues and discover carousel, in-player music video playback, and multi-provider synced lyrics lookup with bulk auto-embed support.
 </p>
 
 <p align="center">
@@ -33,18 +33,20 @@
 
 MusicLi (`com.drliki.MusicLi`) is an independent, free and open-source Android music player forked from [PixelPlayerOSS](https://github.com/PixelPlayerHQ/PixelPlayerOSS) and maintained by [@dr-liki](https://github.com/dr-liki). Built with Kotlin, Jetpack Compose, Material 3 Expressive, and AndroidX Media3 + FFmpeg, it keeps your local music library first while giving you full control over optional self-hosted servers and online enrichment.
 
-The app works **100% offline by default**. No ads, no analytics, no telemetry, and no Google Play Services runtime dependencies.
+The app works **100% offline by default**. No ads, no analytics, and no telemetry; optional Google Cast discovery (`play-services-cast-framework` & AndroidX MediaRouter) runs zero background scans until the Audio Output sheet opens and can be disabled anytime under **Connected Devices & Casting**.
 
 ## Features
 
 ### Material 3 Expressive UI & Personalization
 - **Dynamic Design System**: Adaptive Material 3 Expressive interface with album-art dynamic palettes, AMOLED, light, and dark themes, custom display/interface typography, blur effects, and high-refresh-rate controls.
-- **Home & Discovery Surfaces**: Endless circular Home Discover carousel, horizontal Home Play Queue strip with a quick locate-current-song button, adaptive phone/tablet navigation rail, and Glance home widgets.
+- **Home, Saved Queues & Discovery Surfaces**: Bold `RoundedSans` **MusicLi** Home branding, endless circular Home Discover carousel, modern **Resume queues** card shelf (right-aligned album art & 3-dot actions with remaining duration progress bar), dedicated **Saved Queues** library with tablet two-pane **Preview** & Edit mode, Quick Settings **Resume Queue** tile with in-shade Queue Picker, and Glance home widgets with clickable Queue Switcher badges & Saved Queues chips.
 
-### Playback & Audio Engine
-- **Media3 + FFmpeg Pipeline**: Hardware and Jellyfin FFmpeg decoding for `MP3`, `FLAC`, `AAC`, `OGG`, `WAV`, `M4A`, plus gapless playback, crossfade, custom track transitions, and external audio file opening.
-- **Playback Controls & Effects**: Reorderable queue with swipe-to-dismiss undo, sleep timer, variable playback speed (`0.25×`–`3×`), Equalizer with custom/pinned presets and DSP effects, dual-deck DJ Mashup, and timestamped Audio Bookmarks.
-- **Android Auto**: Built-in Android Auto media browse tree (*For You & Mixes*, *Recently Played*, *Liked Songs*, *Albums*, *Artists*, *Playlists*, *Genres*, *Folders*, *Shuffle All*), grid/list layout hints, car Queue drawer support, playback resumption, multi-entity search, and an optional offline-library-only mode.
+### Playback, Multi-Queue & Connected Devices
+- **Media3 + FFmpeg & Bit-Perfect Output**: Hardware and Jellyfin FFmpeg decoding for `MP3`, `FLAC`, `AAC`, `OGG`, `WAV`, `M4A`, plus gapless playback, crossfade, custom track transitions, USB DAC bit-perfect output (Android 14+), and external audio file opening.
+- **Musicolet-Style Multi-Queue Playback**: Separate persistent queues for Folders, Albums, Artists, Playlists, Genres, Mixes, Search, Explore collections/search, Navidrome, Jellyfin, and manual custom queues—each restoring its exact last track, position, repeat/shuffle state, and optional per-queue playback speed (`0.25×`–`3×`). Supports pinning, locking (eviction & cursor freeze protection), splitting at track, copying/moving/merging tracks via a unified **Queue options** sheet, finish auto-advance chains, drag-to-reorder queue history, and `.pxpl` backup/restore.
+- **Chromecast & Unified Output Sheet**: Cast speaker discovery merged directly inside `"Play on"` (`AudioOutputBottomSheet`) alongside Phone, Bluetooth, and Bit-Perfect USB outputs—backed by an authenticated local HTTP range server (`MediaFileHttpServerService`), lossless ALAC/FLAC/AC3-to-AAC Cast transcoding, and Explore/Jellyfin/Navidrome proxy streaming.
+- **Playback Controls & Effects**: Reorderable queue with swipe-to-dismiss undo, sleep timer, Equalizer with custom/pinned presets and DSP effects, dual-deck DJ Mashup, and timestamped Audio Bookmarks.
+- **Connected Devices & Android Auto**: Dedicated **Connected Devices & Casting** settings category with runtime toggles for **Enable Chromecast** and **Enable Android Auto** (plus **Offline library only on Android Auto**), built-in Android Auto media browse tree (*Saved Queues*, *For You & Mixes*, *Recently Played*, *Liked Songs*, *Albums*, *Artists*, *Playlists*, *Genres*, *Folders*, *Shuffle All*), grid/list layout hints, car Queue drawer support, playback resumption, and multi-entity search.
 
 ### Local Library & Management
 - **Structured Browsing & Smart Mixes**: Fast-scrolling Songs, Albums, Artists, Genres, Folders, Favorites, Recently Played, Daily Mix, and offline Smart Mix generation.
@@ -65,13 +67,13 @@ The app works **100% offline by default**. No ads, no analytics, no telemetry, a
 
 | Area | Highlights |
 | --- | --- |
-| Playback | Media3 + Jellyfin FFmpeg decoder, gapless playback, crossfade, custom transitions, equalizer, mashup, audio bookmarks, sleep timer, speed (`0.25×`–`3×`) |
+| Playback & Multi-Queue | Media3 + Jellyfin FFmpeg decoder, gapless playback, crossfade, custom transitions, persistent Multi-Queue (pin/lock/split/chain/per-queue speed), Chromecast & Unified Output sheet, equalizer, mashup, audio bookmarks, sleep timer |
 | Library & Stats | Local MediaStore scanning (`MP3`, `FLAC`, `AAC`, `OGG`, `WAV`, `M4A`), smart mixes, tag/cover-art editor, duplicate scanner, Storage Sense, deep Listening Stats & heatmaps, Recap |
 | Self-Hosted | Navidrome/Subsonic and Jellyfin multi-library sync, streaming, resilient cover loading, and app-private offline downloads |
 | Lyrics | Embedded tags, `.lrc`/TTML sidecars, 9-provider lookup with optional auto-embed, priority-ordered bulk auto-embed, live translation, Urdu & 7-script Indic romanization |
 | Explore & Video | Browse & Discover categories, JioSaavn streaming & offline M4A + LRC downloads (with optional language-as-genre tagging), synced YouTube cover videos with SponsorBlock offsets |
-| UI & Platform | Album-art dynamic palette, circular Home carousel & locate-in-queue strip, unified `MusicLiDialog` popups, AMOLED theme, Glance widgets, full Android Auto tree & resumption, GitHub Releases updater |
-| Backup & Sync | Encrypted (`AES-256-GCM`) and plain `.pxpl` backup/restore plus `.m3u8` folder sync (compatible with PixelPlayerOSS archives) |
+| UI & Platform | Album-art dynamic palette, Home Resume queues & circular carousel, Saved Queues split screen, unified `MusicLiDialog` popups, AMOLED theme, Glance widgets & QS Resume Queue tile, Connected Devices & Casting toggles, Android Auto, GitHub Releases updater |
+| Backup & Sync | Encrypted (`AES-256-GCM`) and plain `.pxpl` backup/restore (with `PLAYBACK_QUEUES` schema `v7`) plus `.m3u8` folder sync (compatible with PixelPlayerOSS archives) |
 
 ## Migrating from PixelPlayerOSS
 
@@ -103,6 +105,7 @@ MusicLi separates offline playback from optional network lookups:
 | --- | --- | --- |
 | Navidrome / Subsonic | Self-hosted library sync, streaming, and offline downloads | User login required |
 | Jellyfin | Self-hosted library sync, streaming, and offline downloads | User login required |
+| Chromecast (Google Cast) | Unified Audio Output speaker discovery, authenticated LAN media/artwork streaming, and AAC transcoding | On (zero background scan until Output sheet opens; toggleable in Connected Devices & Casting) |
 | ListenBrainz | Optional scrobbling & now-playing reporting | Off (token required) |
 | MusicBrainz | On-demand metadata matching and identifier enrichment | Only when requested |
 | Online Lyrics | Multi-provider synced/plain lyrics search & optional auto-embed | On (can be disabled in setup/settings) |
@@ -142,7 +145,7 @@ Build a universal unsigned release APK:
 
 ## System Overview
 
-MusicLi is a multi-module Android Kotlin + Jetpack Compose application (`:app` and `:baselineprofile`) built around Hilt dependency injection, Room SQLite persistence (`PixelPlayerDatabase` v8), AndroidX Media3 playback (`MusicService` + `DualPlayerEngine`), WorkManager background synchronization, and Material 3 Expressive UI.
+MusicLi is a multi-module Android Kotlin + Jetpack Compose application (`:app` and `:baselineprofile`) built around Hilt dependency injection, Room SQLite persistence (`PixelPlayerDatabase` v10), AndroidX Media3 playback (`MusicService` + `DualPlayerEngine`), Multi-Queue persistence (`MultiQueueRepository`), optional Chromecast routing (`CastPlayer` + `MediaFileHttpServerService`), WorkManager background synchronization, and Material 3 Expressive UI.
 
 ```text
 app/src/main/java/com/drliki/MusicLi/
@@ -163,13 +166,13 @@ baselineprofile/      Macrobenchmark and baseline profile generation
 ## Global Invariants
 
 - **Offline-First Network Gating**: Local playback and MediaStore/Room browsing operate offline by default; optional remote services remain gated behind explicit user preferences, actions, or credentials.
-- **Single-Source Persistence & Concurrency**: Room (`pixelplayer_database`, WAL mode, schema v8) and DataStore preferences serve as the single source of truth; long-lived `@Singleton` state holders coordinate across ViewModel lifecycles via `OwnerStack` and serialize critical disk/database writes (library sync commits, `.pxpl` backup/restore, M3U folder sync, and crash-safe metadata write-back).
-- **Media3 & Audio Pipeline Isolation**: `MusicService` wraps playback through `FadingPlayer -> MappingPlayer -> PreviousButtonPlayer`, restricts privileged custom commands, and isolates external `ACTION_VIEW`/`ACTION_SEND` playback through `ExternalPlayerActivity` and `DualPlayerEngine`.
+- **Single-Source Persistence & Concurrency**: Room (`pixelplayer_database`, WAL mode, schema v10) and DataStore preferences serve as the single source of truth; long-lived `@Singleton` state holders coordinate across ViewModel lifecycles via `OwnerStack` and serialize critical disk/database writes (library sync commits, Multi-Queue snapshots & cursor updates, `.pxpl` backup/restore, M3U folder sync, and crash-safe metadata write-back).
+- **Media3, Multi-Queue & Cast Isolation**: `MusicService` wraps playback through `FadingPlayer -> MappingPlayer -> PreviousButtonPlayer`, gates Android Auto access via `androidAutoEnabled`, restricts privileged custom commands, isolates external `ACTION_VIEW`/`ACTION_SEND` playback through `ExternalPlayerActivity` and `DualPlayerEngine`, and confines Google Cast media serving to token-authenticated LAN connections (`CastSessionSecurity`) when enabled.
 
 ## Global Side Effects
 
-- **Local Storage & MediaStore**: Reads/writes Android `MediaStore`, SAF document trees, Room SQLite (`pixelplayer_database`), DataStore preferences, audio file metadata/cover art, and app-private cache/files directories (`image_cache`, `explore_stream_cache`, `metadata_recovery`, `artist_art_*.jpg`, `lyrics/*.json`).
-- **System Services & Background Execution**: Runs foreground `MusicService` media playback and notifications, `WorkManager` sync/download/scrobble/update workers, `AlarmManager` sleep timer alarms, Glance widget broadcasts, and `ProcessLifecycleOwner` / `MediaStore` observers.
+- **Local Storage & MediaStore**: Reads/writes Android `MediaStore`, SAF document trees, Room SQLite (`pixelplayer_database`), DataStore preferences, audio file metadata/cover art, and app-private cache/files directories (`image_cache`, `explore_stream_cache`, `cast_transcode_*.aac`, `metadata_recovery`, `artist_art_*.jpg`, `lyrics/*.json`).
+- **System Services & Background Execution**: Runs foreground `MusicService` media playback and notifications, on-demand `MediaFileHttpServerService` when casting, `WorkManager` sync/download/scrobble/update workers, `AlarmManager` sleep timer alarms, Glance widget & Quick Settings `ResumeQueueTileService` updates, and `ProcessLifecycleOwner` / `MediaStore` observers.
 - **External Network Integrations**: When enabled or authenticated by the user, executes OkHttp/Retrofit requests against configured Navidrome/Subsonic, Jellyfin, ListenBrainz, LRCLIB/multi-provider lyrics, Google Translate, Deezer, MusicBrainz, JioSaavn/YouTube/SponsorBlock, and GitHub Releases endpoints.
 
 ## System Verification
@@ -184,12 +187,12 @@ baselineprofile/      Macrobenchmark and baseline profile generation
 | Language | Kotlin |
 | UI | Jetpack Compose |
 | Design | Material 3 Expressive |
-| Playback | AndroidX Media3, ExoPlayer, FFmpeg |
+| Playback | AndroidX Media3, ExoPlayer, FFmpeg, Google Cast SDK, MediaRouter |
 | Database | Room |
 | Dependency Injection | Hilt |
 | Preferences | DataStore |
 | Background Work | WorkManager |
-| Networking | Retrofit, OkHttp |
+| Networking | Retrofit, OkHttp, Ktor |
 | Images | Coil |
 | Metadata | TagLib, JAudioTagger |
 
@@ -203,7 +206,7 @@ MusicLi builds on the work of the open-source Android audio community and is ins
 
 ### Upstream & Original Authors
 - **[PixelPlayerOSS](https://github.com/PixelPlayerHQ/PixelPlayerOSS)** by **[@lostf1sh](https://github.com/lostf1sh)** — FOSS upstream base and architecture that MusicLi is forked from.
-- **PixelPlayer** by **[@theovilardo](https://github.com/theovilardo)** — Original author of PixelPlayer and its Material 3 Expressive player design.
+- **PixelPlayer** by **[@theovilardo](https://github.com/theovilardo)** — Original author of PixelPlayer, its Material 3 Expressive player design, and Chromecast integration architecture.
 
 ### Inspiration & Related Projects
 - **[PixelMusic](https://github.com/ianshulyadav/PixelMusic)** by **[@ianshulyadav](https://github.com/ianshulyadav)** — Explore UI and discovery card design inspiration.

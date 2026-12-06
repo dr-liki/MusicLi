@@ -1,7 +1,7 @@
 # Service Player
 
 ## Overview
-Implements the dual-ExoPlayer playback engine, crossfade/transition controller, Hi-Fi/USB bit-perfect audio output pipeline, PCM processors, and Media3 `ForwardingPlayer` wrappers under `com.drliki.MusicLi.data.service.player`.
+Implements the dual-ExoPlayer playback engine, `CastPlayer` remote controller, crossfade/transition controller, Hi-Fi/USB bit-perfect audio output pipeline, PCM processors, and Media3 `ForwardingPlayer` wrappers under `com.drliki.MusicLi.data.service.player`.
 
 ## Interface
 - `[DualPlayerEngine.kt:DualPlayerEngine]` — `@Singleton` dual-ExoPlayer engine managing master/auxiliary player instances, audio focus, Bluetooth/session offload fallback, wake modes, cloud URI resolution, windowed queue splicing, and overlap transitions (`masterPlayer`, `audioOutputMode`, `sleepTimerHold`, `activeAudioSessionId`, `activeDecoderInfo`, `isAudioOffloadEnabled`, `incomingTrackReplayGainVolume`, `initialize`, `release`, `setAudioOutputMode`, `setPreferredAudioDevice`, `setPauseAtEndOfMediaItems`, `setSleepTimerHold`, `getNextTransitionTarget`, `resolveCloudUri`, `resolveMediaItem`, `prepareNext`, `cancelNext`, `performTransition`, `getFullQueue`, `getCurrentAbsoluteIndex`, `triggerAdjacentPreResolution`, `currentAudioFormatSnapshot`, `clearResolvedUriCache`, `notifyExternalSeekInitiated`, and swap/display/finished/end-pause listener registration).
@@ -20,6 +20,7 @@ Implements the dual-ExoPlayer playback engine, crossfade/transition controller, 
 - `[MappingPlayer.kt:MappingPlayer]` — `ForwardingPlayer` rewriting outgoing `MediaItem`/`MediaMetadata`/`Timeline` artwork URIs via `MediaItemBuilder.externalControllerArtworkUri` and publishing them to `SharedArtworkContentProvider`.
 - `[PreviousButtonPlayer.kt:PreviousButtonPlayer]` — `ForwardingPlayer` routing `seekToPrevious()` based on `PreviousButtonBehavior`.
 - `[CloudPlaybackUriResolver.kt:resolvePreferredCloudPlaybackValue]`, `[CloudPlaybackUriResolver.kt:selectCanonicalCloudPlaybackUri]`, `[CloudPlaybackUriResolver.kt:isCanonicalCloudPlaybackUri]` — Internal cloud URI precedence (`offline > cached > remote > original`) and `navidrome`/`jellyfin` canonical URI checks.
+- `[CastPlayer.kt:CastPlayer]` — Remote Google Cast queue/transport adapter wrapping `CastSession` / `RemoteMediaClient` with serialized command dispatch, debounced seeking, queue load/jump timeouts, and ISO-BMFF/extractor codec MIME detection.
 
 ## Invariants
 - `[DualPlayerEngine.kt:DualPlayerEngine.buildPlayer]` wraps every audio sink in `EqualizerAudioSink`, uses `BitPerfectUsbAudioOutputProvider` only on `AudioOutputMode.BIT_PERFECT_USB` at API >= 34, pins `sharedAudioSessionId` only when `!outputMode.usesUnmodifiedMedia3AudioSink`, and rejects unresolved `CLOUD_PROXY_SCHEMES` (`navidrome`, `jellyfin`) in `ResolvingDataSource.Resolver` by throwing `IOException`.

@@ -511,19 +511,6 @@ private fun TargetQueuePickerBottomSheet(
                                 softWrap = false,
                             )
                         }
-                        FilledTonalButton(
-                            onClick = { onCreateNewQueueAndApply(false) },
-                            shape = CircleShape,
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                        ) {
-                            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                text = stringResource(R.string.action_new_queue),
-                                maxLines = 1,
-                                softWrap = false,
-                            )
-                        }
                         if (onSplitFromHere != null) {
                             FilledTonalButton(
                                 onClick = onSplitFromHere,

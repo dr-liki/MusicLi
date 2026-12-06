@@ -505,6 +505,18 @@ Backslash (\) can be used to escape character delimiters.</string>
         <item>Backup, restore, and setup events can no longer be lost during screen rotation.</item>
         <item>Spring cleaning: dead code removed, deprecated APIs migrated, and dependencies updated.</item>
     </string-array>
+    <string-array name="presentation_batch_g_changelog_v160_whats_new">
+        <item>Musicolet-style Multi-Queue playback (Room DB v10): separate persistent queues per Folder, Album, Artist, Playlist, Genre, Mixes, Search, Explore, Navidrome &amp; Jellyfin—each restoring its exact track, position, shuffle, repeat, and optional per-queue playback speed.</item>
+        <item>Added Pin &amp; Lock queue protections, Rename, Duplicate, Split Queue at Track, Copy/Move/Merge, Sort/Reverse/Deduplicate, Finish Auto-Advance Chains, and PLAYBACK_QUEUES Backup &amp; Restore (schema v7).</item>
+        <item>Added Chromecast support inside the unified Audio Output sheet alongside Phone, Bluetooth, and Bit-Perfect USB—featuring local HTTP range streaming, ALAC/FLAC/AC3 AAC transcoding, and Explore/Jellyfin/Navidrome proxy playback.</item>
+        <item>Added Connected Devices &amp; Casting settings with Chromecast and Android Auto runtime toggles (plus relocated Offline library only on Android Auto), Saved Queues browsing in Auto, Resume Queue Quick Settings tile, and Glance widget Queue Switcher &amp; Saved Queues shortcuts.</item>
+        <item>Redesigned Home with MusicLi top-bar branding, larger two-column-ready Resume queues cards (with right-aligned album art &amp; 3-dot menu), a dedicated Saved Queues screen with tablet two-pane Preview &amp; Edit layout, and unified Queue options.</item>
+    </string-array>
+    <string-array name="presentation_batch_g_changelog_v160_improvements">
+        <item>Updated Queue Preview banner with a Preview header, removed status line, and single-row Resume / Cursor / Back actions, plus drag-to-reorder across previously played tracks when Show queue history is enabled.</item>
+        <item>Simplified Queue options by removing the redundant + New queue button next to Play in new queue.</item>
+        <item>Improved Android Auto browse error handling and Tamil romanization long-vowel clarity.</item>
+    </string-array>
     <string-array name="presentation_batch_g_changelog_v150_whats_new">
         <item>Overhauled Listening Stats with Room SQLite storage, custom date ranges, daily goal progress ring, active streaks, completion vs. skip rates, 7×24 &amp; yearly activity heatmaps, Heavy Rotation View All sheet, Rising &amp; Rediscover mixes, CSV/JSON/ListenBrainz export &amp; import, and shareable summary card images.</item>
         <item>Expanded Setup Step 5 and Online Services with toggles for Online lyrics, Artist artwork from Deezer, Synced music video, and Song Explore &amp; downloads (all ON by default).</item>

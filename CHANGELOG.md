@@ -4,6 +4,8 @@ All notable changes to PixelPlayerOSS will be documented in this file.
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-07
+
 ### Added
 - **Chromecast Support & Unified Audio Output Sheet**: Ported full Chromecast playback, Ktor HTTP media/artwork server (`MediaFileHttpServerService` with ALAC/FLAC/AC3-to-AAC transcoding plus proxying for Explore/JioSaavn, Jellyfin, and Navidrome streams and cover art), and per-queue playback speed/multi-queue sync from upstream PixelPlayer—merged directly inside the `"Play on"` audio output sheet with speaker discovery, active speaker status, Cast volume slider, disconnect control, Now Playing top-bar Cast badge, and zero background scanning when the sheet is closed.
 - **Connected Devices & Casting Settings**: Added a dedicated **Connected Devices & Casting** settings category containing runtime toggles for **Enable Chromecast** (default ON) and **Enable Android Auto** (default ON), with **Offline library only on Android Auto** relocated directly underneath (and disabled when Android Auto is switched off).
@@ -18,6 +20,7 @@ All notable changes to PixelPlayerOSS will be documented in this file.
 - **Queue Peek Header & Single-Row Action Strip**: Renamed the queue peek header to **"Preview"**, removed the redundant peek status line, and locked `Resume`, `Cursor`, and `Back to active` onto a single compact horizontal row across sheet and tablet two-pane views; cleared stale peek state whenever opening Queue from Full Player or MiniPlayer.
 - **Android Auto Browse Error Handling & Context Resilience**: Wrapped Android Auto browse/search callbacks in `SessionError.ERROR_UNKNOWN` safety guards, added `rememberLastBrowsedParent` contextual playback fallback, and enforced runtime `androidAutoEnabled` access checks on Auto controller connect/browse calls.
 - **Tamil lyric romanization**: Improved long vowel clarity across both styles (`ஈ`/`ீ` -> `ee` such as `நீ -> nee` / `நீயே -> neeyae`, and `ஏ`/`ே` -> `ae`), replacing a stray Telugu character in the vowel check.
+- **Queue Options Menu**: Removed the redundant `+ New queue` pill button from the **Queue options** sheet alongside `Play in new queue` (where `"Play immediately"` can still be toggled inside the creation dialog).
 
 ## [1.5.0] - 2026-12-03
 
