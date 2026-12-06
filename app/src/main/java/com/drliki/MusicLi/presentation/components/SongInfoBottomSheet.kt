@@ -144,10 +144,7 @@ fun SongInfoBottomSheet(
     onNavigateToExploreArtist: ((String) -> Unit)? = null,
     onDownloadExploreTrack: (() -> Unit)? = null,
     explicitExploreSong: ExploreSong? = null,
-    onAddToAnotherQueue: (() -> Unit)? = null,
-    onCopyToAnotherQueue: (() -> Unit)? = null,
-    onMoveToAnotherQueue: (() -> Unit)? = null,
-    onSplitQueueFromHere: (() -> Unit)? = null,
+    onOpenMoreQueueOptions: (() -> Unit)? = null,
     songInfoViewModel: SongInfoBottomSheetViewModel = hiltViewModel(),
     playerViewModel: PlayerViewModel = sharedPlayerViewModel()
 ) {
@@ -617,131 +614,37 @@ fun SongInfoBottomSheet(
                                         }
 
                                         item {
-                                            Row(
+                                            FilledTonalButton(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
-                                                    .height(IntrinsicSize.Min),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                                    .heightIn(min = 66.dp),
+                                                colors = ButtonDefaults.filledTonalButtonColors(
+                                                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                                                ),
+                                                shape = CircleShape,
+                                                onClick = {
+                                                    if (onOpenMoreQueueOptions != null) {
+                                                        onOpenMoreQueueOptions()
+                                                    } else {
+                                                        onDismiss()
+                                                        playerViewModel.requestMoreQueueOptions(
+                                                            songs = listOf(song),
+                                                            titleHint = song.title,
+                                                        )
+                                                    }
+                                                }
                                             ) {
-                                                FilledTonalButton(
-                                                    modifier = Modifier
-                                                        .weight(1f)
-                                                        .heightIn(min = 54.dp),
-                                                    colors = ButtonDefaults.filledTonalButtonColors(
-                                                        containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                                                        contentColor = MaterialTheme.colorScheme.onSurface
-                                                    ),
-                                                    contentPadding = PaddingValues(horizontal = 12.dp),
-                                                    shape = CircleShape,
-                                                    onClick = {
-                                                        if (onAddToAnotherQueue != null) {
-                                                            onAddToAnotherQueue()
-                                                        } else {
-                                                            onDismiss()
-                                                            playerViewModel.requestAddSongsToAnotherQueue(
-                                                                songs = listOf(song),
-                                                                titleHint = song.title
-                                                            )
-                                                        }
-                                                    }
-                                                ) {
-                                                    Text(
-                                                        text = stringResource(R.string.queue_multi_select_add_to),
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis
-                                                    )
-                                                }
-                                                if (onCopyToAnotherQueue != null) {
-                                                    FilledTonalButton(
-                                                        modifier = Modifier
-                                                            .weight(1f)
-                                                            .heightIn(min = 54.dp),
-                                                        colors = ButtonDefaults.filledTonalButtonColors(
-                                                            containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                                                            contentColor = MaterialTheme.colorScheme.onSurface
-                                                        ),
-                                                        contentPadding = PaddingValues(horizontal = 12.dp),
-                                                        shape = CircleShape,
-                                                        onClick = onCopyToAnotherQueue
-                                                    ) {
-                                                        Text(
-                                                            text = stringResource(R.string.action_copy_to_queue),
-                                                            maxLines = 1,
-                                                            overflow = TextOverflow.Ellipsis
-                                                        )
-                                                    }
-                                                }
-                                                if (onMoveToAnotherQueue != null) {
-                                                    FilledTonalButton(
-                                                        modifier = Modifier
-                                                            .weight(1f)
-                                                            .heightIn(min = 54.dp),
-                                                        colors = ButtonDefaults.filledTonalButtonColors(
-                                                            containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                                                            contentColor = MaterialTheme.colorScheme.onSurface
-                                                        ),
-                                                        contentPadding = PaddingValues(horizontal = 12.dp),
-                                                        shape = CircleShape,
-                                                        onClick = {
-                                                            onMoveToAnotherQueue()
-                                                        }
-                                                    ) {
-                                                        Text(
-                                                            text = stringResource(R.string.action_move_to_queue),
-                                                            maxLines = 1,
-                                                            overflow = TextOverflow.Ellipsis
-                                                        )
-                                                    }
-                                                } else if (onCopyToAnotherQueue == null) {
-                                                    FilledTonalButton(
-                                                        modifier = Modifier
-                                                            .weight(1f)
-                                                            .heightIn(min = 54.dp),
-                                                        colors = ButtonDefaults.filledTonalButtonColors(
-                                                            containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                                                            contentColor = MaterialTheme.colorScheme.onSurface
-                                                        ),
-                                                        contentPadding = PaddingValues(horizontal = 12.dp),
-                                                        shape = CircleShape,
-                                                        onClick = {
-                                                            onDismiss()
-                                                            playerViewModel.openNewQueueDialog(
-                                                                defaultTitle = song.title,
-                                                                initialSongs = listOf(song),
-                                                                playImmediately = true
-                                                            )
-                                                        }
-                                                    ) {
-                                                        Text(
-                                                            text = stringResource(R.string.queue_multi_select_play_new),
-                                                            maxLines = 1,
-                                                            overflow = TextOverflow.Ellipsis
-                                                        )
-                                                    }
-                                                }
-                                            }
-                                        }
-
-                                        if (onSplitQueueFromHere != null) {
-                                            item {
-                                                FilledTonalButton(
-                                                    modifier = Modifier
-                                                        .fillMaxWidth()
-                                                        .heightIn(min = 50.dp),
-                                                    colors = ButtonDefaults.filledTonalButtonColors(
-                                                        containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                                                        contentColor = MaterialTheme.colorScheme.onSurface
-                                                    ),
-                                                    shape = CircleShape,
-                                                    onClick = onSplitQueueFromHere
-                                                ) {
-                                                    Text(
-                                                        text = stringResource(R.string.action_split_queue_here),
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis
-                                                    )
-                                                }
+                                                Icon(
+                                                    imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
+                                                    contentDescription = stringResource(R.string.action_more_queue_options),
+                                                )
+                                                Spacer(Modifier.width(10.dp))
+                                                Text(
+                                                    text = stringResource(R.string.action_more_queue_options),
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
                                             }
                                         }
 

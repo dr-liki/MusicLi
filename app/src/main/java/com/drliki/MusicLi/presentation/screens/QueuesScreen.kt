@@ -55,6 +55,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -192,6 +193,13 @@ fun QueuesScreen(
                 .fillMaxSize()
                 .padding(top = innerPadding.calculateTopPadding())
         ) {
+            DisposableEffect(playerViewModel) {
+                onDispose {
+                    if (!playerViewModel.pendingOpenQueueSheet.value) {
+                        playerViewModel.closePeekQueue()
+                    }
+                }
+            }
             val isTwoPane = maxWidth >= 840.dp
 
             LaunchedEffect(isTwoPane, effectivePreviewId, playerUiState.currentQueueId) {
@@ -388,7 +396,7 @@ fun QueuesScreen(
                     onResumeQueue = { queue -> playerViewModel.resumeQueue(queue.queueId) },
                     onPeekQueue = { queue ->
                         playerViewModel.peekQueue(queue.queueId)
-                        playerViewModel.openQueueFromHome()
+                        playerViewModel.openQueueFromHome(isPeek = true)
                     },
                     onCreateNewQueue = { playerViewModel.openNewQueueDialog() },
                     onTogglePin = { queue -> playerViewModel.togglePinQueue(queue.queueId) },

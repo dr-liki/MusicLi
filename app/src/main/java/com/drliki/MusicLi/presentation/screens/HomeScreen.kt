@@ -491,7 +491,7 @@ fun HomeScreen(
                             onResumeQueue = { summary -> playerViewModel.resumeQueue(summary.queueId) },
                             onPeekQueue = { summary ->
                                 playerViewModel.peekQueue(summary.queueId)
-                                playerViewModel.openQueueFromHome()
+                                playerViewModel.openQueueFromHome(isPeek = true)
                             },
                             onTogglePin = { summary -> playerViewModel.togglePinQueue(summary.queueId) },
                             onToggleLock = { summary -> playerViewModel.toggleLockQueue(summary.queueId) },

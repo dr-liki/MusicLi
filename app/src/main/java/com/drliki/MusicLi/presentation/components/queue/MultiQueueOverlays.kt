@@ -4,6 +4,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -31,10 +33,13 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CallSplit
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CleaningServices
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.DriveFileMove
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.FilterNone
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -124,7 +129,7 @@ fun MultiQueueOverlaysHost(
             onPeekQueue = { queue ->
                 playerViewModel.peekQueue(queue.queueId)
                 playerViewModel.dismissQueueSwitcher()
-                playerViewModel.openQueueFromHome()
+                playerViewModel.openQueueFromHome(isPeek = true)
             },
             onCreateNewQueue = { playerViewModel.openNewQueueDialog() },
             onTogglePin = { queue -> playerViewModel.togglePinQueue(queue.queueId) },
@@ -163,7 +168,7 @@ fun MultiQueueOverlaysHost(
             request = request,
             queues = allQueues,
             onDismiss = playerViewModel::dismissTargetQueuePicker,
-            onPickQueue = { targetQueue, playNext ->
+            onPickQueue = { targetQueue, playNext, removeFromSource ->
                 playerViewModel.dismissTargetQueuePicker()
                 when (request) {
                     is TargetQueuePickerRequest.AddSongs ->
@@ -178,16 +183,30 @@ fun MultiQueueOverlaysHost(
                         )
                     is TargetQueuePickerRequest.MergeIntoTarget ->
                         playerViewModel.mergeQueues(request.sourceQueueId, targetQueue.queueId)
+                    is TargetQueuePickerRequest.MoreQueueOptions -> {
+                        val srcId = request.sourceQueueId
+                        if (srcId != null && request.songIndices.isNotEmpty()) {
+                            playerViewModel.moveOrCopySongToQueue(
+                                sourceQueueId = srcId,
+                                targetQueueId = targetQueue.queueId,
+                                songIndices = request.songIndices,
+                                removeFromSource = removeFromSource,
+                                playNext = playNext,
+                            )
+                        } else {
+                            playerViewModel.addSongsToSpecificQueue(targetQueue.queueId, request.songs, playNext)
+                        }
+                    }
                 }
             },
-            onCreateNewQueueAndApply = {
+            onCreateNewQueueAndApply = { playImmediately ->
                 playerViewModel.dismissTargetQueuePicker()
                 when (request) {
                     is TargetQueuePickerRequest.AddSongs ->
                         playerViewModel.openNewQueueDialog(
                             defaultTitle = request.titleHint ?: request.songs.firstOrNull()?.title.orEmpty(),
                             initialSongs = request.songs,
-                            playImmediately = false,
+                            playImmediately = playImmediately,
                         )
                     is TargetQueuePickerRequest.MoveOrCopyFromQueue -> {
                         scope.launch {
@@ -198,15 +217,40 @@ fun MultiQueueOverlaysHost(
                                 playerViewModel.openNewQueueDialog(
                                     defaultTitle = request.label,
                                     initialSongs = picked,
-                                    playImmediately = false,
+                                    playImmediately = playImmediately,
                                 )
                             }
                         }
                     }
                     is TargetQueuePickerRequest.MergeIntoTarget ->
                         playerViewModel.duplicateQueue(request.sourceQueueId)
+                    is TargetQueuePickerRequest.MoreQueueOptions ->
+                        playerViewModel.openNewQueueDialog(
+                            defaultTitle = request.titleHint ?: request.songs.firstOrNull()?.title.orEmpty(),
+                            initialSongs = request.songs,
+                            playImmediately = playImmediately,
+                        )
                 }
             },
+            onSplitFromHere = if (request is TargetQueuePickerRequest.MoreQueueOptions &&
+                request.sourceQueueId != null &&
+                request.songIndices.size == 1 &&
+                request.sourceTrackCount > 1
+            ) {
+                {
+                    playerViewModel.dismissTargetQueuePicker()
+                    playerViewModel.openSplitQueueDialog(
+                        sourceQueueId = request.sourceQueueId,
+                        sourceTitle = request.sourceQueueTitle.orEmpty(),
+                        splitIndex = request.songIndices.first(),
+                        includeSplitTrack = true,
+                        defaultTitle = context.getString(
+                            R.string.queue_split_part_suffix,
+                            request.sourceQueueTitle.orEmpty()
+                        ),
+                    )
+                }
+            } else null,
         )
     }
 
@@ -341,27 +385,42 @@ fun MultiQueueOverlaysHost(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun TargetQueuePickerBottomSheet(
     request: TargetQueuePickerRequest,
     queues: List<PlaybackQueueSummary>,
     onDismiss: () -> Unit,
-    onPickQueue: (PlaybackQueueSummary, playNext: Boolean) -> Unit,
-    onCreateNewQueueAndApply: () -> Unit,
+    onPickQueue: (PlaybackQueueSummary, playNext: Boolean, removeFromSource: Boolean) -> Unit,
+    onCreateNewQueueAndApply: (playImmediately: Boolean) -> Unit,
+    onSplitFromHere: (() -> Unit)? = null,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val maxSheetH = (LocalConfiguration.current.screenHeightDp.dp * 0.72f).coerceAtLeast(300.dp)
-    var insertPlayNext by rememberSaveable {
-        mutableStateOf((request as? TargetQueuePickerRequest.AddSongs)?.playNext ?: false)
+    val maxSheetH = (LocalConfiguration.current.screenHeightDp.dp * 0.76f).coerceAtLeast(320.dp)
+    var insertPlayNext by rememberSaveable(request) {
+        mutableStateOf(
+            when (request) {
+                is TargetQueuePickerRequest.AddSongs -> request.playNext
+                is TargetQueuePickerRequest.MoreQueueOptions -> request.playNext
+                else -> false
+            }
+        )
     }
+    var removeFromSource by rememberSaveable(request) {
+        mutableStateOf(false)
+    }
+    val hasSourceContext = request is TargetQueuePickerRequest.MoreQueueOptions &&
+        request.sourceQueueId != null &&
+        request.songIndices.isNotEmpty()
 
     val excludedId = when (request) {
         is TargetQueuePickerRequest.MergeIntoTarget -> request.sourceQueueId
         is TargetQueuePickerRequest.MoveOrCopyFromQueue ->
             if (request.removeFromSource) request.sourceQueueId else null
         is TargetQueuePickerRequest.AddSongs -> null
+        is TargetQueuePickerRequest.MoreQueueOptions ->
+            if (hasSourceContext && removeFromSource) request.sourceQueueId else null
     }
     val candidateQueues = remember(queues, excludedId) {
         queues.filter { it.queueId != excludedId }
@@ -376,6 +435,7 @@ private fun TargetQueuePickerBottomSheet(
                 stringResource(R.string.queue_target_picker_copy_title)
             }
         is TargetQueuePickerRequest.MergeIntoTarget -> "Merge \"${request.sourceTitle}\" into..."
+        is TargetQueuePickerRequest.MoreQueueOptions -> stringResource(R.string.queue_options_sheet_title)
     }
 
     ModalBottomSheet(
@@ -412,14 +472,124 @@ private fun TargetQueuePickerBottomSheet(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
                     )
-                    FilledTonalButton(
-                        onClick = onCreateNewQueueAndApply,
-                        shape = CircleShape,
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                    if (request !is TargetQueuePickerRequest.MoreQueueOptions) {
+                        FilledTonalButton(
+                            onClick = { onCreateNewQueueAndApply(false) },
+                            shape = CircleShape,
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                        ) {
+                            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(stringResource(R.string.action_new_queue))
+                        }
+                    }
+                }
+
+                if (request is TargetQueuePickerRequest.MoreQueueOptions) {
+                    Spacer(Modifier.height(10.dp))
+                    FlowRow(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text(stringResource(R.string.action_new_queue))
+                        FilledTonalButton(
+                            onClick = { onCreateNewQueueAndApply(true) },
+                            shape = CircleShape,
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                            colors = androidx.compose.material3.ButtonDefaults.filledTonalButtonColors(
+                                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                            ),
+                        ) {
+                            Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = stringResource(R.string.queue_multi_select_play_new),
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
+                        FilledTonalButton(
+                            onClick = { onCreateNewQueueAndApply(false) },
+                            shape = CircleShape,
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                        ) {
+                            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = stringResource(R.string.action_new_queue),
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
+                        if (onSplitFromHere != null) {
+                            FilledTonalButton(
+                                onClick = onSplitFromHere,
+                                shape = CircleShape,
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                                colors = androidx.compose.material3.ButtonDefaults.filledTonalButtonColors(
+                                    containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                                ),
+                            ) {
+                                Icon(Icons.Rounded.CallSplit, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = stringResource(R.string.action_split_queue_here),
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
+                        }
+                    }
+
+                    if (hasSourceContext) {
+                        Spacer(Modifier.height(10.dp))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 20.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Surface(
+                                shape = CircleShape,
+                                color = if (!removeFromSource) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(CircleShape)
+                                    .clickable { removeFromSource = false }
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(vertical = 10.dp),
+                                    horizontalArrangement = Arrangement.Center,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(Icons.Rounded.ContentCopy, null, modifier = Modifier.size(15.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(stringResource(R.string.queue_mode_copy), style = MaterialTheme.typography.labelLarge)
+                                }
+                            }
+                            Surface(
+                                shape = CircleShape,
+                                color = if (removeFromSource) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(CircleShape)
+                                    .clickable { removeFromSource = true }
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(vertical = 10.dp),
+                                    horizontalArrangement = Arrangement.Center,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(Icons.Rounded.DriveFileMove, null, modifier = Modifier.size(15.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(stringResource(R.string.queue_mode_move), style = MaterialTheme.typography.labelLarge)
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -484,7 +654,7 @@ private fun TargetQueuePickerBottomSheet(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(16.dp))
-                            .clickable { onPickQueue(queue, insertPlayNext) }
+                            .clickable { onPickQueue(queue, insertPlayNext, removeFromSource) }
                     ) {
                         Row(
                             modifier = Modifier.padding(12.dp),

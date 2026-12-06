@@ -2656,7 +2656,10 @@ class PlayerViewModel @Inject constructor(
     private val _pendingOpenQueueSheet = MutableStateFlow(false)
     val pendingOpenQueueSheet: StateFlow<Boolean> = _pendingOpenQueueSheet.asStateFlow()
 
-    fun openQueueFromHome() {
+    fun openQueueFromHome(isPeek: Boolean = false) {
+        if (!isPeek) {
+            closePeekQueue()
+        }
         _pendingOpenQueueSheet.value = true
         expandPlayerSheet()
     }
@@ -5182,6 +5185,24 @@ class PlayerViewModel @Inject constructor(
 
     fun requestMergeQueue(sourceQueueId: String, sourceTitle: String) =
         multiQueueCoordinator.requestMergeQueue(sourceQueueId, sourceTitle)
+
+    fun requestMoreQueueOptions(
+        songs: List<Song>,
+        titleHint: String? = null,
+        sourceQueueId: String? = null,
+        sourceQueueTitle: String? = null,
+        songIndices: List<Int> = emptyList(),
+        sourceTrackCount: Int = 0,
+        playNext: Boolean = false,
+    ) = multiQueueCoordinator.requestMoreQueueOptions(
+        songs = songs,
+        titleHint = titleHint,
+        sourceQueueId = sourceQueueId,
+        sourceQueueTitle = sourceQueueTitle,
+        songIndices = songIndices,
+        sourceTrackCount = sourceTrackCount,
+        playNext = playNext,
+    )
 
     fun dismissTargetQueuePicker() = multiQueueCoordinator.dismissTargetQueuePicker()
 

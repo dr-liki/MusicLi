@@ -251,42 +251,21 @@ internal fun UnifiedPlayerSongInfoLayer(
                         artistName = artistName
                     )
                 } else null,
-                onCopyToAnotherQueue = if (effectiveQueueId.isNotBlank() && effectiveSongIndex >= 0) {
-                    {
-                        onDismissSongInfo()
-                        playerViewModel.requestMoveOrCopySong(
-                            sourceQueueId = effectiveQueueId,
-                            songIndex = effectiveSongIndex,
-                            songTitle = liveSong.title,
-                            removeFromSource = false,
-                        )
-                    }
-                } else null,
-                onMoveToAnotherQueue = {
+                onOpenMoreQueueOptions = {
                     onDismissSongInfo()
-                    if (effectiveQueueId.isNotBlank() && effectiveSongIndex >= 0) {
-                        playerViewModel.requestMoveOrCopySong(
-                            sourceQueueId = effectiveQueueId,
-                            songIndex = effectiveSongIndex,
-                            songTitle = liveSong.title,
-                            removeFromSource = true,
-                        )
-                    } else {
-                        playerViewModel.requestAddSongsToAnotherQueue(listOf(liveSong), titleHint = liveSong.title)
-                    }
+                    playerViewModel.requestMoreQueueOptions(
+                        songs = listOf(liveSong),
+                        titleHint = liveSong.title,
+                        sourceQueueId = effectiveQueueId.takeIf { it.isNotBlank() && effectiveSongIndex >= 0 },
+                        sourceQueueTitle = effectiveQueueTitle,
+                        songIndices = if (effectiveQueueId.isNotBlank() && effectiveSongIndex >= 0) {
+                            listOf(effectiveSongIndex)
+                        } else {
+                            emptyList()
+                        },
+                        sourceTrackCount = effectiveSongs.size,
+                    )
                 },
-                onSplitQueueFromHere = if (effectiveQueueId.isNotBlank() && effectiveSongIndex >= 0 && effectiveSongs.size > 1) {
-                    {
-                        onDismissSongInfo()
-                        playerViewModel.openSplitQueueDialog(
-                            sourceQueueId = effectiveQueueId,
-                            sourceTitle = effectiveQueueTitle,
-                            splitIndex = effectiveSongIndex,
-                            includeSplitTrack = true,
-                            defaultTitle = context.getString(R.string.queue_split_part_suffix, effectiveQueueTitle),
-                        )
-                    }
-                } else null,
                 onNavigateToGenre = { onNavigateToGenre(liveSong) },
                 onEditSong = { title, artist, album, albumArtist, composer, genre, lyrics, trackNumber, discNumber, replayGainTrackGainDb, replayGainAlbumGainDb, coverArtUpdate, customMetadataChanges ->
                     playerViewModel.editSongMetadata(

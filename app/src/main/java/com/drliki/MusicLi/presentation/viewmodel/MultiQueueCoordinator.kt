@@ -44,6 +44,16 @@ sealed interface TargetQueuePickerRequest {
         val sourceQueueId: String,
         val sourceTitle: String,
     ) : TargetQueuePickerRequest
+
+    data class MoreQueueOptions(
+        val songs: List<Song>,
+        val titleHint: String? = null,
+        val sourceQueueId: String? = null,
+        val sourceQueueTitle: String? = null,
+        val songIndices: List<Int> = emptyList(),
+        val sourceTrackCount: Int = 0,
+        val playNext: Boolean = false,
+    ) : TargetQueuePickerRequest
 }
 
 data class NewQueueDialogRequest(
@@ -152,6 +162,27 @@ class MultiQueueCoordinator @Inject constructor(
 
     fun requestMergeQueue(sourceQueueId: String, sourceTitle: String) {
         _targetQueuePicker.value = TargetQueuePickerRequest.MergeIntoTarget(sourceQueueId, sourceTitle)
+    }
+
+    fun requestMoreQueueOptions(
+        songs: List<Song>,
+        titleHint: String? = null,
+        sourceQueueId: String? = null,
+        sourceQueueTitle: String? = null,
+        songIndices: List<Int> = emptyList(),
+        sourceTrackCount: Int = 0,
+        playNext: Boolean = false,
+    ) {
+        if (songs.isEmpty()) return
+        _targetQueuePicker.value = TargetQueuePickerRequest.MoreQueueOptions(
+            songs = songs,
+            titleHint = titleHint,
+            sourceQueueId = sourceQueueId,
+            sourceQueueTitle = sourceQueueTitle,
+            songIndices = songIndices,
+            sourceTrackCount = sourceTrackCount,
+            playNext = playNext,
+        )
     }
 
     fun dismissTargetQueuePicker() {

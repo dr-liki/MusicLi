@@ -1409,6 +1409,47 @@ class PlayerViewModelTest {
             verify { mockMultiQueueCoordinator.dismissUnpinEvictConfirm() }
             coVerify(exactly = 1) { mockMultiQueueRepository.togglePin("album:42") }
         }
+
+        @Test
+        fun `openQueueFromHome clears stale peek unless isPeek is explicitly true`() {
+            clearMocks(mockMultiQueueCoordinator, answers = false, recordedCalls = true)
+
+            playerViewModel.openQueueFromHome()
+            verify(exactly = 1) { mockMultiQueueCoordinator.stopPeekingQueue() }
+            assertEquals(true, playerViewModel.pendingOpenQueueSheet.value)
+
+            playerViewModel.consumePendingOpenQueueSheet()
+            clearMocks(mockMultiQueueCoordinator, answers = false, recordedCalls = true)
+
+            playerViewModel.openQueueFromHome(isPeek = true)
+            verify(exactly = 0) { mockMultiQueueCoordinator.stopPeekingQueue() }
+            assertEquals(true, playerViewModel.pendingOpenQueueSheet.value)
+        }
+
+        @Test
+        fun `requestMoreQueueOptions forwards contextual queue source and tracks to coordinator`() {
+            playerViewModel.requestMoreQueueOptions(
+                songs = listOf(sampleSong),
+                titleHint = sampleSong.title,
+                sourceQueueId = "album:99",
+                sourceQueueTitle = "Explore Album",
+                songIndices = listOf(3),
+                sourceTrackCount = 8,
+                playNext = true,
+            )
+
+            verify {
+                mockMultiQueueCoordinator.requestMoreQueueOptions(
+                    songs = listOf(sampleSong),
+                    titleHint = sampleSong.title,
+                    sourceQueueId = "album:99",
+                    sourceQueueTitle = "Explore Album",
+                    songIndices = listOf(3),
+                    sourceTrackCount = 8,
+                    playNext = true,
+                )
+            }
+        }
     }
 
     private fun PlayerViewModel.updateAllSongs(songs: List<Song>) {

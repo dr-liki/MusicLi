@@ -60,6 +60,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -811,42 +812,54 @@ private fun QueueSwitcherCard(
                         )
                     }
                 } else {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
                         if (showResumePlayButton) {
-                            IconButton(
+                            FilledTonalIconButton(
                                 onClick = onResume,
-                                modifier = Modifier.size(48.dp)
+                                modifier = Modifier.size(40.dp),
+                                colors = IconButtonDefaults.filledTonalIconButtonColors(
+                                    containerColor = colors.primaryContainer,
+                                    contentColor = colors.onPrimaryContainer,
+                                ),
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.PlayArrow,
                                     contentDescription = stringResource(R.string.tile_resume_queue),
-                                    tint = colors.primary,
-                                    modifier = Modifier.size(22.dp)
+                                    modifier = Modifier.size(20.dp)
                                 )
                             }
                         } else if (!isActive) {
-                            IconButton(
+                            FilledTonalIconButton(
                                 onClick = onPeek,
-                                modifier = Modifier.size(48.dp)
+                                modifier = Modifier.size(40.dp),
+                                colors = IconButtonDefaults.filledTonalIconButtonColors(
+                                    containerColor = if (isPeekSelected) colors.secondaryContainer else colors.surfaceContainerHighest,
+                                    contentColor = if (isPeekSelected) colors.onSecondaryContainer else colors.onSurfaceVariant,
+                                ),
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Visibility,
                                     contentDescription = stringResource(R.string.queue_badge_preview),
-                                    tint = colors.onSurfaceVariant,
-                                    modifier = Modifier.size(20.dp)
+                                    modifier = Modifier.size(19.dp)
                                 )
                             }
                         }
                         Box {
-                            IconButton(
+                            FilledTonalIconButton(
                                 onClick = { menuExpanded = true },
-                                modifier = Modifier.size(48.dp)
+                                modifier = Modifier.size(40.dp),
+                                colors = IconButtonDefaults.filledTonalIconButtonColors(
+                                    containerColor = colors.surfaceContainerHighest,
+                                    contentColor = colors.onSurfaceVariant,
+                                ),
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.MoreVert,
                                     contentDescription = stringResource(R.string.action_queue_options),
-                                    tint = colors.onSurfaceVariant,
-                                    modifier = Modifier.size(20.dp)
+                                    modifier = Modifier.size(19.dp)
                                 )
                             }
                             DropdownMenu(

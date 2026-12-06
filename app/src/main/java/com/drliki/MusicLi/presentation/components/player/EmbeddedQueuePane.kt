@@ -490,6 +490,7 @@ fun EmbeddedQueuePane(
                 sourceType = effectiveSourceType,
                 isPinned = effectiveIsPinned,
                 isLocked = effectiveIsLocked,
+                isPeeking = isPeeking,
                 queueCount = displaySongCount,
                 modifier = Modifier
                     .fillMaxWidth()

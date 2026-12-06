@@ -24,6 +24,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.Row
@@ -51,6 +53,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.DragIndicator
@@ -67,12 +70,14 @@ import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
+import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.RemoveDone
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.AssistChip
@@ -87,6 +92,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LargeTopAppBar
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -816,6 +822,7 @@ fun QueueBottomSheet(
                     sourceType = effectiveSourceType,
                     isPinned = effectiveIsPinned,
                     isLocked = effectiveIsLocked,
+                    isPeeking = isPeeking,
                     queueCount = displaySongCount,
                     topPadding = headerTopPadding,
                     onPrevious = { viewModel.previousSong() },
@@ -825,11 +832,12 @@ fun QueueBottomSheet(
                     onLocateCurrentSong = {
                         if (currentSongDisplayIndex in 0..<displaySongCount) {
                             queueCoroutineScope.launch {
+                                val targetListIndex = currentSongDisplayIndex + 1
                                 val firstVisible = listState.firstVisibleItemIndex
-                                if (abs(currentSongDisplayIndex - firstVisible) > 20) {
-                                    listState.scrollToItem(currentSongDisplayIndex)
+                                if (abs(targetListIndex - firstVisible) > 20) {
+                                    listState.scrollToItem(targetListIndex)
                                 } else {
-                                    listState.animateScrollToItem(currentSongDisplayIndex)
+                                    listState.animateScrollToItem(targetListIndex)
                                 }
                             }
                         }
@@ -848,7 +856,7 @@ fun QueueBottomSheet(
                         onLocateCursor = if (currentSongDisplayIndex in 0 until displaySongCount) {
                             {
                                 queueCoroutineScope.launch {
-                                    listState.animateScrollToItem(currentSongDisplayIndex)
+                                    listState.animateScrollToItem(currentSongDisplayIndex + 1)
                                 }
                             }
                         } else null,
@@ -1431,6 +1439,7 @@ private fun QueueHeaderSection(
     sourceType: QueueSourceType = QueueSourceType.LIBRARY,
     isPinned: Boolean = false,
     isLocked: Boolean = false,
+    isPeeking: Boolean = false,
     queueCount: Int,
     topPadding: Dp,
     onPrevious: () -> Unit,
@@ -1470,6 +1479,7 @@ private fun QueueHeaderSection(
                 sourceType = sourceType,
                 isPinned = isPinned,
                 isLocked = isLocked,
+                isPeeking = isPeeking,
                 onSourceBadgeClick = onSourceBadgeClick,
                 modifier = Modifier.fillMaxWidth(),
                 onLocateCurrentSong = onLocateCurrentSong
@@ -1486,6 +1496,7 @@ internal fun QueueHeader(
     sourceType: QueueSourceType = QueueSourceType.LIBRARY,
     isPinned: Boolean = false,
     isLocked: Boolean = false,
+    isPeeking: Boolean = false,
     onSourceBadgeClick: (() -> Unit)? = null,
     onLocateCurrentSong: () -> Unit = {},
     onClose: (() -> Unit)? = null
@@ -1514,7 +1525,9 @@ internal fun QueueHeader(
                     )
                     onLocateCurrentSong()
                 },
-                text = stringResource(R.string.presentation_batch_e_next_up),
+                text = stringResource(
+                    if (isPeeking) R.string.queue_header_peeking else R.string.presentation_batch_e_next_up
+                ),
                 style = MaterialTheme.typography.headlineLarge.copy(
                     fontFamily = RoundedSans,
                     fontWeight = FontWeight.SemiBold
@@ -1636,6 +1649,7 @@ internal fun QueueSourceBadge(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun QueuePeekBanner(
     queueTitle: String,
@@ -1648,12 +1662,12 @@ internal fun QueuePeekBanner(
     val colors = MaterialTheme.colorScheme
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(16.dp),
         color = QueueSemanticPalette.pinnedContainer().copy(alpha = 0.65f),
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -1677,39 +1691,78 @@ internal fun QueuePeekBanner(
                     modifier = Modifier.weight(1f),
                 )
             }
-            Row(
+            FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                itemVerticalAlignment = Alignment.CenterVertically,
             ) {
                 FilledTonalButton(
                     onClick = onResumeHere,
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    shape = CircleShape,
+                    modifier = Modifier.height(34.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = colors.tertiary,
+                        contentColor = colors.onTertiary,
+                    ),
                 ) {
+                    Icon(
+                        imageVector = Icons.Rounded.PlayArrow,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(Modifier.width(4.dp))
                     Text(
-                        text = stringResource(R.string.queue_peek_resume_here),
-                        style = MaterialTheme.typography.labelMedium,
+                        text = stringResource(R.string.queue_peek_resume_short),
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                        maxLines = 1,
+                        softWrap = false,
                     )
                 }
                 if (onLocateCursor != null) {
-                    TextButton(
+                    OutlinedButton(
                         onClick = onLocateCursor,
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                        shape = CircleShape,
+                        modifier = Modifier.height(34.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                     ) {
+                        Icon(
+                            imageVector = Icons.Rounded.MyLocation,
+                            contentDescription = null,
+                            modifier = Modifier.size(15.dp),
+                            tint = colors.onTertiaryContainer,
+                        )
+                        Spacer(Modifier.width(4.dp))
                         Text(
-                            text = stringResource(R.string.queue_peek_locate_cursor),
+                            text = stringResource(R.string.queue_peek_cursor_short),
                             style = MaterialTheme.typography.labelMedium,
                             color = colors.onTertiaryContainer,
+                            maxLines = 1,
+                            softWrap = false,
                         )
                     }
                 }
-                TextButton(
+                FilledTonalButton(
                     onClick = onBackToActive,
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                    shape = CircleShape,
+                    modifier = Modifier.height(34.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = colors.surfaceContainerHighest.copy(alpha = 0.9f),
+                        contentColor = colors.onSurface,
+                    ),
                 ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = null,
+                        modifier = Modifier.size(15.dp),
+                    )
+                    Spacer(Modifier.width(4.dp))
                     Text(
                         text = stringResource(R.string.queue_peek_back_to_active),
                         style = MaterialTheme.typography.labelMedium,
-                        color = colors.onTertiaryContainer,
+                        maxLines = 1,
+                        softWrap = false,
                     )
                 }
             }

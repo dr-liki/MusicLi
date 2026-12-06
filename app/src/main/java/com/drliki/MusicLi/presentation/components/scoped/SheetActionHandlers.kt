@@ -20,6 +20,7 @@ import kotlinx.coroutines.launch
 internal data class SheetActionHandlers(
     val openQueueSheet: () -> Unit,
     val animateQueueSheet: (Boolean) -> Unit,
+    val beginPlayerQueueDrag: () -> Unit,
     val beginQueueDrag: () -> Unit,
     val dragQueueBy: (Float) -> Unit,
     val endQueueDrag: (Float, Float) -> Unit,
@@ -48,10 +49,24 @@ internal fun rememberSheetActionHandlers(
     val playerViewModelState = rememberUpdatedState(playerViewModel)
 
     val openQueueSheet = remember {
-        { queueSheetControllerState.value.animate(true) }
+        {
+            playerViewModelState.value.closePeekQueue()
+            queueSheetControllerState.value.animate(true)
+        }
     }
     val animateQueueSheet = remember {
-        { expanded: Boolean -> queueSheetControllerState.value.animate(expanded) }
+        { expanded: Boolean ->
+            if (expanded) {
+                playerViewModelState.value.closePeekQueue()
+            }
+            queueSheetControllerState.value.animate(expanded)
+        }
+    }
+    val beginPlayerQueueDrag = remember {
+        {
+            playerViewModelState.value.closePeekQueue()
+            queueSheetControllerState.value.beginDrag()
+        }
     }
     val beginQueueDrag = remember {
         { queueSheetControllerState.value.beginDrag() }
@@ -145,6 +160,7 @@ internal fun rememberSheetActionHandlers(
     return SheetActionHandlers(
         openQueueSheet = openQueueSheet,
         animateQueueSheet = animateQueueSheet,
+        beginPlayerQueueDrag = beginPlayerQueueDrag,
         beginQueueDrag = beginQueueDrag,
         dragQueueBy = dragQueueBy,
         endQueueDrag = endQueueDrag,

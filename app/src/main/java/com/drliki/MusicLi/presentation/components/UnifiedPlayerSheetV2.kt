@@ -587,8 +587,13 @@ fun UnifiedPlayerSheetV2(
     )
     val isQueueTelemetryActive = showQueueSheet
 
+    var wasQueueSheetOpen by remember { mutableStateOf(false) }
     LaunchedEffect(showQueueSheet) {
         playerViewModel.updateQueueSheetVisibility(showQueueSheet)
+        if (wasQueueSheetOpen && !showQueueSheet && !isFoldableTwoPane) {
+            playerViewModel.closePeekQueue()
+        }
+        wasQueueSheetOpen = showQueueSheet
     }
     // Update underlying callbacks in the same composition commit as the sheet handlers. A Flow
     // handoff would leave folder back disabled until LibraryScreen's next recomposition.
@@ -865,7 +870,7 @@ fun UnifiedPlayerSheetV2(
                                 currentHorizontalPaddingStartPxProvider = currentHorizontalPaddingStartPxProvider,
                                 currentHorizontalPaddingEndPxProvider = currentHorizontalPaddingEndPxProvider,
                                 onShowQueueClicked = sheetActionHandlers.openQueueSheet,
-                                onQueueDragStart = sheetActionHandlers.beginQueueDrag,
+                                onQueueDragStart = sheetActionHandlers.beginPlayerQueueDrag,
                                 onQueueDrag = sheetActionHandlers.dragQueueBy,
                                 onQueueRelease = sheetActionHandlers.endQueueDrag,
                                 onSongInfoClick = { song -> sheetActionHandlers.onSelectedSongForInfoChange(song) }
@@ -888,7 +893,7 @@ fun UnifiedPlayerSheetV2(
                     isOutputConnecting = isOutputConnecting,
                     isFavorite = isFavorite,
                     onShowQueueClicked = sheetActionHandlers.openQueueSheet,
-                    onQueueDragStart = sheetActionHandlers.beginQueueDrag,
+                    onQueueDragStart = sheetActionHandlers.beginPlayerQueueDrag,
                     onQueueDrag = sheetActionHandlers.dragQueueBy,
                     onQueueRelease = sheetActionHandlers.endQueueDrag
                 )

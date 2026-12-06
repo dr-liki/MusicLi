@@ -537,5 +537,12 @@
     <string name="save_as_playlist">Save as playlist</string>
     <string name="cd_navigate_back">Navigate back</string>
     <string name="remove_from_queue">Remove from queue</string>
+    <string name="action_more_queue_options">More queue options</string>
+    <string name="queue_options_sheet_title">Queue options</string>
+    <string name="queue_header_peeking">Peeking queue</string>
+    <string name="queue_peek_resume_short">Resume</string>
+    <string name="queue_peek_cursor_short">Cursor</string>
+    <string name="queue_mode_copy">Copy to queue</string>
+    <string name="queue_mode_move">Move to queue</string>
 
 </resources>

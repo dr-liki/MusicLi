@@ -2,13 +2,11 @@ package com.drliki.MusicLi.presentation.components.queue
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -16,7 +14,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -35,11 +32,11 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -160,7 +157,7 @@ private fun HomeResumeQueueCard(
 
     Card(
         modifier = Modifier
-            .width(226.dp)
+            .width(276.dp)
             .clip(RoundedCornerShape(20.dp))
             .clickable(onClick = onClick),
         shape = RoundedCornerShape(20.dp),
@@ -175,58 +172,195 @@ private fun HomeResumeQueueCard(
     ) {
         Column(
             modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Box(contentAlignment = Alignment.BottomEnd) {
+                Box(modifier = Modifier.size(76.dp)) {
                     QueueArtworkCollage(
                         artworkUris = summary.artworkUris,
                         fallbackIcon = summary.sourceType.sourceIcon(),
-                        size = 50.dp,
-                        shape = RoundedCornerShape(14.dp),
+                        size = 76.dp,
+                        shape = RoundedCornerShape(16.dp),
                     )
-                    Surface(
-                        shape = CircleShape,
-                        color = colors.primary,
-                        shadowElevation = 2.dp,
-                        modifier = Modifier.padding(2.dp)
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(3.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.PlayArrow,
-                            contentDescription = null,
-                            tint = colors.onPrimary,
-                            modifier = Modifier
-                                .padding(3.dp)
-                                .size(12.dp),
-                        )
+                        FilledTonalIconButton(
+                            onClick = { menuExpanded = true },
+                            modifier = Modifier.size(30.dp),
+                            colors = IconButtonDefaults.filledTonalIconButtonColors(
+                                containerColor = colors.surfaceContainerHighest.copy(alpha = 0.94f),
+                                contentColor = colors.onSurface,
+                            ),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.MoreVert,
+                                contentDescription = stringResource(R.string.action_queue_options),
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = menuExpanded,
+                            onDismissRequest = { menuExpanded = false },
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.tile_resume_queue)) },
+                                leadingIcon = { Icon(Icons.Rounded.PlayArrow, null) },
+                                onClick = {
+                                    menuExpanded = false
+                                    onClick()
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.queue_badge_preview)) },
+                                leadingIcon = { Icon(Icons.Rounded.Visibility, null) },
+                                onClick = {
+                                    menuExpanded = false
+                                    onPeek()
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        stringResource(
+                                            if (summary.isPinned) R.string.action_unpin_queue else R.string.action_pin_queue
+                                        )
+                                    )
+                                },
+                                leadingIcon = { Icon(Icons.Rounded.PushPin, null) },
+                                onClick = {
+                                    menuExpanded = false
+                                    onTogglePin()
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        stringResource(
+                                            if (summary.isLocked) R.string.action_unlock_queue else R.string.action_lock_queue
+                                        )
+                                    )
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        if (summary.isLocked) Icons.Rounded.LockOpen else Icons.Rounded.Lock,
+                                        null
+                                    )
+                                },
+                                onClick = {
+                                    menuExpanded = false
+                                    onToggleLock()
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = stringResource(R.string.action_delete_queue),
+                                        color = colors.error
+                                    )
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        Icons.Rounded.DeleteOutline,
+                                        null,
+                                        tint = colors.error
+                                    )
+                                },
+                                onClick = {
+                                    menuExpanded = false
+                                    onDelete()
+                                },
+                            )
+                        }
                     }
                 }
                 Column(
                     modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
+                    // Line 1: Queue source + compact Pin / Lock / Cloud / Speed icons
                     Row(
+                        modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        Icon(
-                            imageVector = summary.sourceType.sourceIcon(),
-                            contentDescription = null,
-                            tint = colors.primary,
-                            modifier = Modifier.size(13.dp),
-                        )
-                        Text(
-                            text = summary.sourceType.displayLabel,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = colors.primary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Icon(
+                                imageVector = summary.sourceType.sourceIcon(),
+                                contentDescription = null,
+                                tint = colors.primary,
+                                modifier = Modifier.size(13.dp),
+                            )
+                            Text(
+                                text = summary.sourceType.displayLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colors.primary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        if (summary.isPinned || summary.isLocked || isCloudSource || speedLabel != null) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                if (summary.isPinned) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.PushPin,
+                                        contentDescription = stringResource(R.string.queue_badge_pinned),
+                                        tint = QueueSemanticPalette.pinnedTint(),
+                                        modifier = Modifier.size(12.dp),
+                                    )
+                                }
+                                if (summary.isLocked) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Lock,
+                                        contentDescription = stringResource(R.string.cd_queue_locked),
+                                        tint = QueueSemanticPalette.lockedTint(),
+                                        modifier = Modifier.size(12.dp),
+                                    )
+                                }
+                                if (isCloudSource) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Cloud,
+                                        contentDescription = stringResource(R.string.queue_badge_cloud),
+                                        tint = QueueSemanticPalette.cloudTint(),
+                                        modifier = Modifier.size(12.dp),
+                                    )
+                                }
+                                if (speedLabel != null) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Speed,
+                                            contentDescription = null,
+                                            tint = colors.onSurfaceVariant,
+                                            modifier = Modifier.size(12.dp),
+                                        )
+                                        Text(
+                                            text = speedLabel,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = colors.onSurfaceVariant,
+                                            maxLines = 1,
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
+                    // Line 2: Queue name (Bold)
                     Text(
                         text = summary.title.ifBlank { stringResource(R.string.queue_title) },
                         style = MaterialTheme.typography.titleSmall.copy(
@@ -237,156 +371,28 @@ private fun HomeResumeQueueCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                }
-                Box {
-                    IconButton(
-                        onClick = { menuExpanded = true },
-                        modifier = Modifier.size(40.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.MoreVert,
-                            contentDescription = stringResource(R.string.action_queue_options),
-                            tint = colors.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
-                    DropdownMenu(
-                        expanded = menuExpanded,
-                        onDismissRequest = { menuExpanded = false },
-                    ) {
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.tile_resume_queue)) },
-                            leadingIcon = { Icon(Icons.Rounded.PlayArrow, null) },
-                            onClick = {
-                                menuExpanded = false
-                                onClick()
-                            },
-                        )
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.queue_badge_preview)) },
-                            leadingIcon = { Icon(Icons.Rounded.Visibility, null) },
-                            onClick = {
-                                menuExpanded = false
-                                onPeek()
-                            },
-                        )
-                        DropdownMenuItem(
-                            text = {
-                                Text(
-                                    stringResource(
-                                        if (summary.isPinned) R.string.action_unpin_queue else R.string.action_pin_queue
-                                    )
-                                )
-                            },
-                            leadingIcon = { Icon(Icons.Rounded.PushPin, null) },
-                            onClick = {
-                                menuExpanded = false
-                                onTogglePin()
-                            },
-                        )
-                        DropdownMenuItem(
-                            text = {
-                                Text(
-                                    stringResource(
-                                        if (summary.isLocked) R.string.action_unlock_queue else R.string.action_lock_queue
-                                    )
-                                )
-                            },
-                            leadingIcon = {
-                                Icon(
-                                    if (summary.isLocked) Icons.Rounded.LockOpen else Icons.Rounded.Lock,
-                                    null
-                                )
-                            },
-                            onClick = {
-                                menuExpanded = false
-                                onToggleLock()
-                            },
-                        )
-                        DropdownMenuItem(
-                            text = {
-                                Text(
-                                    text = stringResource(R.string.action_delete_queue),
-                                    color = colors.error
-                                )
-                            },
-                            leadingIcon = {
-                                Icon(
-                                    Icons.Rounded.DeleteOutline,
-                                    null,
-                                    tint = colors.error
-                                )
-                            },
-                            onClick = {
-                                menuExpanded = false
-                                onDelete()
-                            },
-                        )
-                    }
-                }
-            }
-
-            Text(
-                text = summary.currentTitle?.takeIf { it.isNotBlank() } ?: formatQueueCursorLine(summary),
-                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                color = colors.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-
-            val trackLine = stringResource(
-                R.string.home_resume_queue_track_progress,
-                summary.safeCurrentIndex + 1,
-                summary.trackCount
-            )
-            val remaining = formatQueueRemainingSummary(summary)
-            val relative = formatRelativeQueueTime(summary.lastPlayedAtMs)
-            Text(
-                text = if (relative.isNotBlank()) "$trackLine • $remaining • $relative" else "$trackLine • $remaining",
-                style = MaterialTheme.typography.labelSmall,
-                color = colors.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-
-            if (summary.isPinned || summary.isLocked || isCloudSource || speedLabel != null) {
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (summary.isPinned) {
-                        QueueSemanticBadge(
-                            label = stringResource(R.string.queue_badge_pinned),
-                            containerColor = QueueSemanticPalette.pinnedContainer(),
-                            contentColor = QueueSemanticPalette.pinnedContent(),
-                            icon = Icons.Rounded.PushPin,
-                        )
-                    }
-                    if (summary.isLocked) {
-                        QueueSemanticBadge(
-                            label = stringResource(R.string.queue_badge_locked),
-                            containerColor = QueueSemanticPalette.lockedContainer(),
-                            contentColor = QueueSemanticPalette.lockedContent(),
-                            icon = Icons.Rounded.Lock,
-                        )
-                    }
-                    if (isCloudSource) {
-                        QueueSemanticBadge(
-                            label = stringResource(R.string.queue_badge_cloud),
-                            containerColor = QueueSemanticPalette.cloudContainer(),
-                            contentColor = QueueSemanticPalette.cloudContent(),
-                            icon = Icons.Rounded.Cloud,
-                        )
-                    }
-                    if (speedLabel != null) {
-                        QueueSemanticBadge(
-                            label = speedLabel,
-                            containerColor = colors.surfaceContainerHighest,
-                            contentColor = colors.onSurfaceVariant,
-                            icon = Icons.Rounded.Speed,
-                        )
-                    }
+                    // Line 3: Song name
+                    Text(
+                        text = summary.currentTitle?.takeIf { it.isNotBlank() } ?: formatQueueCursorLine(summary),
+                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                        color = colors.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    // Line 4: Track number & duration details
+                    val trackLine = stringResource(
+                        R.string.home_resume_queue_track_progress,
+                        summary.safeCurrentIndex + 1,
+                        summary.trackCount
+                    )
+                    val remaining = formatQueueRemainingSummary(summary)
+                    Text(
+                        text = "$trackLine • $remaining",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
 
