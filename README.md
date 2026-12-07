@@ -5,7 +5,7 @@
 <h1 align="center">MusicLi</h1>
 
 <p align="center">
-  A Local-first beautiful Material 3 Expressive Android music player with Musicolet-style multi-queue playback, Chromecast output, self-hosted and HQ song streaming and downloads, home resume queues and discover carousel, in-player music video playback, and multi-provider synced lyrics lookup with bulk auto-embed support.
+  A Local-first beautiful Android music player with self-hosted and Jio-Saavn song streaming and downloads,  in-player Youtube music video playback, Multiple queues, home discover carousel and horizontal play queue, multi-provider synced lyrics lookup and bulk auto lyrics embed and download support.
 </p>
 
 <p align="center">
