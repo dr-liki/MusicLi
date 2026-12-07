@@ -1,7 +1,7 @@
 # Queue UI Components (`presentation/components/queue`)
 
 ## Overview
-Jetpack Compose components for Musicolet-style Multi-Queue discovery, Home resume cards, queue switching, contextual multi-queue routing, and queue management dialogs under `com.drliki.MusicLi.presentation.components.queue`.
+Jetpack Compose components for Multi-Queue discovery, Home resume cards, queue switching, contextual multi-queue routing, and queue management dialogs under `com.drliki.MusicLi.presentation.components.queue`.
 
 ## Interface
 - `[HomeResumeQueuesSection.kt:HomeResumeQueuesSection]`: Horizontal Home shelf displaying non-active resumable queues (`304.dp` cards with right-aligned `86.dp` artwork collage, bottom-right `⋮` options button, queue source icon + lock/pin/cloud/speed badges, bold queue title, track title, track cursor/remaining duration summary, and progress bar).
