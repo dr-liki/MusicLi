@@ -5,7 +5,7 @@
 <h1 align="center">MusicLi</h1>
 
 <p align="center">
-  A Local-first beautiful Android music player with self-hosted and Jio-Saavn song streaming and downloads,  in-player Youtube music video playback, Multiple queues, home discover carousel and horizontal play queue, multi-provider synced lyrics lookup and bulk auto lyrics embed and download support.
+ A Local-first beautiful Android music player with self-hosted and Jio-Saavn song streaming and downloads,  in-player Youtube music video playback, Multiple queues, home discover carousel and horizontal play queue, multi-provider synced lyrics lookup and bulk auto lyrics embed and download, cast and Android-auto support.
 </p>
 
 <p align="center">
