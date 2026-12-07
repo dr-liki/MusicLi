@@ -39,7 +39,7 @@ The app works **100% offline by default**. No ads, no analytics, and no telemetr
 
 ### Material 3 Expressive UI & Personalization
 - **Dynamic Design System**: Adaptive Material 3 Expressive interface with album-art dynamic palettes, AMOLED, light, and dark themes, custom display/interface typography, blur effects, and high-refresh-rate controls.
-- **Home, Saved Queues & Discovery Surfaces**: Bold `RoundedSans` **MusicLi** Home branding, endless circular Home Discover carousel, modern **Resume queues** card shelf (right-aligned album art & 3-dot actions with remaining duration progress bar), dedicated **Saved Queues** library with tablet two-pane **Preview** & Edit mode, Quick Settings **Resume Queue** tile with in-shade Queue Picker, and Glance home widgets with clickable Queue Switcher badges & Saved Queues chips.
+- **Home, Saved Queues & Discovery Surfaces**: Endless **circular Home Discover carousel**, **Horizontal play** queue, modern **Resume queues** card shelf (right-aligned album art & 3-dot actions with remaining duration progress bar), dedicated **Saved Queues** library with tablet two-pane **Preview** & Edit mode, Quick Settings **Resume Queue** tile with in-shade Queue Picker, and Glance home widgets with clickable Queue Switcher badges & Saved Queues chips.
 
 ### Playback, Multi-Queue & Connected Devices
 - **Media3 + FFmpeg & Bit-Perfect Output**: Hardware and Jellyfin FFmpeg decoding for `MP3`, `FLAC`, `AAC`, `OGG`, `WAV`, `M4A`, plus gapless playback, crossfade, custom track transitions, USB DAC bit-perfect output (Android 14+), and external audio file opening.
@@ -60,7 +60,7 @@ The app works **100% offline by default**. No ads, no analytics, and no telemetr
 
 ### Explore, Synced Video & Self-Hosted Cloud
 - **Explore Catalog & Offline Downloads**: Browse & Discover 2×2 categories (*New Releases*, *Charts*, *Playlists*, *Artists*), pull-to-refresh rotating feeds, streaming playback with direct artist navigation, and offline M4A + `.lrc` downloads with automatic Title-Cased language genre tagging.
-- **Synced Cover Videos**: Synced YouTube cover-video player with SponsorBlock intro-offset alignment, selectable stream quality, automatic and manual YouTube video matching, clear rate-limit/offline prompts, and fullscreen orientation lock.
+- **Synced Cover Videos**: Synced **YouTube cover-video** player with SponsorBlock intro-offset alignment, selectable stream quality, automatic and manual YouTube video matching, clear rate-limit/offline prompts, and fullscreen orientation lock.
 - **Self-Hosted Servers & Enrichment**: **Navidrome / Subsonic** and **Jellyfin** account login, multi-library sync, streaming, and offline downloads; optional **ListenBrainz** scrobbling, **MusicBrainz** metadata matching, and **Deezer** artist portrait caching.
 
 ### Overview Matrix
