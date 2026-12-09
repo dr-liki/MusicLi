@@ -89,8 +89,7 @@ fun AppNavigation(
     navController: NavHostController,
     paddingValues: PaddingValues,
     userPreferencesRepository: UserPreferencesRepository,
-    onSearchBarActiveChange: (Boolean) -> Unit,
-    onOpenSidebar: () -> Unit
+    onSearchBarActiveChange: (Boolean) -> Unit
 ) {
     var startDestination by remember { mutableStateOf<String?>(null) }
 
@@ -141,8 +140,7 @@ fun AppNavigation(
                         navController = navController, 
                         paddingValuesParent = paddingValues, 
                         playerViewModel = playerViewModel,
-                        onOpenSidebar = onOpenSidebar
-                    )
+                        )
                 }
             }
             composable(
@@ -824,7 +822,6 @@ fun AppNavigation(
                 AudioBookmarksScreen(
                     navController = navController,
                     playerViewModel = playerViewModel,
-                    onOpenSidebar = onOpenSidebar
                 )
             }
             composable(

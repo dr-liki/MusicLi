@@ -1,17 +1,32 @@
 <svg width="512" height="512" viewBox="0 0 512 512" fill="none" xmlns="http://www.w3.org/2000/svg">
   <defs>
-    <linearGradient id="mintGrad" x1="140" y1="130" x2="360" y2="390" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#3EF5A4"/>
-      <stop offset="100%" stop-color="#48B85A"/>
+    <radialGradient id="boneBg" cx="256" cy="220" r="260" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F6F3EA"/>
+      <stop offset="60%" stop-color="#EDE9DC"/>
+      <stop offset="100%" stop-color="#E2DDD0"/>
+    </radialGradient>
+    <linearGradient id="bottleGrad" x1="205.26" y1="165.72" x2="368.64" y2="346.28" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1B6449"/>
+      <stop offset="50%" stop-color="#0E4732"/>
+      <stop offset="100%" stop-color="#06281C"/>
+    </linearGradient>
+    <radialGradient id="bottleHalo" cx="254.81" cy="256" r="69.93" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1F6B50" stop-opacity="0.75"/>
+      <stop offset="72%" stop-color="#185B43" stop-opacity="0.45"/>
+      <stop offset="100%" stop-color="#185B43" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="vermilionDot" x1="292.74" y1="210.96" x2="308.15" y2="233.48" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F25D49"/>
+      <stop offset="100%" stop-color="#DD3D28"/>
     </linearGradient>
     <clipPath id="triClip">
-      <path d="M 155.69,183.39 Q 154.80,132.80 199.89,155.77 L 342.91,228.63 Q 388.00,251.60 344.17,276.89 L 203.03,358.31 Q 159.20,383.60 158.31,333.01 Z"/>
+      <path d="M 184.60,176.21 Q 184.60,135.11 220.56,155.02 Q 297.76,188.96 367.00,236.09 Q 402.96,256.00 367.00,275.91 Q 297.76,323.04 220.56,356.98 Q 184.60,376.89 184.60,335.79 Q 176.90,256.00 184.60,176.21 Z"/>
     </clipPath>
   </defs>
-  <circle cx="256" cy="256" r="240" fill="#F0FFEA"/>
-  <path d="M 155.69,183.39 Q 154.80,132.80 199.89,155.77 L 342.91,228.63 Q 388.00,251.60 344.17,276.89 L 203.03,358.31 Q 159.20,383.60 158.31,333.01 Z" fill="url(#mintGrad)"/>
-  <circle cx="258.20" cy="260.40" r="63.80" fill="#CCF8D9" clip-path="url(#triClip)"/>
-  <path d="M 198.8,302.2 L 198.8,218.6 L 247.2,273.6 L 300.0,179.0 L 300.0,304.4" fill="none" stroke="#254A27" stroke-width="29.92" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M 300.0,179.0 L 337.4,207.6" fill="none" stroke="#254A27" stroke-width="27.52" stroke-linecap="round" stroke-linejoin="round"/>
-  <circle cx="282.4" cy="306.6" r="31.9" fill="#254A27"/>
+  <circle cx="256" cy="256" r="240" fill="url(#boneBg)"/>
+  <circle cx="256" cy="256" r="218" fill="#E3DED2" opacity="0.55"/>
+  <path d="M 184.60,176.21 Q 184.60,135.11 220.56,155.02 Q 297.76,188.96 367.00,236.09 Q 402.96,256.00 367.00,275.91 Q 297.76,323.04 220.56,356.98 Q 184.60,376.89 184.60,335.79 Q 176.90,256.00 184.60,176.21 Z" fill="url(#bottleGrad)"/>
+  <circle cx="254.81" cy="256" r="69.93" fill="url(#bottleHalo)" clip-path="url(#triClip)"/>
+  <path d="M 201.19,218.37 A 7.41,7.41 0 1,1 216.00,218.37 L 216.00,293.63 A 7.41,7.41 0 1,1 201.19,293.63 Z M 224.30,252.74 A 7.41,7.41 0 1,1 239.11,252.74 L 239.11,293.63 A 7.41,7.41 0 1,1 224.30,293.63 Z M 247.41,218.37 A 7.41,7.41 0 1,1 262.22,218.37 L 262.22,293.63 A 7.41,7.41 0 1,1 247.41,293.63 Z M 270.52,218.37 A 7.41,7.41 0 1,1 285.33,218.37 L 285.33,293.63 A 7.41,7.41 0 1,1 270.52,293.63 Z M 293.63,252.74 A 7.41,7.41 0 1,1 308.44,252.74 L 308.44,293.63 A 7.41,7.41 0 1,1 293.63,293.63 Z" fill="#F7F4EC"/>
+  <path d="M 293.63,218.37 A 7.41,7.41 0 1,1 308.44,218.37 L 308.44,226.07 A 7.41,7.41 0 1,1 293.63,226.07 Z" fill="url(#vermilionDot)"/>
 </svg>

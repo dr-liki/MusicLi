@@ -30,8 +30,6 @@ import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -59,7 +57,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.CircularWavyProgressIndicator
-import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBarDefaults
@@ -67,7 +64,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
-import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -78,7 +74,6 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.setValue
@@ -117,7 +112,6 @@ import com.google.common.util.concurrent.MoreExecutors
 import com.drliki.MusicLi.data.preferences.AppThemeMode
 import com.drliki.MusicLi.data.preferences.NavBarStyle
 import com.drliki.MusicLi.data.preferences.sanitizeNavBarCornerRadius
-import com.drliki.MusicLi.data.preferences.SidebarShortcutKeys
 import com.drliki.MusicLi.data.preferences.ThemePreferencesRepository
 import com.drliki.MusicLi.data.preferences.ThemePreset
 import com.drliki.MusicLi.data.preferences.InterfaceAppearance
@@ -126,10 +120,8 @@ import com.drliki.MusicLi.data.service.MusicService
 import com.drliki.MusicLi.data.worker.SyncManager
 import com.drliki.MusicLi.data.worker.SyncProgress
 import com.drliki.MusicLi.presentation.components.AllFilesAccessDialog
-import com.drliki.MusicLi.presentation.components.AppSidebarDrawer
 import com.drliki.MusicLi.presentation.components.CrashReportDialog
 import com.drliki.MusicLi.presentation.components.DismissUndoBar
-import com.drliki.MusicLi.presentation.components.DrawerDestination
 import com.drliki.MusicLi.presentation.components.MiniPlayerBottomSpacer
 import com.drliki.MusicLi.presentation.components.MiniPlayerHeight
 import com.drliki.MusicLi.presentation.components.PlayerInternalNavigationBar
@@ -880,9 +872,6 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
-        val scope = rememberCoroutineScope()
-
         LaunchedEffect(userPreferencesRepository) {
             userPreferencesRepository.clearDeprecatedPlayerSheetPreference()
         }
@@ -902,52 +891,7 @@ class MainActivity : ComponentActivity() {
             LocalHapticFeedback provides scopedHapticFeedback,
             LocalShowScrollbar provides showScrollbar
         ) {
-            val sidebarShortcuts by userPreferencesRepository.sidebarShortcutsFlow
-                .collectAsStateWithLifecycle(initialValue = SidebarShortcutKeys.DEFAULT)
             val queuesNavigationMode by playerViewModel.queuesNavigationMode.collectAsStateWithLifecycle()
-            AppSidebarDrawer(
-                drawerState = drawerState,
-                selectedRoute = currentRoute ?: Screen.Home.route,
-                enabledShortcuts = sidebarShortcuts,
-                exploreEnabled = exploreEnabled,
-                onShortcutsChanged = { shortcuts ->
-                    scope.launch { userPreferencesRepository.setSidebarShortcuts(shortcuts) }
-                },
-                onDestinationSelected = { destination ->
-                    scope.launch {
-                        drawerState.animateTo(
-                            targetValue = DrawerValue.Closed,
-                            anim = spring(
-                                dampingRatio = Spring.DampingRatioNoBouncy,
-                                stiffness = Spring.StiffnessMediumLow
-                            )
-                        )
-                    }
-                    when (destination) {
-                        DrawerDestination.Home -> navController.navigateSafely(Screen.Home.route) {
-                            popUpTo(Screen.Home.route) { inclusive = true }
-                        }
-                        DrawerDestination.Explore -> navController.navigateSafely(Screen.Explore.route) {
-                            popUpTo(Screen.Home.route) { saveState = true }
-                            launchSingleTop = true
-                            restoreState = true
-                        }
-                        DrawerDestination.Queues -> {
-                            if (queuesNavigationMode == com.drliki.MusicLi.data.model.QueuesNavigationMode.DEDICATED_SCREEN) {
-                                navController.navigateSafely(Screen.Queues.route) {
-                                    launchSingleTop = true
-                                }
-                            } else {
-                                playerViewModel.openQueueSwitcher()
-                            }
-                        }
-                        DrawerDestination.Stats -> navController.navigateSafely(Screen.Stats.route)
-                        DrawerDestination.Equalizer -> navController.navigateSafely(Screen.Equalizer.route)
-                        DrawerDestination.Bookmarks -> navController.navigateSafely(Screen.AudioBookmarks.route)
-                        DrawerDestination.Settings -> navController.navigateSafely(Screen.Settings.route)
-                    }
-                }
-        ) {
             val railVisible = useNavigationRail && !shouldHideNavigationBar
             val animatedRailContentCornerRadius by animateDpAsState(
                 targetValue = if (railVisible) navBarCornerRadius.dp else 0.dp,
@@ -1094,17 +1038,6 @@ class MainActivity : ComponentActivity() {
                             paddingValues = innerPadding,
                             userPreferencesRepository = userPreferencesRepository,
                             onSearchBarActiveChange = { isSearchBarActive = it },
-                            onOpenSidebar = {
-                                scope.launch {
-                                    drawerState.animateTo(
-                                        targetValue = DrawerValue.Open,
-                                        anim = spring(
-                                            dampingRatio = Spring.DampingRatioNoBouncy,
-                                            stiffness = Spring.StiffnessMediumLow
-                                        )
-                                    )
-                                }
-                            }
                         )
 
                         val dismissUndoBarSlice by remember {
@@ -1322,7 +1255,6 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
-        }
         }
     }
 

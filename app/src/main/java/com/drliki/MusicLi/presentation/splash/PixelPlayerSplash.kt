@@ -239,12 +239,16 @@ fun PixelPlayerSplash(
         }) {
             val color = glyphColor.copy(alpha = glyphColor.alpha * emblemAlpha)
             drawPath(glyph.body, color)
-            withTransform({
-                translate(0f, -glyph.noteLift * beat)
-                rotate(-12f * beat, pivot = glyph.notePivot)
-                scale(1f + 0.22f * beat, 1f + 0.22f * beat, pivot = glyph.notePivot)
-            }) {
-                drawPath(glyph.note, color)
+            if (beat > 0f) {
+                val dotAlpha = (beat * 1.6f).coerceIn(0f, 1f) * emblemAlpha
+                val dotColor = androidx.compose.ui.graphics.Color(0xFFE54330).copy(alpha = dotAlpha)
+                withTransform({
+                    translate(0f, -glyph.noteLift * beat)
+                    rotate(-12f * beat, pivot = glyph.notePivot)
+                    scale(1f + 0.22f * beat, 1f + 0.22f * beat, pivot = glyph.notePivot)
+                }) {
+                    drawPath(glyph.note, dotColor)
+                }
             }
         }
     }
@@ -337,7 +341,19 @@ private fun collectPaths(
     for (node in group) {
         when (node) {
             is VectorGroup -> collectPaths(node, matrix, out)
-            is VectorPath -> out += node.pathData.toPath().asAndroidPath().apply { transform(matrix) }
+            is VectorPath -> {
+                val composePath = node.pathData.toPath().apply {
+                    fillType = node.pathFillType
+                }
+                out += composePath.asAndroidPath().apply {
+                    fillType = if (node.pathFillType == androidx.compose.ui.graphics.PathFillType.EvenOdd) {
+                        android.graphics.Path.FillType.EVEN_ODD
+                    } else {
+                        android.graphics.Path.FillType.WINDING
+                    }
+                    transform(matrix)
+                }
+            }
         }
     }
 }

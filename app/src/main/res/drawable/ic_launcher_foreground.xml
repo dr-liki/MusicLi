@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="432"
+    android:viewportHeight="432">
+  <group>
+    <clip-path android:pathData="M 155.76,148.68 Q 155.76,114.00 186.10,130.80 Q 251.23,159.43 309.66,199.20 Q 340.00,216.00 309.66,232.80 Q 251.23,272.57 186.10,301.20 Q 155.76,318.00 155.76,283.32 Q 149.26,216.00 155.76,148.68 Z"/>
+    <path android:pathData="M 155.76,148.68 Q 155.76,114.00 186.10,130.80 Q 251.23,159.43 309.66,199.20 Q 340.00,216.00 309.66,232.80 Q 251.23,272.57 186.10,301.20 Q 155.76,318.00 155.76,283.32 Q 149.26,216.00 155.76,148.68 Z">
+      <aapt:attr name="android:fillColor">
+        <gradient
+            android:type="linear"
+            android:startX="173.19"
+            android:startY="139.83"
+            android:endX="311.04"
+            android:endY="292.17">
+          <item android:offset="0" android:color="#FF1B6449"/>
+          <item android:offset="0.50" android:color="#FF0E4732"/>
+          <item android:offset="1" android:color="#FF06281C"/>
+        </gradient>
+      </aapt:attr>
+    </path>
+    <path android:pathData="M 215,157 A 59,59 0 1,0 215,275 A 59,59 0 1,0 215,157 Z">
+      <aapt:attr name="android:fillColor">
+        <gradient
+            android:type="radial"
+            android:centerX="215"
+            android:centerY="216"
+            android:gradientRadius="59">
+          <item android:offset="0" android:color="#BF1F6B50"/>
+          <item android:offset="0.72" android:color="#78185B43"/>
+          <item android:offset="1" android:color="#00185B43"/>
+        </gradient>
+      </aapt:attr>
+    </path>
+  </group>
+  <path
+      android:fillColor="#FFF7F4EC"
+      android:pathData="M 169.75,184.25 A 6.25,6.25 0 1,1 182.25,184.25 L 182.25,247.75 A 6.25,6.25 0 1,1 169.75,247.75 Z M 189.25,213.25 A 6.25,6.25 0 1,1 201.75,213.25 L 201.75,247.75 A 6.25,6.25 0 1,1 189.25,247.75 Z M 208.75,184.25 A 6.25,6.25 0 1,1 221.25,184.25 L 221.25,247.75 A 6.25,6.25 0 1,1 208.75,247.75 Z M 228.25,184.25 A 6.25,6.25 0 1,1 240.75,184.25 L 240.75,247.75 A 6.25,6.25 0 1,1 228.25,247.75 Z M 247.75,213.25 A 6.25,6.25 0 1,1 260.25,213.25 L 260.25,247.75 A 6.25,6.25 0 1,1 247.75,247.75 Z"/>
+  <path android:pathData="M 247.75,184.25 A 6.25,6.25 0 1,1 260.25,184.25 L 260.25,190.75 A 6.25,6.25 0 1,1 247.75,190.75 Z">
+    <aapt:attr name="android:fillColor">
+      <gradient
+          android:type="linear"
+          android:startX="247"
+          android:startY="178"
+          android:endX="260"
+          android:endY="197">
+        <item android:offset="0" android:color="#FFF25D49"/>
+        <item android:offset="1" android:color="#FFDD3D28"/>
+      </gradient>
+    </aapt:attr>
+  </path>
+</vector>

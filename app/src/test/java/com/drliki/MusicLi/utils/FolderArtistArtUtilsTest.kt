@@ -1,10 +1,12 @@
 package com.drliki.MusicLi.utils
 
 import java.io.File
+import java.nio.file.FileSystemException
 import java.nio.file.Files
 import java.nio.file.Path
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assumptions
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 
@@ -93,9 +95,35 @@ class FolderArtistArtUtilsTest {
     fun `rejects portrait symlinks escaping the inspected directory`() {
         val album = directory("Music/Artist/Album")
         val outside = root.resolve("private.jpg").toFile().apply { writeText("image") }
-        Files.createSymbolicLink(album.parentFile!!.resolve("artist.jpg").toPath(), outside.toPath())
+        val linkPath = album.parentFile!!.resolve("artist.jpg").toPath()
+        try {
+            Files.createSymbolicLink(linkPath, outside.toPath())
+        } catch (e: FileSystemException) {
+            Assumptions.abort<Unit>("Symbolic link creation requires elevated privileges: ${e.message}")
+        } catch (e: UnsupportedOperationException) {
+            Assumptions.abort<Unit>("Symbolic links are unsupported in this environment: ${e.message}")
+        }
 
         assertNull(findImage(album, artistName = "Artist"))
+    }
+
+    @Test
+    fun `rejects portrait candidates resolving outside the inspected directory`() {
+        val album = directory("Music/Artist/Album")
+        val artistDir = album.parentFile!!
+        val candidate = artistDir.resolve("artist.jpg").apply { writeText("image") }
+        val outside = root.resolve("private.jpg").toFile().apply { writeText("image") }
+
+        val resolved = FolderArtistArtUtils.findArtistImage(
+            audioDirectoryPaths = listOf(album.absolutePath),
+            artistName = "Artist",
+            isUsableArtwork = { it.readText() == "image" },
+            resolveCanonicalFile = { file ->
+                if (file == candidate) outside.canonicalFile else file.canonicalFile
+            }
+        )
+
+        assertNull(resolved)
     }
 
     @Test

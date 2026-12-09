@@ -4,7 +4,7 @@
 Defines the Compose Navigation graph, strongly-typed route definitions, lifecycle- and graph-guarded `NavController` extensions, bottom-tab root ordering helpers, transition specs, and player-sheet back-press coordination under `presentation.navigation`.
 
 ## Interface
-- `[AppNavigation.kt:AppNavigation]`: `@Composable fun AppNavigation(playerViewModel: PlayerViewModel, navController: NavHostController, paddingValues: PaddingValues, userPreferencesRepository: UserPreferencesRepository, onSearchBarActiveChange: (Boolean) -> Unit, onOpenSidebar: () -> Unit)`.
+- `[AppNavigation.kt:AppNavigation]`: `@Composable fun AppNavigation(playerViewModel: PlayerViewModel, navController: NavHostController, paddingValues: PaddingValues, userPreferencesRepository: UserPreferencesRepository, onSearchBarActiveChange: (Boolean) -> Unit)`.
 - `[MainRootRoutes.kt:isMainRootRoute]`, `[MainRootRoutes.kt:mainRootRouteIndex]`: `internal fun isMainRootRoute(route: String?): Boolean`, `internal fun mainRootRouteIndex(route: String?): Int?`.
 - `[NavControllerExtensions.kt:navigateSafely]`: `fun NavController.navigateSafely(route: String): Boolean` and `fun NavController.navigateSafely(route: String, builder: NavOptionsBuilder.() -> Unit): Boolean`.
 - `[NavControllerExtensions.kt:navigateSafelyReplacing]`: `fun NavController.navigateSafelyReplacing(route: String, patternToPop: String, builder: NavOptionsBuilder.() -> Unit = {}): Boolean`.

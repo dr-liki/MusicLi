@@ -12,6 +12,18 @@ internal object FolderArtistArtUtils {
         audioDirectoryPaths: List<String>,
         artistName: String,
         isUsableArtwork: (File) -> Boolean = AlbumArtUtils::isUsableExternalArtwork
+    ): File? = findArtistImage(
+        audioDirectoryPaths = audioDirectoryPaths,
+        artistName = artistName,
+        isUsableArtwork = isUsableArtwork,
+        resolveCanonicalFile = { it.canonicalFile }
+    )
+
+    internal fun findArtistImage(
+        audioDirectoryPaths: List<String>,
+        artistName: String,
+        isUsableArtwork: (File) -> Boolean = AlbumArtUtils::isUsableExternalArtwork,
+        resolveCanonicalFile: (File) -> File
     ): File? {
         val normalizedArtistName = normalizeName(artistName)
         val visited = mutableSetOf<String>()
@@ -38,7 +50,7 @@ internal object FolderArtistArtUtils {
                 }.getOrNull().orEmpty()
 
                 for (candidate in candidates) {
-                    val image = runCatching { candidate.canonicalFile }.getOrNull() ?: continue
+                    val image = runCatching { resolveCanonicalFile(candidate) }.getOrNull() ?: continue
                     // A portrait symlink must not escape the directory being inspected.
                     if (image.parentFile != directory || !image.isFile || !image.canRead()) continue
                     if (runCatching { isUsableArtwork(image) }.getOrDefault(false)) return image

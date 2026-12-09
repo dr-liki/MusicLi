@@ -11,7 +11,7 @@ Implements the animated Compose splash screen overlay (`PixelPlayerSplash`) unde
 - `[PixelPlayerSplash.kt:PixelPlayerSplash]`: Applies `CompositingStrategy.Offscreen` on the `Canvas` `graphicsLayer` so `BlendMode.Clear` punches a transparent circular reveal without corrupting underlying content; skips halo/container/glyph drawing when `emblemAlpha <= 0f`.
 - `[PixelPlayerSplash.kt:PixelPlayerSplash]`: Intercepts and consumes all pointer changes on `PointerEventPass.Initial` and clears accessibility semantics with `clearAndSetSemantics { }` while composed.
 - `[PixelPlayerSplash.kt:drawMorph]`: Returns early when `diameter <= 0f` and coerces the morph chain index to `0..chain.lastIndex` and fraction to `0f..1f`.
-- `[PixelPlayerSplash.kt:rememberSplashGlyph]`: Assumes `R.drawable.splash_icon` flattens into non-empty paths where `paths.first()` is the body and `paths.last()` is the note.
+- `[PixelPlayerSplash.kt:rememberSplashGlyph]`: Assumes `R.drawable.splash_icon` flattens into non-empty paths where `paths.first()` is the body (preserving `PathFillType.EvenOdd`) and `paths.last()` is the peak-dot note pulsed in Vermilion (`#E54330`) while `noteBeat > 0f`.
 
 ## Side Effects
 - `[PixelPlayerSplash.kt:PixelPlayerSplash]`: Launches `LaunchedEffect(Unit)` animations (`blend`, `enter`, `settle`, `spin`, `morph`, `noteBeat`, `emblemBeat`, `reveal`) and invokes `currentOnFinished()`; runs an infinite `pointerInput(Unit)` loop consuming pointer events; reads Android resources (`R.drawable.splash_icon`, `R.color.splash_background`, `R.color.splash_glyph`).
