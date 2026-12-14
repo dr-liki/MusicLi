@@ -502,6 +502,11 @@ Backslash (\) can be used to escape character delimiters.</string>
         <item>Backup, restore, and setup events can no longer be lost during screen rotation.</item>
         <item>Spring cleaning: dead code removed, deprecated APIs migrated, and dependencies updated.</item>
     </string-array>
+    <string-array name="presentation_batch_g_changelog_v166_fixed">
+        <item>Fixed Song Info and multi-selection bottom sheet crashes caused by intrinsic measurements on scrolling marquee labels.</item>
+        <item>Fixed Sequential Play Next to keep stacking tracks one after another across song transitions, queue edits, and drag-reordering rather than inserting immediately after the current track.</item>
+        <item>Kept original Next and Play next button icons and labels unchanged across all Play Next modes.</item>
+    </string-array>
     <string-array name="presentation_batch_g_changelog_v165_whats_new">
         <item>Editorial &amp; Classic App Icon Switcher with live launcher switching, classic monochrome icon support, Home top-bar sync, and a smoother acoustic-ripple splash screen.</item>
         <item>New Years Library tab &amp; Search filter with mosaic year cards, Grid/List modes, optional Decade grouping, release-year song sorting, and album-grouped Year detail screens.</item>

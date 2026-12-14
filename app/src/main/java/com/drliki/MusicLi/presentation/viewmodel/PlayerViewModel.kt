@@ -2765,6 +2765,12 @@ class PlayerViewModel @Inject constructor(
                 resolvedIdx < currentIdxBefore -> (currentIdxBefore - 1).coerceAtLeast(0)
                 else -> currentIdxBefore.coerceIn(0, updatedList.lastIndex)
             }
+            playNextPointerTracker.onItemRemoved(
+                queueId = _playerUiState.value.currentQueueId.ifBlank { "default" },
+                removedIndex = resolvedIdx,
+                newCurrentIndex = if (updatedList.isEmpty()) null else nextIdx,
+                newCurrentTrackId = updatedList.getOrNull(nextIdx)?.id,
+            )
             _playerUiState.update { it.copy(currentPlaybackQueue = updatedList.toPlaybackQueue()) }
             persistActiveQueueMutationSoon(updatedList, nextIdx)
         }
@@ -2818,6 +2824,10 @@ class PlayerViewModel @Inject constructor(
             val currentList = _playerUiState.value.currentPlaybackQueue.toMutableList()
             val clamped = activeInsertAt.coerceIn(0, currentList.size)
             currentList.add(clamped, insertedSong)
+            playNextPointerTracker.onItemInserted(
+                queueId = _playerUiState.value.currentQueueId.ifBlank { "default" },
+                insertedIndex = clamped,
+            )
             val curIdx = playbackStateHolder.stablePlayerState.value.currentMediaItemIndex
             val updatedIdx = if (clamped <= curIdx && currentList.size > 1) {
                 (curIdx + 1).coerceIn(0, currentList.lastIndex)
@@ -2861,6 +2871,11 @@ class PlayerViewModel @Inject constructor(
                 val updatedCurrentIndex = moveQueueIndex(currentIndexBeforeMove, fromIndex, toIndex)
 
                 controller.moveMediaItem(fromIndex, toIndex)
+                playNextPointerTracker.onItemMoved(
+                    queueId = _playerUiState.value.currentQueueId.ifBlank { "default" },
+                    fromIndex = fromIndex,
+                    toIndex = toIndex,
+                )
 
                 var updatedSongsSnapshot: List<Song>? = null
                 _playerUiState.update { state ->
@@ -3511,11 +3526,19 @@ class PlayerViewModel @Inject constructor(
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 playbackStateHolder.onPlaybackOccurrenceTransition(mediaItem?.mediaId)
-                if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED) {
-                    playNextPointerTracker.resetQueue(
-                        _playerUiState.value.currentQueueId.ifBlank { "default" }
-                    )
+                val transitionIdx = if (dualPlayerEngine.isUsingWindowedQueue()) {
+                    dualPlayerEngine.getCurrentAbsoluteIndex()
+                } else {
+                    playerCtrl.currentMediaItemIndex.takeIf {
+                        it != C.INDEX_UNSET && it in 0 until playerCtrl.mediaItemCount
+                    }
                 }
+                playNextPointerTracker.onPlaybackTransition(
+                    queueId = _playerUiState.value.currentQueueId.ifBlank { "default" },
+                    newIndex = transitionIdx,
+                    newTrackId = mediaItem?.mediaId,
+                    isPlaylistChange = reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED,
+                )
                 // An automatic move to the first entry means a repeat-all queue started over.
                 if (
                     reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO &&
@@ -4299,6 +4322,7 @@ class PlayerViewModel @Inject constructor(
             currentSongs = currentQueue,
             currentSong = currentSong,
             updateQueueCallback = { newQueue ->
+                playNextPointerTracker.resetQueue(_playerUiState.value.currentQueueId.ifBlank { "default" })
                 _playerUiState.update { it.copy(currentPlaybackQueue = newQueue.toPlaybackQueue()) }
                 persistActiveQueueMutationSoon()
             }
@@ -4455,9 +4479,9 @@ class PlayerViewModel @Inject constructor(
         val currentIdx = controller.currentMediaItemIndex.takeIf {
             it != C.INDEX_UNSET && it in 0 until controller.mediaItemCount
         }
-        val anchorSongId = playbackStateHolder.stablePlayerState.value.currentSong?.id
+        val anchorSongId = controller.currentMediaItem?.mediaId
+            ?: playbackStateHolder.stablePlayerState.value.currentSong?.id
             ?: _playerUiState.value.currentPlaybackQueue.getOrNull(currentIdx ?: -1)?.id
-            ?: "__empty__"
         val remainingAfterCurrent = if (currentIdx != null) {
             (controller.mediaItemCount - currentIdx - 1).coerceAtLeast(0)
         } else {
@@ -4469,6 +4493,7 @@ class PlayerViewModel @Inject constructor(
             remainingUpcomingCount = remainingAfterCurrent,
             addedCount = 1,
             style = effectiveStyle,
+            currentIndex = currentIdx,
         )
         val insertionIndex = if (currentIdx != null) {
             (currentIdx + 1 + decision.insertOffset).coerceIn(0, controller.mediaItemCount)
@@ -4582,9 +4607,9 @@ class PlayerViewModel @Inject constructor(
         val currentIdx = controller?.currentMediaItemIndex?.takeIf {
             it != C.INDEX_UNSET && it in 0 until controller.mediaItemCount
         }
-        val anchorSongId = playbackStateHolder.stablePlayerState.value.currentSong?.id
+        val anchorSongId = controller?.currentMediaItem?.mediaId
+            ?: playbackStateHolder.stablePlayerState.value.currentSong?.id
             ?: _playerUiState.value.currentPlaybackQueue.getOrNull(currentIdx ?: -1)?.id
-            ?: "__empty__"
         val queueSize = controller?.mediaItemCount ?: _playerUiState.value.currentPlaybackQueue.size
         val remainingAfterCurrent = if (currentIdx != null) {
             (queueSize - currentIdx - 1).coerceAtLeast(0)
@@ -4597,16 +4622,18 @@ class PlayerViewModel @Inject constructor(
             remainingUpcomingCount = remainingAfterCurrent,
             addedCount = songs.size,
             style = effectiveStyle,
+            currentIndex = currentIdx,
         )
         val baseInsertIndex = if (currentIdx != null) {
             (currentIdx + 1 + decision.insertOffset).coerceIn(0, queueSize)
         } else {
             queueSize
         }
-        songs.reversed().forEach { song ->
-            controller?.addMediaItem(
+        if (controller != null) {
+            val mediaItems = songs.map { buildPlaybackMediaItem(it) }
+            controller.addMediaItems(
                 baseInsertIndex.coerceIn(0, controller.mediaItemCount),
-                buildPlaybackMediaItem(song),
+                mediaItems,
             )
         }
         val updatedList = _playerUiState.value.currentPlaybackQueue.toMutableList()
@@ -6113,6 +6140,9 @@ class PlayerViewModel @Inject constructor(
     fun sortQueue(queueId: String, sortOption: QueueSortOption) {
         viewModelScope.launch {
             val outcome = multiQueueCoordinator.updateSort(queueId, sortOption)
+            if (outcome is MultiQueueRepository.MutationOutcome.Success) {
+                playNextPointerTracker.resetQueue(queueId)
+            }
             handleQueueMutationOutcome(queueId, "sort queue", outcome) { targetQueueId ->
                 sortQueue(targetQueueId, sortOption)
             }
@@ -6122,6 +6152,9 @@ class PlayerViewModel @Inject constructor(
     fun reverseQueue(queueId: String) {
         viewModelScope.launch {
             val outcome = multiQueueCoordinator.reverse(queueId)
+            if (outcome is MultiQueueRepository.MutationOutcome.Success) {
+                playNextPointerTracker.resetQueue(queueId)
+            }
             handleQueueMutationOutcome(queueId, "reverse queue", outcome) { targetQueueId ->
                 reverseQueue(targetQueueId)
             }
@@ -6131,6 +6164,9 @@ class PlayerViewModel @Inject constructor(
     fun deduplicateQueue(queueId: String) {
         viewModelScope.launch {
             val outcome = multiQueueCoordinator.deduplicate(queueId)
+            if (outcome is MultiQueueRepository.MutationOutcome.Success) {
+                playNextPointerTracker.resetQueue(queueId)
+            }
             handleQueueMutationOutcome(queueId, "remove duplicates", outcome) { targetQueueId ->
                 deduplicateQueue(targetQueueId)
             }
@@ -6140,6 +6176,9 @@ class PlayerViewModel @Inject constructor(
     fun clearPlayedSongs(queueId: String) {
         viewModelScope.launch {
             val outcome = multiQueueCoordinator.clearPlayed(queueId)
+            if (outcome is MultiQueueRepository.MutationOutcome.Success) {
+                playNextPointerTracker.resetQueue(queueId)
+            }
             handleQueueMutationOutcome(queueId, "clear played tracks", outcome) { targetQueueId ->
                 clearPlayedSongs(targetQueueId)
             }
@@ -6282,6 +6321,7 @@ class PlayerViewModel @Inject constructor(
                     remainingUpcomingCount = targetRemaining,
                     addedCount = songs.size,
                     style = effectiveStyle,
+                    currentIndex = targetDetail?.summary?.safeCurrentIndex,
                 )
             } else {
                 PlayNextInsertionDecision(insertOffset = 0, sequentialOrdinal = 1)

@@ -4,6 +4,18 @@ All notable changes to PixelPlayerOSS will be documented in this file.
 
 ## [Unreleased]
 
+## [1.6.6] - 2026-12-14
+
+### Summary
+MusicLi `1.6.6` is a hotfix release resolving the `v1.6.5` Song Info / selection sheet crash and polishing **Play Next** sequential queuing and button consistency:
+- **Bottom Sheet Layout Crash Fix**: Eliminated the `SubcomposeLayout` intrinsic measurement crash (`IllegalStateException` inside `SongInfoBottomSheet` and multi-selection action rows) by replacing `BoxWithConstraints` inside `AutoScrollingText` with standard `Modifier.layout` / `Modifier.onPlaced` width measurement.
+- **Sequential Play Next Stacking & Unchanged Next Buttons**: Fixed `PlayNextPointerTracker` and `PlayerViewModel` so **Sequential** stacks Play Next tracks one after another across track transitions, removals, undo, and drag-reordering instead of inserting behind the current song—while keeping every `Next` and `Play next` button icon and label unchanged across all modes.
+
+### Fixed
+- **Marquee Intrinsic Measurement Crash (`MarqueeText.kt`)**: Rewrote `AutoScrollingText` on a regular `Box` with `Modifier.layout` and `Modifier.onPlaced` so parents using `IntrinsicSize.Min` inside `HorizontalPager` / `LazyColumn` sheets (`SongInfoBottomSheet`, `MultiSelectionBottomSheet`, `AlbumMultiSelectionOptionSheet`, `GenreMultiSelectionOptionSheet`) measure without throwing.
+- **Sequential Play Next Stacking (`PlayNextPointerTracker.kt`, `PlayerViewModel.kt`)**: Updated `onMediaItemTransition`, `removeSongFromQueue`, `undoRemoveSongFromQueue`, and `reorderQueueItem` to preserve and advance the remaining staged Play Next block across track transitions and queue edits, and switched batch `addSelectedAsNext` insertion to an atomic `MediaController.addMediaItems` call.
+- **Next Button Icons & Labels (`PlayNextModeUi.kt`, `MediaDetailHero.kt`)**: Preserved each `Next` / `Play next` button's original icon (`SkipNext` / `QueueMusic`) and label across `After playing`, `Sequential`, and `Tap or hold` modes.
+
 ## [1.6.5] - 2026-12-14
 
 ### Summary

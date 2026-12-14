@@ -3,12 +3,33 @@ package com.drliki.MusicLi.presentation.components
 import com.drliki.MusicLi.data.preferences.ScrollingTextConfig
 import com.drliki.MusicLi.data.preferences.ScrollingTextScope
 import com.drliki.MusicLi.data.preferences.ScrollingTextSpeed
+import java.io.File
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 class MarqueeTextTest {
+
+    @Test
+    fun `resolveBoundedMaxWidthPx returns exact width only when bounded`() {
+        assertEquals(320, resolveBoundedMaxWidthPx(hasBoundedWidth = true, maxWidthPx = 320))
+        assertEquals(Int.MAX_VALUE, resolveBoundedMaxWidthPx(hasBoundedWidth = false, maxWidthPx = 320))
+    }
+
+    @Test
+    fun `marquee primitive avoids SubcomposeLayout and BoxWithConstraints so intrinsic parents stay safe`() {
+        val marqueeFile = listOf(
+            File("src/main/java/com/drliki/MusicLi/presentation/components/MarqueeText.kt"),
+            File("app/src/main/java/com/drliki/MusicLi/presentation/components/MarqueeText.kt")
+        ).first(File::exists)
+        val source = marqueeFile.readText()
+        val codeOnly = source.lines()
+            .filterNot { it.trimStart().startsWith("//") || it.trimStart().startsWith("*") }
+            .joinToString("\n")
+        assertFalse(codeOnly.contains("BoxWithConstraints"), "AutoScrollingText must not use BoxWithConstraints")
+        assertFalse(codeOnly.contains("SubcomposeLayout"), "AutoScrollingText must not use SubcomposeLayout")
+    }
 
     @Test
     fun `smart scope animates focus surfaces only while everywhere animates all overflowing roles`() {

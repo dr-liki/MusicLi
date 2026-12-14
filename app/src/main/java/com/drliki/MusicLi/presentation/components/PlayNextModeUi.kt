@@ -49,24 +49,12 @@ import com.drliki.MusicLi.ui.theme.LocalPlayNextMode
 
 @Composable
 fun playNextActionLabel(
-    mode: PlayNextMode = LocalPlayNextMode.current,
+    @Suppress("UNUSED_PARAMETER") mode: PlayNextMode = LocalPlayNextMode.current,
     compact: Boolean = false
-): String = when (mode) {
-    PlayNextMode.AFTER_PLAYING -> if (compact) {
-        stringResource(R.string.home_discover_action_next)
-    } else {
-        stringResource(R.string.action_queue_next)
-    }
-    PlayNextMode.SEQUENTIAL -> if (compact) {
-        stringResource(R.string.action_discover_next_sequential)
-    } else {
-        stringResource(R.string.action_queue_next_sequential)
-    }
-    PlayNextMode.TAP_OR_LONG_PRESS -> if (compact) {
-        stringResource(R.string.home_discover_action_next)
-    } else {
-        stringResource(R.string.action_queue_next_hold)
-    }
+): String = if (compact) {
+    stringResource(R.string.home_discover_action_next)
+} else {
+    stringResource(R.string.action_queue_next)
 }
 
 /**
