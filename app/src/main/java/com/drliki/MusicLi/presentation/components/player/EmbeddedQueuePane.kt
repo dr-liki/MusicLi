@@ -496,7 +496,7 @@ fun EmbeddedQueuePane(
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp)
                     .padding(top = 20.dp, bottom = 12.dp),
-                onSourceBadgeClick = { playerViewModel.openQueueSwitcher() },
+                onSourceBadgeClick = { playerViewModel.openSavedQueuesOrSwitcher() },
                 onLocateCurrentSong = {
                     if (currentSongDisplayIndex in 0 until displaySongCount) {
                         queueCoroutineScope.launch {
@@ -870,7 +870,7 @@ fun EmbeddedQueuePane(
                                 },
                                 onSwitchQueue = {
                                     isFabExpanded = false
-                                    playerViewModel.openQueueSwitcher()
+                                    playerViewModel.openSavedQueuesOrSwitcher()
                                 },
                                 onNewQueue = {
                                     isFabExpanded = false

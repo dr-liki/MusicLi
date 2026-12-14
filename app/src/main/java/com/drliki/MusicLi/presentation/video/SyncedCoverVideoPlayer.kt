@@ -229,11 +229,13 @@ fun SyncedCoverVideoPlayer(
                                 .background(Color.Black.copy(alpha = 0.78f)),
                             contentAlignment = Alignment.Center,
                         ) {
-                            SyncedVideoStatusPrompt(
-                                message = VIDEO_STREAM_ENDED_MESSAGE,
-                                onRetry = { viewModel.restartEndedStream(currentPositionProvider()) },
-                                onChooseVideo = { viewModel.openVideoPicker(trackTitle, trackArtist, genre, audioDurationMs) },
-                                chooseVideoLabel = stringResource(R.string.video_choose_video),
+                            Text(
+                                text = VIDEO_STREAM_ENDED_MESSAGE,
+                                color = Color.White,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Medium,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                modifier = Modifier.padding(horizontal = 24.dp),
                             )
                         }
                     } else if (state.isRefreshing) {
@@ -292,36 +294,6 @@ fun SyncedCoverVideoPlayer(
                                 )
                             }
                     )
-
-                    if (onEnterPortraitBackground != null && !showControls) {
-                        Surface(
-                            onClick = onEnterPortraitBackground,
-                            shape = CircleShape,
-                            color = Color.Black.copy(alpha = 0.58f),
-                            modifier = Modifier
-                                .align(Alignment.BottomEnd)
-                                .padding(10.dp),
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.CropFree,
-                                    contentDescription = stringResource(R.string.video_portrait_expand_cd),
-                                    tint = Color.White,
-                                    modifier = Modifier.size(14.dp),
-                                )
-                                Text(
-                                    text = stringResource(R.string.video_portrait_expand),
-                                    color = Color.White,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                )
-                            }
-                        }
-                    }
 
                     AnimatedVisibility(
                         visible = showControls,

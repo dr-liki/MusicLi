@@ -649,7 +649,7 @@ class MainActivity : ComponentActivity() {
             }
 
             intent.action == MainActivityIntentContract.ACTION_OPEN_QUEUE_SWITCHER -> {
-                val preferScreen = intent.getBooleanExtra("EXTRA_PREFER_QUEUES_SCREEN", false)
+                val preferScreen = intent.getBooleanExtra("EXTRA_PREFER_QUEUES_SCREEN", true)
                 _pendingQueueSwitcherNavigation.value = preferScreen
                 intent.action = null
             }
@@ -828,10 +828,18 @@ class MainActivity : ComponentActivity() {
 
         val queuesNavigationMode by playerViewModel.queuesNavigationMode.collectAsStateWithLifecycle()
         val pendingQueueSwitcherMode by _pendingQueueSwitcherNavigation.collectAsStateWithLifecycle()
+        LaunchedEffect(playerViewModel, navController) {
+            playerViewModel.openQueuesScreenEvents.collect {
+                navController.navigateSafely(Screen.Queues.route) {
+                    launchSingleTop = true
+                }
+            }
+        }
         LaunchedEffect(pendingQueueSwitcherMode, isMediaControllerReady) {
             val preferScreen = pendingQueueSwitcherMode ?: return@LaunchedEffect
             if (!isMediaControllerReady) return@LaunchedEffect
             if (preferScreen && queuesNavigationMode == com.drliki.MusicLi.data.model.QueuesNavigationMode.DEDICATED_SCREEN) {
+                playerViewModel.collapsePlayerSheet()
                 repeat(20) {
                     if (navController.navigateSafely(Screen.Queues.route) { launchSingleTop = true }) {
                         _pendingQueueSwitcherNavigation.value = null
@@ -1131,13 +1139,7 @@ class MainActivity : ComponentActivity() {
                             }
                             val onQueuesClick = remember(queuesNavigationMode, navController, playerViewModel) {
                                 {
-                                    if (queuesNavigationMode == com.drliki.MusicLi.data.model.QueuesNavigationMode.DEDICATED_SCREEN) {
-                                        navController.navigateSafely(Screen.Queues.route) {
-                                            launchSingleTop = true
-                                        }
-                                    } else {
-                                        playerViewModel.openQueueSwitcher()
-                                    }
+                                    playerViewModel.openSavedQueuesOrSwitcher()
                                     Unit
                                 }
                             }

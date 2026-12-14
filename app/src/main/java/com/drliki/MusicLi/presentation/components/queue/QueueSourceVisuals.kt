@@ -340,6 +340,11 @@ fun formatQueueRemainingSummary(summary: PlaybackQueueSummary): String {
     return "$remaining left • $durationLabel"
 }
 
+fun formatQueueRemainingDurationSummary(summary: PlaybackQueueSummary): String {
+    if (summary.trackCount <= 0) return "Empty queue"
+    return formatCompactDuration(summary.remainingDurationMs)
+}
+
 fun formatQueueCursorLine(summary: PlaybackQueueSummary): String {
     if (summary.trackCount <= 0) return "No tracks"
     val posLabel = formatDuration(summary.currentPositionMs.coerceAtLeast(0L))

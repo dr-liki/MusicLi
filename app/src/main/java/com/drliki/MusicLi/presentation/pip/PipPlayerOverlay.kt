@@ -29,6 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
@@ -36,15 +37,22 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.drliki.MusicLi.data.model.Lyrics
 import com.drliki.MusicLi.data.model.Song
+import com.drliki.MusicLi.data.preferences.dataStore
 import com.drliki.MusicLi.presentation.components.player.resolveMiniLyricsLine
+import com.drliki.MusicLi.presentation.components.romanizeSyncedLines
 import com.drliki.MusicLi.presentation.video.SyncedVideoClockEffect
 import com.drliki.MusicLi.presentation.video.SyncedVideoUiState
 import com.drliki.MusicLi.presentation.video.SyncedVideoViewModel
+import com.drliki.MusicLi.utils.romanize.RomanizationStyle
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 
 /** True while [com.drliki.MusicLi.MainActivity] is actively hosted in Picture-in-Picture mode. */
@@ -141,7 +149,28 @@ fun PipPlayerOverlay(
             )
         }
 
-        val hasSyncedLyrics = showLyrics && !lyrics?.synced.isNullOrEmpty()
+        val context = LocalContext.current
+        val lyricsRomanizedFirst by remember(context) {
+            context.dataStore.data.map { it[booleanPreferencesKey("lyrics_romanized_first")] ?: false }.distinctUntilChanged()
+        }.collectAsStateWithLifecycle(initialValue = false)
+        val showLyricsRomanization by remember(context) {
+            context.dataStore.data.map { it[booleanPreferencesKey("show_lyrics_romanization")] ?: true }.distinctUntilChanged()
+        }.collectAsStateWithLifecycle(initialValue = true)
+        val lyricsRomanizationStyle by remember(context) {
+            context.dataStore.data.map {
+                RomanizationStyle.fromStorage(it[stringPreferencesKey("lyrics_romanization_style")])
+            }.distinctUntilChanged()
+        }.collectAsStateWithLifecycle(initialValue = RomanizationStyle.SING_ALONG)
+        val resolvedLyrics = remember(lyrics, lyricsRomanizedFirst, showLyricsRomanization, lyricsRomanizationStyle) {
+            val synced = lyrics?.synced
+            if (lyrics != null && !synced.isNullOrEmpty() && lyricsRomanizedFirst && showLyricsRomanization) {
+                lyrics.copy(synced = romanizeSyncedLines(synced, lyricsRomanizationStyle))
+            } else {
+                lyrics
+            }
+        }
+
+        val hasSyncedLyrics = showLyrics && !resolvedLyrics?.synced.isNullOrEmpty()
         if (hasSyncedLyrics) {
             var tickPositionMs by remember(song.id) { mutableLongStateOf(currentPositionProvider()) }
             val isPlaying = isPlayingProvider()
@@ -154,12 +183,23 @@ fun PipPlayerOverlay(
                 }
             }
 
-            val activeLine = remember(lyrics, tickPositionMs, lyricsSyncOffsetMs, song.duration) {
+            val activeLine = remember(
+                resolvedLyrics,
+                tickPositionMs,
+                lyricsSyncOffsetMs,
+                song.duration,
+                lyricsRomanizedFirst,
+                showLyricsRomanization,
+                lyricsRomanizationStyle,
+            ) {
                 resolveMiniLyricsLine(
-                    lyrics = lyrics,
+                    lyrics = resolvedLyrics,
                     positionMs = tickPositionMs,
                     syncOffsetMs = lyricsSyncOffsetMs,
                     durationMs = song.duration,
+                    romanizedFirst = lyricsRomanizedFirst,
+                    showRomanization = showLyricsRomanization,
+                    romanizationStyle = lyricsRomanizationStyle,
                 )
             }
 

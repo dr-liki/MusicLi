@@ -5577,7 +5577,21 @@ class PlayerViewModel @Inject constructor(
 
     // --- MULTI-QUEUE MANAGEMENT & RESUME OPERATIONS ---
 
+    private val _openQueuesScreenEvents = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    val openQueuesScreenEvents: kotlinx.coroutines.flow.SharedFlow<Unit> = _openQueuesScreenEvents
+
     fun openQueueSwitcher() = multiQueueCoordinator.openQueueSwitcher()
+
+    fun openSavedQueuesOrSwitcher() {
+        if (queuesNavigationMode.value == com.drliki.MusicLi.data.model.QueuesNavigationMode.DEDICATED_SCREEN) {
+            multiQueueCoordinator.closeQueueSwitcher()
+            collapsePlayerSheet()
+            _openQueuesScreenEvents.tryEmit(Unit)
+        } else {
+            multiQueueCoordinator.openQueueSwitcher()
+        }
+    }
+
     fun dismissQueueSwitcher() = multiQueueCoordinator.closeQueueSwitcher()
     fun peekQueue(queueId: String) = multiQueueCoordinator.startPeekingQueue(queueId)
     fun closePeekQueue() = multiQueueCoordinator.stopPeekingQueue()

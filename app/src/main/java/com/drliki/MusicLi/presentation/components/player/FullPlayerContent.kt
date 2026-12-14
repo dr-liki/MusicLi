@@ -740,6 +740,22 @@ fun FullPlayerContent(
         Unit
     }
 
+    var showPortraitTopControls by remember(song.id, isPortraitFullBleedVideo) {
+        mutableStateOf(true)
+    }
+    var portraitTopControlsInteractionNonce by remember { mutableStateOf(0) }
+    LaunchedEffect(
+        isPortraitFullBleedVideo,
+        song.id,
+        showPortraitTopControls,
+        portraitTopControlsInteractionNonce
+    ) {
+        if (isPortraitFullBleedVideo && showPortraitTopControls) {
+            kotlinx.coroutines.delay(2_000L)
+            showPortraitTopControls = false
+        }
+    }
+
     val albumCoverSection: @Composable (Modifier) -> Unit = { modifier ->
         if (isPortraitFullBleedVideo) {
             Box(
@@ -747,6 +763,12 @@ fun FullPlayerContent(
                     .fillMaxWidth()
                     .pointerInput(song.id) {
                         detectTapGestures(
+                            onTap = {
+                                showPortraitTopControls = !showPortraitTopControls
+                                if (showPortraitTopControls) {
+                                    portraitTopControlsInteractionNonce++
+                                }
+                            },
                             onDoubleTap = { offset ->
                                 val currentPos = currentPositionProvider()
                                 val nextPos = if (offset.x < size.width / 2f) {
@@ -877,7 +899,7 @@ fun FullPlayerContent(
             chipColor = playerOnAccentColor.copy(alpha = 0.8f),
             chipContentColor = playerAccentColor,
             onQueueClick = onSongMetadataQueueClick,
-            onQueueLongClick = { playerViewModel.openQueueSwitcher() },
+            onQueueLongClick = { playerViewModel.openSavedQueuesOrSwitcher() },
             onArtistClick = onSongMetadataArtistClick,
             isPlayingProvider = isPlayingProvider,
             isLyricsActive = isFoldableTwoPane && foldableRightPane == FoldableRightPane.LYRICS,
@@ -905,7 +927,7 @@ fun FullPlayerContent(
             chipColor = playerOnAccentColor.copy(alpha = 0.8f),
             chipContentColor = playerAccentColor,
             onQueueClick = onSongMetadataQueueClick,
-            onQueueLongClick = { playerViewModel.openQueueSwitcher() },
+            onQueueLongClick = { playerViewModel.openSavedQueuesOrSwitcher() },
             onArtistClick = onSongMetadataArtistClick,
             isPlayingProvider = isPlayingProvider,
             showSyncedVideoButton = syncedVideoEnabled,
@@ -987,7 +1009,7 @@ fun FullPlayerContent(
         },
         topBar = {
             AnimatedVisibility(
-                visible = !isCompactHeight,
+                visible = !isCompactHeight && (!isPortraitFullBleedVideo || showPortraitTopControls),
                 enter = fadeIn(animationSpec = tween(350, easing = FastOutSlowInEasing)) +
                         slideInVertically(
                             initialOffsetY = { -it / 2 },
@@ -1019,7 +1041,7 @@ fun FullPlayerContent(
                                             .padding(start = 6.dp)
                                             .widthIn(max = 200.dp)
                                             .clip(CircleShape)
-                                            .clickable { playerViewModel.openQueueSwitcher() },
+                                            .clickable { playerViewModel.openSavedQueuesOrSwitcher() },
                                         shape = CircleShape,
                                         color = LocalMaterialTheme.current.onPrimaryContainer.copy(alpha = 0.12f),
                                     ) {
@@ -1177,7 +1199,7 @@ fun FullPlayerContent(
                                                 onShowQueueClicked()
                                             }
                                         },
-                                        onLongClick = { playerViewModel.openQueueSwitcher() }
+                                        onLongClick = { playerViewModel.openSavedQueuesOrSwitcher() }
                                     ),
                                 contentAlignment = Alignment.Center
                             ) {
@@ -1192,13 +1214,18 @@ fun FullPlayerContent(
                                     modifier = Modifier.size(20.dp)
                                 )
                             }
+                            val portraitTopActionBg = if (isPortraitFullBleedVideo) {
+                                Color.Black.copy(alpha = 0.24f)
+                            } else {
+                                playerOnAccentColor.copy(alpha = 0.7f)
+                            }
                             if (isPortraitFullBleedVideo) {
                                 if (enterPip != null) {
                                     Box(
                                         modifier = Modifier
                                             .size(38.dp)
                                             .clip(CircleShape)
-                                            .background(playerOnAccentColor.copy(alpha = 0.7f))
+                                            .background(portraitTopActionBg)
                                             .clickable { enterPip() },
                                         contentAlignment = Alignment.Center
                                     ) {
@@ -1214,7 +1241,7 @@ fun FullPlayerContent(
                                     modifier = Modifier
                                         .size(38.dp)
                                         .clip(CircleShape)
-                                        .background(playerOnAccentColor.copy(alpha = 0.7f))
+                                        .background(portraitTopActionBg)
                                         .clickable { syncedVideoViewModel.setPortraitBackground(false) },
                                     contentAlignment = Alignment.Center
                                 ) {
@@ -1230,7 +1257,7 @@ fun FullPlayerContent(
                                 modifier = Modifier
                                     .size(38.dp)
                                     .clip(CircleShape)
-                                    .background(playerOnAccentColor.copy(alpha = 0.7f))
+                                    .background(portraitTopActionBg)
                                     .clickable { onSongInfoClick(song) },
                                 contentAlignment = Alignment.Center
                             ) {
@@ -1464,6 +1491,8 @@ fun FullPlayerContent(
             isPlayingProvider = isPlayingProvider,
             onPlayPause = onPlayPause,
             onSeekTo = onSeek,
+            effectivePlaybackSpeed = effectivePlaybackSpeed,
+            isRemotePlaybackActive = isRemotePlaybackActive,
             onEnterPip = enterPip,
         )
 
@@ -3257,7 +3286,7 @@ private data class TransportButtonColors(
 private fun portraitVideoOverlayColorScheme(base: ColorScheme): ColorScheme {
     return base.copy(
         primary = Color.White,
-        onPrimary = Color.Black.copy(alpha = 0.56f),
+        onPrimary = Color.Black.copy(alpha = 0.34f),
         primaryContainer = Color.Black,
         onPrimaryContainer = Color.White,
         surfaceContainerLowest = Color.Black.copy(alpha = 0.68f),

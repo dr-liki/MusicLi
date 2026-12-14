@@ -1,12 +1,19 @@
 package com.drliki.MusicLi.presentation.viewmodel
 
+import android.Manifest
+import android.annotation.SuppressLint
+import android.bluetooth.BluetoothClass
+import android.bluetooth.BluetoothManager
+import android.bluetooth.BluetoothProfile
 import android.content.Context
+import android.content.pm.PackageManager
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import androidx.core.content.ContextCompat
 import com.drliki.MusicLi.R
 import com.drliki.MusicLi.data.service.player.DualPlayerEngine
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -27,6 +34,12 @@ data class AudioOutputDevice(
     val isActive: Boolean,
 )
 
+data class PairedBluetoothAudioDevice(
+    val address: String,
+    val name: String,
+    val isAudioCandidate: Boolean = true,
+)
+
 /**
  * Lists the audio outputs currently connected to the phone and lets the user send playback
  * to one of them without leaving the app.
@@ -44,9 +57,19 @@ class AudioOutputStateHolder @Inject constructor(
     private val engine: DualPlayerEngine,
 ) {
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    private val bluetoothManager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
 
     private val _outputs = MutableStateFlow<List<AudioOutputDevice>>(emptyList())
     val outputs: StateFlow<List<AudioOutputDevice>> = _outputs.asStateFlow()
+
+    private val _hasBluetoothPermission = MutableStateFlow(hasBluetoothConnectPermission())
+    val hasBluetoothPermission: StateFlow<Boolean> = _hasBluetoothPermission.asStateFlow()
+
+    private val _isBluetoothEnabled = MutableStateFlow(false)
+    val isBluetoothEnabled: StateFlow<Boolean> = _isBluetoothEnabled.asStateFlow()
+
+    private val _pairedBluetoothDevices = MutableStateFlow<List<PairedBluetoothAudioDevice>>(emptyList())
+    val pairedBluetoothDevices: StateFlow<List<PairedBluetoothAudioDevice>> = _pairedBluetoothDevices.asStateFlow()
 
     private var preferredDeviceId: Int? = null
     private var pickerActive = false
@@ -90,7 +113,7 @@ class AudioOutputStateHolder @Inject constructor(
         refresh()
     }
 
-    private fun refresh() {
+    fun refresh() {
         val devices = mediaOutputs()
         val preferred = devices.firstOrNull { it.id == preferredDeviceId }
         if (preferredDeviceId != null && preferred == null) {
@@ -99,7 +122,7 @@ class AudioOutputStateHolder @Inject constructor(
         val active = preferred
             ?: systemMediaRoute()?.let { route -> devices.firstOrNull { sameEndpoint(it, route) } }
             ?: devices.maxByOrNull { it.routePriority() }
-        _outputs.value = devices
+        val resolvedOutputs = devices
             .distinctBy { endpointKey(it) }
             .sortedWith(
                 compareByDescending<AudioDeviceInfo> { it.routePriority() }
@@ -113,6 +136,80 @@ class AudioOutputStateHolder @Inject constructor(
                     isActive = active != null && sameEndpoint(device, active),
                 )
             }
+        _outputs.value = resolvedOutputs
+        refreshBluetoothBondedState(devices, resolvedOutputs)
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun refreshBluetoothBondedState(
+        connectedSinkDevices: List<AudioDeviceInfo>,
+        resolvedOutputs: List<AudioOutputDevice>,
+    ) {
+        val hasPermission = hasBluetoothConnectPermission()
+        _hasBluetoothPermission.value = hasPermission
+        if (!hasPermission) {
+            _isBluetoothEnabled.value = false
+            _pairedBluetoothDevices.value = emptyList()
+            return
+        }
+
+        val adapter = runCatching { bluetoothManager?.adapter }.getOrNull()
+        val enabled = runCatching { adapter?.isEnabled == true }.getOrDefault(false)
+        _isBluetoothEnabled.value = enabled
+        if (!enabled || adapter == null) {
+            _pairedBluetoothDevices.value = emptyList()
+            return
+        }
+
+        val connectedAddresses = buildSet {
+            connectedSinkDevices
+                .filter { it.kind() == AudioOutputKind.Bluetooth || it.kind() == AudioOutputKind.HearingAid }
+                .mapNotNull { it.address?.trim()?.takeIf(String::isNotBlank) }
+                .forEach { add(it.lowercase()) }
+            runCatching { bluetoothManager?.getConnectedDevices(BluetoothProfile.A2DP).orEmpty() }
+                .getOrDefault(emptyList())
+                .mapNotNull { it.address?.trim()?.takeIf(String::isNotBlank) }
+                .forEach { add(it.lowercase()) }
+            runCatching { bluetoothManager?.getConnectedDevices(BluetoothProfile.HEADSET).orEmpty() }
+                .getOrDefault(emptyList())
+                .mapNotNull { it.address?.trim()?.takeIf(String::isNotBlank) }
+                .forEach { add(it.lowercase()) }
+        }
+        val connectedNames = resolvedOutputs
+            .filter { it.kind == AudioOutputKind.Bluetooth || it.kind == AudioOutputKind.HearingAid }
+            .map { it.name.trim().lowercase() }
+            .toSet()
+
+        val bondedCandidates = runCatching { adapter.bondedDevices.orEmpty() }
+            .getOrDefault(emptySet())
+            .mapNotNull { device ->
+                val name = runCatching { device.name?.trim() }.getOrNull()?.takeIf { it.isNotEmpty() }
+                    ?: return@mapNotNull null
+                val address = runCatching { device.address?.trim() }.getOrNull().orEmpty()
+                val cls = runCatching { device.bluetoothClass }.getOrNull()
+                val isAudio = cls == null ||
+                    cls.majorDeviceClass == BluetoothClass.Device.Major.AUDIO_VIDEO ||
+                    cls.hasService(BluetoothClass.Service.RENDER)
+                PairedBluetoothAudioDevice(
+                    address = address,
+                    name = name,
+                    isAudioCandidate = isAudio,
+                )
+            }
+
+        _pairedBluetoothDevices.value = filterDisconnectedBondedBluetoothDevices(
+            bondedDevices = bondedCandidates,
+            connectedAddresses = connectedAddresses,
+            connectedNames = connectedNames,
+        )
+    }
+
+    private fun hasBluetoothConnectPermission(): Boolean {
+        return Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.BLUETOOTH_CONNECT
+            ) == PackageManager.PERMISSION_GRANTED
     }
 
     private fun clearPreferredDevice() {
@@ -196,7 +293,28 @@ class AudioOutputStateHolder @Inject constructor(
         AudioOutputKind.PhoneSpeaker -> 0
     }
 
-    private companion object {
+    internal companion object {
+        internal fun filterDisconnectedBondedBluetoothDevices(
+            bondedDevices: List<PairedBluetoothAudioDevice>,
+            connectedAddresses: Set<String>,
+            connectedNames: Set<String>,
+        ): List<PairedBluetoothAudioDevice> {
+            return bondedDevices
+                .asSequence()
+                .filter { it.isAudioCandidate && it.name.isNotBlank() }
+                .filterNot { device ->
+                    val normalizedAddress = device.address.trim().lowercase()
+                    val normalizedName = device.name.trim().lowercase()
+                    (normalizedAddress.isNotEmpty() && normalizedAddress in connectedAddresses) ||
+                        normalizedName in connectedNames
+                }
+                .distinctBy { device ->
+                    device.address.trim().lowercase().ifBlank { device.name.trim().lowercase() }
+                }
+                .sortedBy { it.name.lowercase() }
+                .toList()
+        }
+
         val MEDIA_OUTPUT_TYPES = setOf(
             AudioDeviceInfo.TYPE_BUILTIN_SPEAKER,
             AudioDeviceInfo.TYPE_WIRED_HEADSET,

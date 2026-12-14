@@ -207,18 +207,20 @@ internal fun SyncedVideoClockEffect(
             }
 
             val isBuffering = player.playbackState == Player.STATE_BUFFERING
-            val hardSeekThresholdMs = if (latestIsRemote) 1_500L else 600L
-            val seekCooldownMs = if (latestIsRemote) 2_500L else 1_000L
+            val hardSeekThresholdMs = if (latestIsRemote) 2_500L else 1_800L
+            val seekCooldownMs = if (latestIsRemote) 4_000L else 3_000L
             if (!isBuffering && absDrift > hardSeekThresholdMs && now - lastSeekTimeMs > seekCooldownMs) {
                 lastSeekTimeMs = now
                 player.seekTo(targetVideoPos)
                 player.playbackParameters = PlaybackParameters(speed)
             } else if (!isBuffering && absDrift <= hardSeekThresholdMs) {
                 val targetMultiplier = when {
-                    driftMs > 200L -> 0.88f
-                    driftMs < -200L -> 1.12f
-                    driftMs > 60L -> 0.95f
-                    driftMs < -60L -> 1.05f
+                    driftMs > 450L -> 0.80f
+                    driftMs < -450L -> 1.25f
+                    driftMs > 180L -> 0.90f
+                    driftMs < -180L -> 1.12f
+                    driftMs > 50L -> 0.96f
+                    driftMs < -50L -> 1.05f
                     else -> 1.0f
                 }
                 val tunedSpeed = (speed * targetMultiplier).coerceIn(0.25f, 3.0f)

@@ -58,16 +58,23 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
 import com.drliki.MusicLi.R
 import com.drliki.MusicLi.data.model.Lyrics
 import com.drliki.MusicLi.data.model.SyncedLine
+import com.drliki.MusicLi.data.model.SyncedWord
 import com.drliki.MusicLi.data.preferences.LyricsWordHighlightStyle
 import com.drliki.MusicLi.data.preferences.LYRICS_WORD_HIGHLIGHT_STYLE_KEY
 import com.drliki.MusicLi.data.preferences.dataStore
 import com.drliki.MusicLi.presentation.components.LyricClusterText
 import com.drliki.MusicLi.presentation.components.SyncedWordFlow
 import com.drliki.MusicLi.presentation.components.buildLyricClusters
+import com.drliki.MusicLi.presentation.components.romanizeSyncedLines
+import com.drliki.MusicLi.utils.MultiLangRomanizer
+import com.drliki.MusicLi.utils.romanize.RomanizationStyle
 import kotlin.math.abs
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 
 private const val MINI_LYRICS_TRAILING_WORD_END_BUFFER_MS = 2_500L
@@ -81,14 +88,21 @@ internal data class MiniLyricsLine(
     val endTimeMs: Long,
     val displayText: String,
     val line: SyncedLine,
-    val isRtl: Boolean
+    val isRtl: Boolean,
+    val displayWords: List<SyncedWord>? = line.words,
 )
+
+private val KANA_RANGE = '\u3040'..'\u30FF'
+private val WHITESPACE_REGEX = Regex("\\s+")
 
 internal fun resolveMiniLyricsLine(
     lyrics: Lyrics?,
     positionMs: Long,
     syncOffsetMs: Int,
-    durationMs: Long
+    durationMs: Long,
+    romanizedFirst: Boolean = false,
+    showRomanization: Boolean = true,
+    romanizationStyle: RomanizationStyle = MultiLangRomanizer.preferredIndicStyle,
 ): MiniLyricsLine? {
     val lines = lyrics?.synced?.takeIf { it.isNotEmpty() } ?: return null
     val adjustedMs = (positionMs + syncOffsetMs).coerceAtLeast(0L)
@@ -96,7 +110,31 @@ internal fun resolveMiniLyricsLine(
     if (index !in lines.indices) return null
 
     val current = lines[index]
-    val displayText = current.line.replace('\r', ' ').replace('\n', ' ').trim()
+    val nativeText = current.line.replace('\r', ' ').replace('\n', ' ').trim()
+    val romanizedCandidate = if (romanizedFirst && showRomanization && nativeText.isNotEmpty()) {
+        val existingRomanization = current.romanization
+            ?.replace('\r', ' ')
+            ?.replace('\n', ' ')
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+        val shouldCompute = existingRomanization == null || MultiLangRomanizer.isIndic(nativeText)
+        if (shouldCompute && MultiLangRomanizer.isScriptThatNeedsRomanization(nativeText)) {
+            val hasKana = lines.any { it.line.any { ch -> ch in KANA_RANGE } }
+            MultiLangRomanizer.romanizeLine(
+                line = current.line,
+                entireLyricsHasKana = hasKana,
+                indicStyle = romanizationStyle,
+            )?.replace('\r', ' ')?.replace('\n', ' ')?.trim()?.takeIf { it.isNotEmpty() }
+                ?: existingRomanization
+        } else {
+            existingRomanization
+        }
+    } else {
+        null
+    }
+
+    val usingRomanized = romanizedCandidate != null
+    val displayText = romanizedCandidate ?: nativeText
     if (displayText.isEmpty()) {
         return null
     }
@@ -120,14 +158,81 @@ internal fun resolveMiniLyricsLine(
         ?: wordTailEndMs?.let { it + 500L }
         ?: (startMs + MINI_LYRICS_DEFAULT_LINE_WINDOW_MS)
 
+    val displayWords = if (usingRomanized) {
+        buildRomanizedWordsForMiniLyrics(
+            romanizedText = displayText,
+            nativeWords = current.words,
+            lineStartMs = startMs,
+            lineEndMs = wordTailEndMs?.coerceAtMost(endMs) ?: endMs,
+        )
+    } else {
+        current.words
+    }
+
     return MiniLyricsLine(
         lineIndex = index,
         startTimeMs = startMs,
         endTimeMs = endMs,
         displayText = displayText,
         line = current,
-        isRtl = containsStrongRtl(displayText)
+        isRtl = containsStrongRtl(displayText),
+        displayWords = displayWords,
     )
+}
+
+internal fun buildRomanizedWordsForMiniLyrics(
+    romanizedText: String,
+    nativeWords: List<SyncedWord>?,
+    lineStartMs: Long,
+    lineEndMs: Long,
+): List<SyncedWord>? {
+    if (nativeWords.isNullOrEmpty()) return null
+    val tokens = romanizedText.trim().split(WHITESPACE_REGEX).filter { it.isNotEmpty() }
+    if (tokens.isEmpty()) return null
+
+    val clusters = buildLyricClusters(nativeWords)
+    val spanStart = clusters?.firstOrNull()?.startTimeMs ?: nativeWords.first().time.toLong().coerceAtLeast(lineStartMs)
+    val lastClusterLastWord = clusters?.lastOrNull()?.words?.lastOrNull()
+    val spanEnd = (
+        lastClusterLastWord?.endTime?.toLong()
+            ?: lastClusterLastWord?.time?.toLong()?.plus(600L)
+            ?: lineEndMs
+        ).coerceAtLeast(spanStart + tokens.size.toLong())
+
+    if (clusters != null && tokens.size == clusters.size) {
+        return tokens.mapIndexed { idx, token ->
+            val cluster = clusters[idx]
+            val start = cluster.startTimeMs
+            val nextStart = clusters.getOrNull(idx + 1)?.startTimeMs
+            val rawEnd = cluster.words.last().endTime?.toLong()
+                ?: nextStart
+                ?: spanEnd
+            SyncedWord(
+                time = start.toInt(),
+                word = if (idx < tokens.lastIndex) "$token " else token,
+                endTime = rawEnd.coerceAtLeast(start + 1L).toInt(),
+            )
+        }
+    }
+
+    val totalChars = tokens.sumOf { it.length.coerceAtLeast(1) }.coerceAtLeast(1)
+    val totalSpan = (spanEnd - spanStart).coerceAtLeast(tokens.size.toLong())
+    var charCursor = 0
+    return tokens.mapIndexed { idx, token ->
+        val weight = token.length.coerceAtLeast(1)
+        val wordStart = spanStart + (totalSpan * charCursor) / totalChars
+        charCursor += weight
+        val wordEnd = if (idx == tokens.lastIndex) {
+            spanEnd
+        } else {
+            (spanStart + (totalSpan * charCursor) / totalChars).coerceAtLeast(wordStart + 1L)
+        }
+        SyncedWord(
+            time = wordStart.toInt(),
+            word = if (idx < tokens.lastIndex) "$token " else token,
+            endTime = wordEnd.toInt(),
+        )
+    }
 }
 
 internal fun containsStrongRtl(text: String): Boolean = text.any { ch ->
@@ -164,9 +269,35 @@ internal fun NowPlayingMiniLyrics(
     val highlightStyle by highlightStyleFlow.collectAsStateWithLifecycle(
         initialValue = LyricsWordHighlightStyle.DEFAULT
     )
+    val lyricsRomanizedFirstFlow = remember(context) {
+        context.dataStore.data.map { it[booleanPreferencesKey("lyrics_romanized_first")] ?: false }.distinctUntilChanged()
+    }
+    val lyricsRomanizedFirst by lyricsRomanizedFirstFlow.collectAsStateWithLifecycle(initialValue = false)
+
+    val showLyricsRomanizationFlow = remember(context) {
+        context.dataStore.data.map { it[booleanPreferencesKey("show_lyrics_romanization")] ?: true }.distinctUntilChanged()
+    }
+    val showLyricsRomanization by showLyricsRomanizationFlow.collectAsStateWithLifecycle(initialValue = true)
+
+    val lyricsRomanizationStyleFlow = remember(context) {
+        context.dataStore.data.map {
+            RomanizationStyle.fromStorage(it[stringPreferencesKey("lyrics_romanization_style")])
+        }.distinctUntilChanged()
+    }
+    val lyricsRomanizationStyle by lyricsRomanizationStyleFlow.collectAsStateWithLifecycle(
+        initialValue = RomanizationStyle.SING_ALONG
+    )
 
     key(trackKey) {
-        val lyrics = lyricsProvider()
+        val rawLyrics = lyricsProvider()
+        val lyrics = remember(rawLyrics, lyricsRomanizedFirst, showLyricsRomanization, lyricsRomanizationStyle) {
+            val synced = rawLyrics?.synced
+            if (rawLyrics != null && !synced.isNullOrEmpty() && lyricsRomanizedFirst && showLyricsRomanization) {
+                rawLyrics.copy(synced = romanizeSyncedLines(synced, lyricsRomanizationStyle))
+            } else {
+                rawLyrics
+            }
+        }
         val hasSynced = !lyrics?.synced.isNullOrEmpty()
         val isPlaying = isPlayingProvider()
         val clockActive = allowRealtimeUpdates && isPlaying && hasSynced
@@ -204,13 +335,19 @@ internal fun NowPlayingMiniLyrics(
         }
 
         val currentLyricsState by rememberUpdatedState(lyrics)
+        val latestRomanizedFirst by rememberUpdatedState(lyricsRomanizedFirst)
+        val latestShowRomanization by rememberUpdatedState(showLyricsRomanization)
+        val latestRomanizationStyle by rememberUpdatedState(lyricsRomanizationStyle)
         val activeLine by remember {
             derivedStateOf {
                 resolveMiniLyricsLine(
                     lyrics = currentLyricsState,
                     positionMs = if (clockActive) framePositionMs.longValue else positionProvider(),
                     syncOffsetMs = latestSyncOffset,
-                    durationMs = latestDuration
+                    durationMs = latestDuration,
+                    romanizedFirst = latestRomanizedFirst,
+                    showRomanization = latestShowRomanization,
+                    romanizationStyle = latestRomanizationStyle,
                 )
             }
         }
@@ -330,7 +467,7 @@ private fun MiniLyricsLineContent(
     highlightStyle: LyricsWordHighlightStyle
 ) {
     val measurer = rememberTextMeasurer()
-    val clusters = remember(item.line.words) { buildLyricClusters(item.line.words) }
+    val clusters = remember(item.displayWords) { buildLyricClusters(item.displayWords) }
 
     BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
         val maxWidthPx = constraints.maxWidth

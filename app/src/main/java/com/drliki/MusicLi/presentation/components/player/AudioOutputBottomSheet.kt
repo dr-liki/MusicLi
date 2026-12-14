@@ -1,13 +1,16 @@
 package com.drliki.MusicLi.presentation.components.player
 
+import android.Manifest
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
-import android.media.MediaRouter2
 import android.os.Build
 import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,16 +28,15 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Bluetooth
+import androidx.compose.material.icons.rounded.BluetoothDisabled
+import androidx.compose.material.icons.rounded.BluetoothSearching
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Hearing
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.Speaker
 import androidx.compose.material.icons.rounded.Usb
 import androidx.compose.material3.BottomSheetDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -57,11 +59,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.drliki.MusicLi.R
 import com.drliki.MusicLi.presentation.viewmodel.AudioOutputDevice
 import com.drliki.MusicLi.presentation.viewmodel.AudioOutputKind
 import com.drliki.MusicLi.presentation.viewmodel.AudioOutputViewModel
+import com.drliki.MusicLi.presentation.viewmodel.PairedBluetoothAudioDevice
 import com.drliki.MusicLi.ui.theme.RoundedSans
 import android.widget.Toast
 import androidx.compose.material.icons.rounded.CastConnected
@@ -85,6 +91,9 @@ internal fun AudioOutputBottomSheet(
 ) {
     val context = LocalContext.current
     val outputs by viewModel.outputs.collectAsStateWithLifecycle()
+    val hasBluetoothPermission by viewModel.hasBluetoothPermission.collectAsStateWithLifecycle()
+    val isBluetoothEnabled by viewModel.isBluetoothEnabled.collectAsStateWithLifecycle()
+    val pairedBluetoothDevices by viewModel.pairedBluetoothDevices.collectAsStateWithLifecycle()
     val chromecastEnabled by viewModel.chromecastEnabled.collectAsStateWithLifecycle()
     val castRoutes by viewModel.castRoutes.collectAsStateWithLifecycle()
     val selectedCastRoute by viewModel.selectedCastRoute.collectAsStateWithLifecycle()
@@ -92,6 +101,23 @@ internal fun AudioOutputBottomSheet(
     val isCastConnecting by viewModel.isCastConnecting.collectAsStateWithLifecycle()
     val isRefreshingCastRoutes by viewModel.isRefreshingCastRoutes.collectAsStateWithLifecycle()
     val castVolume by viewModel.castVolume.collectAsStateWithLifecycle()
+
+    val bluetoothPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) {
+        viewModel.refreshOutputs()
+    }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, viewModel) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                viewModel.refreshOutputs()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     LaunchedEffect(viewModel, context) {
         viewModel.toastMessages.collect { message ->
@@ -162,7 +188,19 @@ internal fun AudioOutputBottomSheet(
                 )
             }
 
-            MoreDevicesRow(onClick = { openSystemOutputSwitcher(context) })
+            BluetoothDevicesInlineSection(
+                hasPermission = hasBluetoothPermission,
+                isBluetoothEnabled = isBluetoothEnabled,
+                pairedDevices = pairedBluetoothDevices,
+                onRequestPermission = {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        bluetoothPermissionLauncher.launch(Manifest.permission.BLUETOOTH_CONNECT)
+                    } else {
+                        viewModel.refreshOutputs()
+                    }
+                },
+                onOpenBluetoothSettings = { openBluetoothSettings(context) }
+            )
 
             Spacer(modifier = Modifier.height(12.dp))
         }
@@ -423,49 +461,125 @@ private fun AudioOutputList(
 }
 
 @Composable
-private fun MoreDevicesRow(onClick: () -> Unit) {
+private fun BluetoothDevicesInlineSection(
+    hasPermission: Boolean,
+    isBluetoothEnabled: Boolean,
+    pairedDevices: List<PairedBluetoothAudioDevice>,
+    onRequestPermission: () -> Unit,
+    onOpenBluetoothSettings: () -> Unit,
+) {
     val colors = MaterialTheme.colorScheme
-    Card(
-        onClick = onClick,
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = colors.surfaceContainer),
-        shape = RoundedCornerShape(24.dp)
-    ) {
-        Row(
-            modifier = Modifier
-                .padding(14.dp)
-                .fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = stringResource(R.string.player_audio_output_section_bluetooth),
+            style = MaterialTheme.typography.labelLarge,
+            color = colors.onSurfaceVariant
+        )
+        Column(
+            modifier = Modifier.clip(RoundedCornerShape(24.dp)),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .background(colors.tertiaryContainer, CircleShape),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Devices,
-                    contentDescription = null,
-                    tint = colors.onTertiaryContainer,
-                    modifier = Modifier.size(20.dp)
-                )
+            when {
+                !hasPermission -> {
+                    BluetoothInlineActionRow(
+                        icon = Icons.Rounded.Bluetooth,
+                        title = stringResource(R.string.player_audio_output_bt_permission_title),
+                        subtitle = stringResource(R.string.player_audio_output_bt_permission_subtitle),
+                        trailingIcon = null,
+                        onClick = onRequestPermission,
+                    )
+                }
+                !isBluetoothEnabled -> {
+                    BluetoothInlineActionRow(
+                        icon = Icons.Rounded.BluetoothDisabled,
+                        title = stringResource(R.string.player_audio_output_bt_off_title),
+                        subtitle = stringResource(R.string.player_audio_output_bt_off_subtitle),
+                        trailingIcon = Icons.AutoMirrored.Rounded.OpenInNew,
+                        onClick = onOpenBluetoothSettings,
+                    )
+                }
+                else -> {
+                    pairedDevices.forEach { device ->
+                        BluetoothInlineActionRow(
+                            icon = Icons.Rounded.Bluetooth,
+                            title = device.name,
+                            subtitle = stringResource(R.string.player_audio_output_bt_paired_subtitle),
+                            trailingIcon = Icons.AutoMirrored.Rounded.OpenInNew,
+                            onClick = onOpenBluetoothSettings,
+                        )
+                    }
+                }
             }
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = stringResource(R.string.player_audio_output_more_devices),
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
-                )
-                Text(
-                    text = stringResource(R.string.player_audio_output_more_devices_subtitle),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
+
+            BluetoothInlineActionRow(
+                icon = Icons.Rounded.BluetoothSearching,
+                title = stringResource(R.string.player_audio_output_pair_new_device),
+                subtitle = stringResource(R.string.player_audio_output_pair_new_device_subtitle),
+                trailingIcon = Icons.AutoMirrored.Rounded.OpenInNew,
+                highlightIcon = true,
+                onClick = onOpenBluetoothSettings,
+            )
+        }
+    }
+}
+
+@Composable
+private fun BluetoothInlineActionRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    trailingIcon: ImageVector?,
+    highlightIcon: Boolean = false,
+    onClick: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(6.dp))
+            .background(colors.surfaceContainer)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(36.dp)
+                .background(
+                    if (highlightIcon) colors.tertiaryContainer else colors.surfaceContainerHigh,
+                    CircleShape
+                ),
+            contentAlignment = Alignment.Center
+        ) {
             Icon(
-                imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (highlightIcon) colors.onTertiaryContainer else colors.primary,
+                modifier = Modifier.size(19.dp)
+            )
+        }
+        Column(modifier = Modifier.weight(1f)) {
+            com.drliki.MusicLi.presentation.components.AutoScrollingText(
+                text = title,
+                style = MaterialTheme.typography.bodyLarge.copy(
+                    fontWeight = FontWeight.Medium,
+                    color = colors.onSurface
+                ),
+                role = com.drliki.MusicLi.presentation.components.ScrollingTextRole.FOCUS,
+                gradientWidth = 14.dp,
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        if (trailingIcon != null) {
+            Icon(
+                imageVector = trailingIcon,
                 contentDescription = null,
                 tint = colors.onSurfaceVariant,
                 modifier = Modifier.size(18.dp)
@@ -474,17 +588,13 @@ private fun MoreDevicesRow(onClick: () -> Unit) {
     }
 }
 
-/** Android 14+ system output switcher, else Bluetooth settings to connect a paired device. */
-private fun openSystemOutputSwitcher(context: Context) {
-    val shown = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
-        runCatching { MediaRouter2.getInstance(context).showSystemOutputSwitcher() }.getOrDefault(false)
-    if (shown) return
+private fun openBluetoothSettings(context: Context) {
     try {
         context.startActivity(
             Intent(Settings.ACTION_BLUETOOTH_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         )
     } catch (e: ActivityNotFoundException) {
-        Timber.w(e, "No activity to pick an audio output")
+        Timber.w(e, "No Bluetooth settings activity available")
     }
 }
 

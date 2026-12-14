@@ -829,7 +829,12 @@ fun QueueBottomSheet(
                     onPrevious = { viewModel.previousSong() },
                     onPlayPause = { viewModel.playPause() },
                     onNext = { viewModel.nextSong() },
-                    onSourceBadgeClick = { viewModel.openQueueSwitcher() },
+                    onSourceBadgeClick = {
+                        viewModel.openSavedQueuesOrSwitcher()
+                        if (viewModel.queuesNavigationMode.value == com.drliki.MusicLi.data.model.QueuesNavigationMode.DEDICATED_SCREEN) {
+                            onDismiss()
+                        }
+                    },
                     onLocateCurrentSong = {
                         if (currentSongDisplayIndex in 0..<displaySongCount) {
                             queueCoroutineScope.launch {
@@ -1187,7 +1192,10 @@ fun QueueBottomSheet(
                             },
                             onSwitchQueue = {
                                 isFabExpanded = false
-                                viewModel.openQueueSwitcher()
+                                viewModel.openSavedQueuesOrSwitcher()
+                                if (viewModel.queuesNavigationMode.value == com.drliki.MusicLi.data.model.QueuesNavigationMode.DEDICATED_SCREEN) {
+                                    onDismiss()
+                                }
                             },
                             onNewQueue = {
                                 isFabExpanded = false

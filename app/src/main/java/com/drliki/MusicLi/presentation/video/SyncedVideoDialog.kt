@@ -97,6 +97,8 @@ fun SyncedVideoDialog(
     isPlayingProvider: () -> Boolean,
     onPlayPause: () -> Unit,
     onSeekTo: (Long) -> Unit,
+    effectivePlaybackSpeed: Float = 1.0f,
+    isRemotePlaybackActive: Boolean = false,
     onEnterPip: (() -> Unit)? = null,
 ) {
     val isFullscreen by viewModel.isFullscreen.collectAsStateWithLifecycle()
@@ -261,6 +263,14 @@ fun SyncedVideoDialog(
                     }
                 }
                 is SyncedVideoUiState.Ready -> {
+                    SyncedVideoClockEffect(
+                        viewModel = viewModel,
+                        state = state,
+                        currentPositionProvider = currentPositionProvider,
+                        isPlayingProvider = isPlayingProvider,
+                        effectivePlaybackSpeed = effectivePlaybackSpeed,
+                        isRemotePlaybackActive = isRemotePlaybackActive,
+                    )
                     val player = viewModel.player
                     val fullscreenTextureView = remember { mutableStateOf<TextureView?>(null) }
 
@@ -286,6 +296,10 @@ fun SyncedVideoDialog(
                                     player.setVideoTextureView(tv)
                                 }
                             },
+                            update = { tv ->
+                                fullscreenTextureView.value = tv
+                                player.setVideoTextureView(tv)
+                            },
                             modifier = videoModifier,
                         )
                     }
@@ -297,18 +311,14 @@ fun SyncedVideoDialog(
                                 .background(Color.Black.copy(alpha = 0.78f)),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                SyncedVideoStatusPrompt(
-                                    message = VIDEO_STREAM_ENDED_MESSAGE,
-                                    onRetry = { viewModel.restartEndedStream(currentPositionProvider()) },
-                                    onChooseVideo = { viewModel.openVideoPicker(trackTitle, trackArtist, genre, audioDurationMs) },
-                                    chooseVideoLabel = stringResource(R.string.video_choose_video),
-                                )
-                                Spacer(Modifier.height(8.dp))
-                                IconButton(onClick = { viewModel.setFullscreen(false) }) {
-                                    Icon(Icons.Filled.Close, contentDescription = "Close", tint = Color.White)
-                                }
-                            }
+                            Text(
+                                text = VIDEO_STREAM_ENDED_MESSAGE,
+                                color = Color.White,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Medium,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                modifier = Modifier.padding(horizontal = 24.dp),
+                            )
                         }
                     } else if (state.isRefreshing) {
                         Box(
@@ -329,7 +339,7 @@ fun SyncedVideoDialog(
                         }
                     }
 
-                    DisposableEffect(Unit) {
+                    DisposableEffect(player, state.bundle.videoId, state.activeStream.itag) {
                         onDispose {
                             fullscreenTextureView.value?.let { tv ->
                                 player.clearVideoTextureView(tv)

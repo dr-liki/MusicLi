@@ -441,15 +441,6 @@ fun MultiSelectionBottomSheet(
                         }
                     }
 
-                    if (onSelectPlayNextMode != null) {
-                        item {
-                            PlayNextInlineModeStrip(
-                                selectedMode = com.drliki.MusicLi.ui.theme.LocalPlayNextMode.current,
-                                onSelectMode = onSelectPlayNextMode
-                            )
-                        }
-                    }
-
                     item {
                         FilledTonalButton(
                             modifier = Modifier

@@ -699,6 +699,7 @@ private fun QueueSwitcherCard(
                     verticalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
                     Row(
+                        modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
@@ -717,8 +718,15 @@ private fun QueueSwitcherCard(
                             ),
                             role = com.drliki.MusicLi.presentation.components.ScrollingTextRole.CARD,
                             gradientWidth = 14.dp,
-                            modifier = Modifier.weight(1f, fill = false)
+                            modifier = Modifier.weight(1f)
                         )
+                        if (isActive) {
+                            QueueSemanticBadge(
+                                label = stringResource(R.string.queue_badge_active),
+                                containerColor = QueueSemanticPalette.activeContainer(),
+                                contentColor = QueueSemanticPalette.activeContent(),
+                            )
+                        }
                     }
 
                     val currentSongLine = queue.currentTitle?.takeIf { it.isNotBlank() }?.let { songTitle ->
@@ -732,37 +740,36 @@ private fun QueueSwitcherCard(
                         gradientWidth = 14.dp
                     )
 
-                    val relative = formatRelativeQueueTime(queue.lastPlayedAtMs)
-                    val statusMeta = buildString {
-                        append(formatQueueCursorLine(queue))
-                        append(" • ")
-                        append(formatQueueRemainingSummary(queue))
-                        if (relative.isNotEmpty() && !isActive) {
-                            append(" • ")
-                            append(relative)
-                        }
-                    }
                     Text(
-                        text = statusMeta,
+                        text = formatQueueCursorLine(queue),
                         style = MaterialTheme.typography.labelSmall,
                         color = if (isActive) colors.primary else colors.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
 
-                    if (isActive || queue.isPinned || queue.isLocked || isCloudSource || speedLabel != null) {
+                    val relative = formatRelativeQueueTime(queue.lastPlayedAtMs)
+                    val secondaryMeta = buildString {
+                        append(formatQueueRemainingDurationSummary(queue))
+                        if (relative.isNotEmpty() && !isActive) {
+                            append(" • ")
+                            append(relative)
+                        }
+                    }
+                    Text(
+                        text = secondaryMeta,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+
+                    if (queue.isPinned || queue.isLocked || isCloudSource || speedLabel != null) {
                         Row(
                             modifier = Modifier.horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(5.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            if (isActive) {
-                                QueueSemanticBadge(
-                                    label = stringResource(R.string.queue_badge_active),
-                                    containerColor = QueueSemanticPalette.activeContainer(),
-                                    contentColor = QueueSemanticPalette.activeContent(),
-                                )
-                            }
                             if (queue.isPinned) {
                                 QueueSemanticBadge(
                                     label = stringResource(R.string.queue_badge_pinned),

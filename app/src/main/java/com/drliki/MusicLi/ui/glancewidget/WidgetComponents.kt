@@ -306,6 +306,7 @@ fun queueSourceDrawableRes(sourceTypeKey: String?): Int = when (sourceTypeKey) {
 fun openQueueSwitcherGlanceAction(context: Context): Action {
     val intent = Intent(context, MainActivity::class.java).apply {
         action = MainActivityIntentContract.ACTION_OPEN_QUEUE_SWITCHER
+        putExtra("EXTRA_PREFER_QUEUES_SCREEN", true)
         flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
     }
     return actionStartActivity(intent)

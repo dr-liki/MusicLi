@@ -1228,7 +1228,10 @@ class MusicService : MediaLibraryService() {
                 }
                 return Futures.immediateFuture(
                     try {
-                        LibraryResult.ofItem(autoMediaBrowseTree.getLibraryRootItem(), params)
+                        LibraryResult.ofItem(
+                            autoMediaBrowseTree.getLibraryRootItem(),
+                            autoMediaBrowseTree.getLibraryRootParams(params),
+                        )
                     } catch (e: Exception) {
                         Timber.tag(TAG).e(e, "onGetLibraryRoot failed")
                         LibraryResult.ofError(SessionError.ERROR_UNKNOWN)
@@ -3919,11 +3922,11 @@ class MusicService : MediaLibraryService() {
     }
 
     private fun isAndroidAutoController(controller: MediaSession.ControllerInfo): Boolean {
-        if (!controller.isTrusted) return false
         val pkg = controller.packageName
         return pkg == "com.google.android.projection.gearhead" ||
             pkg.startsWith("com.google.android.car") ||
-            pkg == "com.android.car.media"
+            pkg == "com.android.car.media" ||
+            controller.connectionHints.containsKey("com.google.android.projection.gearhead.CONNECTION_HINT")
     }
 
     private fun controllerKey(controller: MediaSession.ControllerInfo): String {

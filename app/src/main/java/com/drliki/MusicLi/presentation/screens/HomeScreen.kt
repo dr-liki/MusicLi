@@ -489,7 +489,7 @@ fun HomeScreen(
                         HomeResumeQueuesSection(
                             queues = allSavedQueues,
                             activeQueueId = currentQueueId,
-                            onOpenAllQueues = { playerViewModel.openQueueSwitcher() },
+                            onOpenAllQueues = { playerViewModel.openSavedQueuesOrSwitcher() },
                             onResumeQueue = { summary -> playerViewModel.resumeQueue(summary.queueId) },
                             onPeekQueue = { summary ->
                                 playerViewModel.peekQueue(summary.queueId)

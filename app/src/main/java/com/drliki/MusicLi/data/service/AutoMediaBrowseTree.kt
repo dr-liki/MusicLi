@@ -8,6 +8,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.LibraryResult
+import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.SessionError
 import com.google.common.collect.ImmutableList
 import com.drliki.MusicLi.R
@@ -143,6 +144,23 @@ class AutoMediaBrowseTree @Inject constructor(
             return song.id.toLongOrNull() != null &&
                 !song.contentUriString.startsWith("http", ignoreCase = true)
         }
+    }
+
+    @OptIn(UnstableApi::class)
+    fun getLibraryRootParams(
+        incomingParams: MediaLibraryService.LibraryParams? = null
+    ): MediaLibraryService.LibraryParams {
+        val extras = Bundle(incomingParams?.extras ?: Bundle.EMPTY).apply {
+            putBoolean(CONTENT_STYLE_SUPPORTED_KEY, true)
+            putInt(CONTENT_STYLE_BROWSABLE_HINT_KEY, CONTENT_STYLE_LIST_VALUE)
+            putInt(CONTENT_STYLE_PLAYABLE_HINT_KEY, CONTENT_STYLE_LIST_VALUE)
+        }
+        return MediaLibraryService.LibraryParams.Builder()
+            .setOffline(incomingParams?.isOffline ?: false)
+            .setRecent(incomingParams?.isRecent ?: false)
+            .setSuggested(incomingParams?.isSuggested ?: false)
+            .setExtras(extras)
+            .build()
     }
 
     fun getLibraryRootItem(): MediaItem {

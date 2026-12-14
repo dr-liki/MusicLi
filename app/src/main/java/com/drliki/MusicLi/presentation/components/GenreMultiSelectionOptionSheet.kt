@@ -223,14 +223,6 @@ fun GenreMultiSelectionOptionSheet(
                 )
             }
 
-            if (onSelectPlayNextMode != null) {
-                Spacer(modifier = Modifier.height(12.dp))
-                PlayNextInlineModeStrip(
-                    selectedMode = com.drliki.MusicLi.ui.theme.LocalPlayNextMode.current,
-                    onSelectMode = onSelectPlayNextMode
-                )
-            }
-
             Spacer(modifier = Modifier.height(20.dp))
         }
     }

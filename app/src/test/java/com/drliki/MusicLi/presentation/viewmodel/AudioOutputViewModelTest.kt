@@ -16,6 +16,9 @@ class AudioOutputViewModelTest {
     fun `closing picker stops cast discovery when not casting`() {
         val audioOutputStateHolder = mockk<AudioOutputStateHolder>(relaxed = true) {
             every { outputs } returns MutableStateFlow(emptyList())
+            every { hasBluetoothPermission } returns MutableStateFlow(true)
+            every { isBluetoothEnabled } returns MutableStateFlow(true)
+            every { pairedBluetoothDevices } returns MutableStateFlow(emptyList())
         }
         val castStateHolder = mockk<CastStateHolder>(relaxed = true) {
             every { castRoutes } returns MutableStateFlow(emptyList())
@@ -48,6 +51,9 @@ class AudioOutputViewModelTest {
     fun `selecting local audio device disconnects active cast session`() {
         val audioOutputStateHolder = mockk<AudioOutputStateHolder>(relaxed = true) {
             every { outputs } returns MutableStateFlow(emptyList())
+            every { hasBluetoothPermission } returns MutableStateFlow(true)
+            every { isBluetoothEnabled } returns MutableStateFlow(true)
+            every { pairedBluetoothDevices } returns MutableStateFlow(emptyList())
         }
         val castStateHolder = mockk<CastStateHolder>(relaxed = true) {
             every { castRoutes } returns MutableStateFlow(emptyList())
@@ -74,5 +80,24 @@ class AudioOutputViewModelTest {
 
         verify { castRouteStateHolder.disconnect() }
         verify { audioOutputStateHolder.select(42) }
+    }
+
+    @Test
+    fun `filterDisconnectedBondedBluetoothDevices excludes active devices and non-audio devices`() {
+        val bonded = listOf(
+            PairedBluetoothAudioDevice(address = "AA:BB:CC:11:22:33", name = "WH-1000XM5", isAudioCandidate = true),
+            PairedBluetoothAudioDevice(address = "11:22:33:44:55:66", name = "Pixel Watch", isAudioCandidate = false),
+            PairedBluetoothAudioDevice(address = "77:88:99:AA:BB:CC", name = "JBL Flip 6", isAudioCandidate = true),
+            PairedBluetoothAudioDevice(address = "DD:EE:FF:00:11:22", name = "AirPods Pro", isAudioCandidate = true),
+        )
+
+        val result = AudioOutputStateHolder.filterDisconnectedBondedBluetoothDevices(
+            bondedDevices = bonded,
+            connectedAddresses = setOf("aa:bb:cc:11:22:33"),
+            connectedNames = setOf("airpods pro"),
+        )
+
+        org.junit.jupiter.api.Assertions.assertEquals(1, result.size)
+        org.junit.jupiter.api.Assertions.assertEquals("JBL Flip 6", result[0].name)
     }
 }

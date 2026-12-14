@@ -66,6 +66,12 @@ internal fun videoCodecMime(codec: String?): String? {
     }
 }
 
+internal fun parseFpsFromQualityLabel(qualityLabel: String?): Int? {
+    val label = qualityLabel.orEmpty()
+    val match = Regex("""\d+p(\d{2,3})""", RegexOption.IGNORE_CASE).find(label) ?: return null
+    return match.groupValues[1].toIntOrNull()?.takeIf { it > 0 }
+}
+
 internal object VideoDecoderSupport {
     private val decoders: List<MediaCodecInfo> by lazy {
         runCatching {
@@ -73,7 +79,15 @@ internal object VideoDecoderSupport {
         }.getOrDefault(emptyList())
     }
 
-    fun canDecode(codec: String?, width: Int, height: Int): Boolean {
+    private fun MediaCodecInfo.VideoCapabilities.supportsSizeAndRate(w: Int, height: Int, fps: Int): Boolean {
+        if (height <= 0) return true
+        val rate = fps.coerceAtLeast(1).toDouble()
+        return areSizeAndRateSupported(w, height, rate) ||
+            areSizeAndRateSupported(height, w, rate) ||
+            (fps <= 30 && (isSizeSupported(w, height) || isSizeSupported(height, w)))
+    }
+
+    fun canDecode(codec: String?, width: Int, height: Int, fps: Int = 30): Boolean {
         val mime = videoCodecMime(codec) ?: return true
         if (decoders.isEmpty()) return true
         val w = if (width > 0) width else (height * 16 / 9 + 1) / 2 * 2
@@ -83,17 +97,19 @@ internal object VideoDecoderSupport {
                     ?: return@runCatching false
                 val video = info.getCapabilitiesForType(type).videoCapabilities
                     ?: return@runCatching false
-                height <= 0 || video.isSizeSupported(w, height) || video.isSizeSupported(height, w)
+                video.supportsSizeAndRate(w, height, fps)
             }.getOrDefault(false)
         }
         if (matching.isEmpty()) return false
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && height > 1080) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+            (height > 1080 || (height >= 720 && mime == "video/av01") || (height >= 1080 && fps > 30))
+        ) {
             return matching.any { it.isHardwareAccelerated }
         }
         return true
     }
 
-    fun isHardwareAcceleratedSupported(codec: String?, width: Int, height: Int): Boolean {
+    fun isHardwareAcceleratedSupported(codec: String?, width: Int, height: Int, fps: Int = 30): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return false
         val mime = videoCodecMime(codec) ?: return false
         if (decoders.isEmpty()) return false
@@ -104,10 +120,65 @@ internal object VideoDecoderSupport {
                     ?: return@runCatching false
                 val video = info.getCapabilitiesForType(type).videoCapabilities
                     ?: return@runCatching false
-                height <= 0 || video.isSizeSupported(w, height) || video.isSizeSupported(height, w)
+                video.supportsSizeAndRate(w, height, fps)
             }.getOrDefault(false)
         }
     }
+}
+
+internal fun isSmoothAutoStreamCandidate(
+    stream: YouTubeVideoStream,
+    hardwareSupportedChecker: (YouTubeVideoStream) -> Boolean = { candidate ->
+        VideoDecoderSupport.isHardwareAcceleratedSupported(
+            codec = candidate.codec,
+            width = candidate.width ?: 0,
+            height = candidate.height ?: 0,
+            fps = candidate.fps ?: 30,
+        )
+    },
+): Boolean {
+    val fpsOk = (stream.fps ?: 30) <= 30
+    val codec = stream.codec.orEmpty().lowercase()
+    val safeCodec = videoCodecPreference(codec) >= 2 || hardwareSupportedChecker(stream)
+    return fpsOk && safeCodec
+}
+
+internal fun selectBestVideoStreamForHeight(
+    streams: List<YouTubeVideoStream>,
+    height: Int,
+    hardwareSupportedChecker: (YouTubeVideoStream) -> Boolean = { candidate ->
+        VideoDecoderSupport.isHardwareAcceleratedSupported(
+            codec = candidate.codec,
+            width = candidate.width ?: 0,
+            height = height,
+            fps = candidate.fps ?: 30,
+        )
+    },
+): YouTubeVideoStream = streams.maxWithOrNull(
+    compareBy<YouTubeVideoStream> { hardwareSupportedChecker(it) }
+        .thenBy { if ((it.fps ?: 30) <= 30) 1 else 0 }
+        .thenBy { videoCodecPreference(it.codec) }
+        .thenBy { if (it.mimeType?.contains("mp4", ignoreCase = true) == true) 1 else 0 }
+        .thenBy { it.bitrate ?: 0 }
+)!!
+
+internal fun selectDefaultAutoVideoStream(
+    availableStreams: List<YouTubeVideoStream>,
+    hardwareSupportedChecker: (YouTubeVideoStream) -> Boolean = { candidate ->
+        VideoDecoderSupport.isHardwareAcceleratedSupported(
+            codec = candidate.codec,
+            width = candidate.width ?: 0,
+            height = candidate.height ?: 0,
+            fps = candidate.fps ?: 30,
+        )
+    },
+): YouTubeVideoStream {
+    return availableStreams.firstOrNull { it.height == 720 && isSmoothAutoStreamCandidate(it, hardwareSupportedChecker) }
+        ?: availableStreams.firstOrNull { it.height == 720 }
+        ?: availableStreams.firstOrNull { it.height == 480 && isSmoothAutoStreamCandidate(it, hardwareSupportedChecker) }
+        ?: availableStreams.firstOrNull { it.height == 1080 && isSmoothAutoStreamCandidate(it, hardwareSupportedChecker) }
+        ?: availableStreams.firstOrNull { it.height == 1080 }
+        ?: availableStreams.first()
 }
 
 internal fun parseStreamExpiresAtMs(streamUrl: String, nowMs: Long): Long {
@@ -175,13 +246,15 @@ class YouTubeStreamExtractor @Inject constructor(
         fun filterDecodableStreams(
             source: List<org.schabi.newpipe.extractor.stream.VideoStream>
         ): List<org.schabi.newpipe.extractor.stream.VideoStream> = source.filter { stream ->
+            val h = parseResolutionHeight(stream.resolution, stream.height)
             stream.content.isNotBlank() && (
                 stream.format?.mimeType?.contains("mp4", ignoreCase = true) == true ||
                     stream.format?.mimeType?.contains("webm", ignoreCase = true) == true
                 ) && VideoDecoderSupport.canDecode(
                 stream.codec,
                 stream.width,
-                parseResolutionHeight(stream.resolution, stream.height),
+                h,
+                stream.fps.takeIf { it > 0 } ?: 30,
             )
         }
 
@@ -201,27 +274,22 @@ class YouTubeStreamExtractor @Inject constructor(
             .filter { it.first > 0 }
             .groupBy({ it.first }, { it.second })
             .mapValues { (height, streams) ->
-                streams.maxWithOrNull(
-                    compareBy<org.schabi.newpipe.extractor.stream.VideoStream> {
-                        VideoDecoderSupport.isHardwareAcceleratedSupported(it.codec, it.width, height)
-                    }
-                        .thenBy { videoCodecPreference(it.codec) }
-                        .thenBy { it.bitrate }
-                )!!
+                val converted = streams.map {
+                    it.toYouTubeVideoStream(videoId, info.duration, now).copy(height = height)
+                }
+                selectBestVideoStreamForHeight(converted, height)
             }
 
         val availableStreams = streamsByHeight.keys.sortedDescending().map { height ->
-            streamsByHeight[height]!!.toYouTubeVideoStream(videoId, info.duration, now)
+            streamsByHeight[height]!!
         }
 
         if (availableStreams.isEmpty()) {
             throw IOException("No video stream resolutions available for $videoId")
         }
 
-        // Default to 720p, if unavailable fall back to Auto / available best
-        val defaultStream = availableStreams.firstOrNull { it.height == 720 }
-            ?: availableStreams.firstOrNull { it.height == 1080 }
-            ?: availableStreams.first()
+        // Default to smooth hardware-accelerated 720p (<=30fps), falling back cleanly
+        val defaultStream = selectDefaultAutoVideoStream(availableStreams)
 
         val pairedAudioUrl = info.audioStreams.maxByOrNull { it.bitrate }?.content
         SyncedVideoStreamBundle(
@@ -390,6 +458,8 @@ class YouTubeStreamExtractor @Inject constructor(
                 ?: parseResolutionHeight(f.optString("qualityLabel"), 0)
             if (height <= 0) continue
             val width = f.optInt("width", 0).takeIf { it > 0 }
+            val qualityLabel = f.optString("qualityLabel")
+            val fps = f.optInt("fps", 0).takeIf { it > 0 } ?: parseFpsFromQualityLabel(qualityLabel)
             val codec = extractCodecFromMimeType(mime)
             val bitrate = f.optInt("bitrate", 0)
 
@@ -398,9 +468,10 @@ class YouTubeStreamExtractor @Inject constructor(
                 url = streamUrl,
                 itag = f.optInt("itag", 0).takeIf { it > 0 },
                 codec = codec,
-                resolution = f.optString("qualityLabel").ifBlank { "${height}p" },
+                resolution = qualityLabel.ifBlank { "${height}p" },
                 height = height,
                 width = width,
+                fps = fps,
                 bitrate = bitrate,
                 mimeType = mime.substringBefore(";"),
                 durationMs = durationSec.takeIf { it > 0 }?.times(1_000L),
@@ -415,28 +486,19 @@ class YouTubeStreamExtractor @Inject constructor(
         if (extractedStreams.isEmpty()) return null
 
         val decodable = extractedStreams.filter {
-            VideoDecoderSupport.canDecode(it.codec, it.width ?: 0, it.height ?: 0)
+            VideoDecoderSupport.canDecode(it.codec, it.width ?: 0, it.height ?: 0, it.fps ?: 30)
         }.ifEmpty { extractedStreams }
 
         val streamsByHeight = decodable
             .groupBy { it.height!! }
             .mapValues { (height, streams) ->
-                streams.maxWithOrNull(
-                    compareBy<YouTubeVideoStream> {
-                        VideoDecoderSupport.isHardwareAcceleratedSupported(it.codec, it.width ?: 0, height)
-                    }
-                        .thenBy { videoCodecPreference(it.codec) }
-                        .thenBy { if (it.mimeType?.contains("mp4", ignoreCase = true) == true) 1 else 0 }
-                        .thenBy { it.bitrate ?: 0 }
-                )!!
+                selectBestVideoStreamForHeight(streams, height)
             }
 
         val availableStreams = streamsByHeight.keys.sortedDescending().map { streamsByHeight[it]!! }
         if (availableStreams.isEmpty()) return null
 
-        val defaultStream = availableStreams.firstOrNull { it.height == 720 }
-            ?: availableStreams.firstOrNull { it.height == 1080 }
-            ?: availableStreams.first()
+        val defaultStream = selectDefaultAutoVideoStream(availableStreams)
 
         return SyncedVideoStreamBundle(
             videoId = videoId,
@@ -653,6 +715,7 @@ class YouTubeStreamExtractor @Inject constructor(
             resolution = resolution,
             width = width.takeIf { it > 0 },
             height = height.takeIf { it > 0 },
+            fps = fps.takeIf { it > 0 },
             bitrate = bitrate.takeIf { it > 0 },
             durationMs = itagItem?.approxDurationMs?.takeIf { it > 0 }
                 ?: durationSeconds.takeIf { it > 0 }?.times(1_000L),

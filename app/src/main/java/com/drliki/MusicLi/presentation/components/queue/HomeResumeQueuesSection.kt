@@ -286,7 +286,7 @@ private fun HomeResumeQueueCard(
                         summary.safeCurrentIndex + 1,
                         summary.trackCount
                     )
-                    val remaining = formatQueueRemainingSummary(summary)
+                    val remaining = formatQueueRemainingDurationSummary(summary)
                     Text(
                         text = "$trackLine • $remaining",
                         style = MaterialTheme.typography.labelMedium,

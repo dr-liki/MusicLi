@@ -627,14 +627,6 @@ fun SongInfoBottomSheet(
                                         }
 
                                         item {
-                                            val activePlayNextMode by playerViewModel.playNextMode.collectAsStateWithLifecycle()
-                                            PlayNextInlineModeStrip(
-                                                selectedMode = activePlayNextMode,
-                                                onSelectMode = playerViewModel::setPlayNextMode
-                                            )
-                                        }
-
-                                        item {
                                             FilledTonalButton(
                                                 modifier = Modifier
                                                     .fillMaxWidth()

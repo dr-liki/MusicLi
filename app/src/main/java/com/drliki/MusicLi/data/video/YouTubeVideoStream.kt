@@ -12,6 +12,7 @@ data class YouTubeVideoStream(
     val resolution: String? = null,
     val width: Int? = null,
     val height: Int? = null,
+    val fps: Int? = null,
     val bitrate: Int? = null,
     val durationMs: Long? = null,
     val requestHeaders: Map<String, String> = emptyMap(),

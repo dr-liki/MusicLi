@@ -161,6 +161,14 @@
     <string name="player_audio_output_more_devices">More devices</string>
     <string name="player_audio_output_more_devices_subtitle">Connect or switch using the system output picker</string>
     <string name="player_audio_output_section_local">Audio devices</string>
+    <string name="player_audio_output_section_bluetooth">Bluetooth devices</string>
+    <string name="player_audio_output_bt_permission_title">Allow Bluetooth access</string>
+    <string name="player_audio_output_bt_permission_subtitle">Show paired headphones &amp; speakers right here</string>
+    <string name="player_audio_output_bt_off_title">Bluetooth is turned off</string>
+    <string name="player_audio_output_bt_off_subtitle">Open Bluetooth settings to connect a device</string>
+    <string name="player_audio_output_bt_paired_subtitle">Paired • Tap to connect in Bluetooth settings</string>
+    <string name="player_audio_output_pair_new_device">Pair new device</string>
+    <string name="player_audio_output_pair_new_device_subtitle">Open Bluetooth settings</string>
     <string name="player_audio_output_section_cast">Cast speakers</string>
     <string name="player_audio_output_cast_connected">Connected via Cast</string>
     <string name="player_audio_output_cast_connecting">Connecting to Cast device…</string>

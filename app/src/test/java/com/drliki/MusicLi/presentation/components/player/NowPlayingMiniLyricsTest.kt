@@ -78,4 +78,65 @@ class NowPlayingMiniLyricsTest {
         assertTrue(containsStrongRtl("שלום עולם"))
         assertFalse(containsStrongRtl("Hello world"))
     }
+
+    @Test
+    fun resolveMiniLyricsLine_usesRomanizedTextAndAlignedWordsWhenRomanizedFirstEnabled() {
+        val lyrics = Lyrics(
+            synced = listOf(
+                SyncedLine(
+                    time = 5_000,
+                    line = "तुम ही हो",
+                    romanization = null,
+                    words = listOf(
+                        SyncedWord(time = 5_000, word = "तुम ", endTime = 5_400),
+                        SyncedWord(time = 5_450, word = "ही ", endTime = 5_850),
+                        SyncedWord(time = 5_900, word = "हो", endTime = 6_400),
+                    ),
+                )
+            )
+        )
+
+        val romanized = resolveMiniLyricsLine(
+            lyrics = lyrics,
+            positionMs = 5_200L,
+            syncOffsetMs = 0,
+            durationMs = 60_000L,
+            romanizedFirst = true,
+            showRomanization = true,
+        )
+        assertNotNull(romanized)
+        assertEquals("Tum hee ho", romanized!!.displayText)
+        assertFalse(romanized.isRtl)
+        assertEquals(3, romanized.displayWords?.size)
+        assertEquals("Tum ", romanized.displayWords?.get(0)?.word)
+        assertEquals(5_000, romanized.displayWords?.get(0)?.time)
+        assertEquals(5_450, romanized.displayWords?.get(1)?.time)
+
+        val hiddenRomanization = resolveMiniLyricsLine(
+            lyrics = lyrics,
+            positionMs = 5_200L,
+            syncOffsetMs = 0,
+            durationMs = 60_000L,
+            romanizedFirst = true,
+            showRomanization = false,
+        )
+        assertNotNull(hiddenRomanization)
+        assertEquals("तुम ही हो", hiddenRomanization!!.displayText)
+    }
+
+    @Test
+    fun resolveMiniLyricsLine_proportionallyDistributesMismatchedRomanizedWords() {
+        val mapped = buildRomanizedWordsForMiniLyrics(
+            romanizedText = "Kimi no na wa",
+            nativeWords = listOf(
+                SyncedWord(time = 10_000, word = "君の名は", endTime = 14_000),
+            ),
+            lineStartMs = 10_000L,
+            lineEndMs = 14_000L,
+        )
+        assertNotNull(mapped)
+        assertEquals(4, mapped!!.size)
+        assertEquals(10_000, mapped.first().time)
+        assertEquals(14_000, mapped.last().endTime)
+    }
 }

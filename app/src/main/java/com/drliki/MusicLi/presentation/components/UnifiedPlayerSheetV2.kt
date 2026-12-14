@@ -476,6 +476,13 @@ fun UnifiedPlayerSheetV2(
             queueSheetController.animateTo(false)
         }
     }
+    LaunchedEffect(playerViewModel) {
+        playerViewModel.openQueuesScreenEvents.collect {
+            if (queueSheetState.showQueueSheet) {
+                queueSheetController.animateTo(false)
+            }
+        }
+    }
     val pendingOpenQueueSheet by playerViewModel.pendingOpenQueueSheet.collectAsStateWithLifecycle()
     LaunchedEffect(
         pendingOpenQueueSheet,
@@ -795,7 +802,7 @@ fun UnifiedPlayerSheetV2(
                                 onLongClick = if (currentSheetContentState == PlayerSheetState.COLLAPSED) {
                                     {
                                         hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        playerViewModel.openQueueSwitcher()
+                                        playerViewModel.openSavedQueuesOrSwitcher()
                                     }
                                 } else {
                                     null

@@ -207,12 +207,12 @@ class SyncedVideoViewModel @Inject constructor(
         val chunkedFactory = DataSource.Factory {
             ChunkedRangeDataSource(
                 upstream = headerAwareUpstreamFactory.createDataSource(),
-                chunkSize = 512 * 1024L,
+                chunkSize = 2 * 1024 * 1024L,
                 refresher = { failedUri -> refreshStreamUrlSync(failedUri) },
             )
         }
         val loadControl = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(15_000, 50_000, 2_500, 5_000)
+            .setBufferDurationsMs(15_000, 50_000, 2_000, 4_000)
             .build()
 
         ExoPlayer.Builder(appContext)
