@@ -43,9 +43,13 @@ import com.drliki.MusicLi.presentation.components.MusicLiDialog
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.filled.SmartDisplay
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.CloudQueue
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.HighQuality
 import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -101,12 +105,15 @@ import com.drliki.MusicLi.presentation.components.CollapsibleCommonTopBar
 import com.drliki.MusicLi.presentation.components.MiniPlayerHeight
 import com.drliki.MusicLi.presentation.jellyfin.auth.JellyfinLoginActivity
 import com.drliki.MusicLi.presentation.navidrome.auth.NavidromeLoginActivity
+import com.drliki.MusicLi.presentation.settings.search.LocalSettingsHighlightTarget
+import com.drliki.MusicLi.presentation.settings.search.settingHighlight
 import com.drliki.MusicLi.presentation.viewmodel.AccountsViewModel
 import com.drliki.MusicLi.presentation.viewmodel.ExternalAccountUiModel
 import com.drliki.MusicLi.presentation.viewmodel.ExternalServiceAccount
 import com.drliki.MusicLi.presentation.viewmodel.ListenBrainzConnectState
 import com.drliki.MusicLi.presentation.viewmodel.ListenBrainzStatsUiState
 import com.drliki.MusicLi.presentation.viewmodel.ListenBrainzUiModel
+import com.drliki.MusicLi.presentation.viewmodel.SettingsViewModel
 import java.text.NumberFormat
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
@@ -118,12 +125,16 @@ fun AccountsScreen(
     onBackClick: () -> Unit,
     onOpenNavidromeDashboard: () -> Unit = {},
     onOpenJellyfinDashboard: () -> Unit = {},
-    viewModel: AccountsViewModel = hiltViewModel()
+    onOpenExploreDownloads: () -> Unit = {},
+    viewModel: AccountsViewModel = hiltViewModel(),
+    settingsViewModel: SettingsViewModel = hiltViewModel()
 ) {
     val context = LocalContext.current
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val settingsUiState by settingsViewModel.uiState.collectAsStateWithLifecycle()
     val listenBrainzConnectState by viewModel.listenBrainzConnectState.collectAsStateWithLifecycle()
     var showListenBrainzDialog by remember { mutableStateOf(false) }
+    val highlightKey = LocalSettingsHighlightTarget.current?.itemKey
 
     LaunchedEffect(listenBrainzConnectState) {
         if (listenBrainzConnectState == ListenBrainzConnectState.Success) {
@@ -135,6 +146,21 @@ fun AccountsScreen(
     val density = LocalDensity.current
     val coroutineScope = rememberCoroutineScope()
     val lazyListState = rememberLazyListState()
+
+    val highlightPending = LocalSettingsHighlightTarget.current != null
+    LaunchedEffect(highlightKey, uiState.connectedAccounts.size) {
+        if (highlightPending && !highlightKey.isNullOrBlank()) {
+            kotlinx.coroutines.delay(200)
+            val targetIndex = when {
+                highlightKey.startsWith("item_accounts_listenbrainz") ||
+                    highlightKey == "item_accounts_hub" -> 2
+                else -> 0
+            }
+            if (targetIndex > 0) {
+                lazyListState.animateScrollToItem(targetIndex)
+            }
+        }
+    }
 
     val statusBarHeight = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val minTopBarHeight = 64.dp + statusBarHeight
@@ -224,6 +250,119 @@ fun AccountsScreen(
             ),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
+            item(key = "online_features_section") {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = stringResource(R.string.accounts_online_features_section),
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.padding(start = 4.dp, top = 4.dp)
+                    )
+                    ExpressiveSettingsGroup {
+                        SwitchSettingItem(
+                            title = stringResource(R.string.setcat_external_explore_title),
+                            subtitle = stringResource(R.string.setcat_external_explore_subtitle),
+                            checked = settingsUiState.exploreEnabled,
+                            onCheckedChange = settingsViewModel::setExploreEnabled,
+                            leadingIcon = {
+                                Icon(
+                                    painterResource(R.drawable.rounded_explore_24),
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.secondary
+                                )
+                            },
+                            modifier = Modifier.settingHighlight("item_library_external_explore", highlightKey)
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        SettingsItem(
+                            title = stringResource(R.string.accounts_explore_downloads_row_title),
+                            subtitle = stringResource(R.string.accounts_explore_downloads_row_subtitle),
+                            leadingIcon = {
+                                Icon(
+                                    Icons.Rounded.Tune,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.secondary
+                                )
+                            },
+                            trailingIcon = {
+                                Icon(
+                                    Icons.Rounded.ChevronRight,
+                                    contentDescription = stringResource(R.string.cd_open),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            },
+                            modifier = Modifier.settingHighlight("item_accounts_explore_downloads", highlightKey),
+                            onClick = onOpenExploreDownloads
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        SwitchSettingItem(
+                            title = stringResource(R.string.setcat_external_artist_images_title),
+                            subtitle = stringResource(R.string.setcat_external_artist_images_subtitle),
+                            checked = settingsUiState.externalArtistImagesEnabled,
+                            onCheckedChange = settingsViewModel::setExternalArtistImagesEnabled,
+                            leadingIcon = {
+                                Icon(
+                                    painterResource(R.drawable.rounded_artist_24),
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.secondary
+                                )
+                            },
+                            modifier = Modifier.settingHighlight("item_library_external_artist_images", highlightKey)
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        SwitchSettingItem(
+                            title = stringResource(R.string.setcat_synced_video_title),
+                            subtitle = stringResource(R.string.setcat_synced_video_subtitle),
+                            checked = settingsUiState.syncedVideoEnabled,
+                            onCheckedChange = settingsViewModel::setSyncedVideoEnabled,
+                            leadingIcon = {
+                                Icon(
+                                    Icons.Filled.SmartDisplay,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.secondary
+                                )
+                            },
+                            modifier = Modifier.settingHighlight("item_playback_synced_video", highlightKey)
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        ThemeSelectorItem(
+                            label = stringResource(R.string.setcat_default_video_quality_label),
+                            description = if (settingsUiState.syncedVideoEnabled) {
+                                stringResource(R.string.setcat_default_video_quality_desc)
+                            } else {
+                                stringResource(R.string.setcat_synced_video_disabled_hint)
+                            },
+                            options = linkedMapOf(
+                                "-1" to stringResource(R.string.video_quality_auto),
+                                "2160" to stringResource(R.string.video_quality_2160),
+                                "1440" to stringResource(R.string.video_quality_1440),
+                                "1080" to stringResource(R.string.video_quality_1080),
+                                "720" to stringResource(R.string.video_quality_720),
+                                "480" to stringResource(R.string.video_quality_480),
+                                "360" to stringResource(R.string.video_quality_360),
+                            ),
+                            selectedKey = settingsUiState.preferredVideoQuality.toString(),
+                            onSelectionChanged = { key ->
+                                val parsed = key.toIntOrNull()
+                                settingsViewModel.setPreferredVideoQuality(
+                                    if (parsed == null || parsed <= 0) null else parsed
+                                )
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    Icons.Rounded.HighQuality,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.secondary
+                                )
+                            },
+                            enabled = settingsUiState.syncedVideoEnabled,
+                            modifier = Modifier.settingHighlight("item_playback_default_video_quality", highlightKey)
+                        )
+                    }
+                }
+            }
+
             if (uiState.connectedAccounts.isNotEmpty()) {
                 item {
                     Text(
@@ -239,8 +378,14 @@ fun AccountsScreen(
                     items = uiState.connectedAccounts,
                     key = { it.service.name }
                 ) { account ->
+                    val accountHighlightModifier = when (account.service) {
+                        ExternalServiceAccount.LISTENBRAINZ ->
+                            Modifier.settingHighlight("item_accounts_listenbrainz", highlightKey)
+                        else -> Modifier.settingHighlight("item_accounts_hub", highlightKey)
+                    }
                     ConnectedAccountCard(
                         account = account,
+                        modifier = accountHighlightModifier,
                         onManage = {
                             openService(
                                 context = context,
@@ -261,6 +406,7 @@ fun AccountsScreen(
                                 uiState.listenBrainz?.let { listenBrainz ->
                                     ListenBrainzCardExtras(
                                         model = listenBrainz,
+                                        highlightKey = highlightKey,
                                         onToggleLocal = viewModel::setListenBrainzScrobbleLocal,
                                         onToggleNavidrome = viewModel::setListenBrainzScrobbleNavidrome,
                                         onToggleJellyfin = viewModel::setListenBrainzScrobbleJellyfin,
@@ -286,6 +432,14 @@ fun AccountsScreen(
                     item {
                         AvailableServicesCard(
                             disconnectedServices = uiState.disconnectedServices,
+                            modifier = if (
+                                highlightKey == "item_accounts_listenbrainz" ||
+                                highlightKey == "item_accounts_hub"
+                            ) {
+                                Modifier.settingHighlight(highlightKey, highlightKey)
+                            } else {
+                                Modifier
+                            },
                             onConnect = onConnectService
                         )
                     }
@@ -294,6 +448,14 @@ fun AccountsScreen(
                 item {
                     EmptyAccountsCard(
                         disconnectedServices = uiState.disconnectedServices,
+                        modifier = if (
+                            highlightKey == "item_accounts_hub" ||
+                            highlightKey == "item_accounts_listenbrainz"
+                        ) {
+                            Modifier.settingHighlight(highlightKey, highlightKey)
+                        } else {
+                            Modifier
+                        },
                         onConnect = onConnectService
                     )
                 }
@@ -358,6 +520,7 @@ private fun ConnectedAccountCard(
     account: ExternalAccountUiModel,
     onManage: () -> Unit,
     onLogout: () -> Unit,
+    modifier: Modifier = Modifier,
     painter: androidx.compose.ui.graphics.painter.Painter? = null,
     extraContent: (@Composable () -> Unit)? = null
 ) {
@@ -371,7 +534,7 @@ private fun ConnectedAccountCard(
     Card(
         shape = cardShape,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     ) {
         Column(
@@ -530,14 +693,15 @@ private fun ConnectedAccountCard(
 @Composable
 private fun EmptyAccountsCard(
     disconnectedServices: ImmutableList<ExternalServiceAccount>,
-    onConnect: (ExternalServiceAccount) -> Unit
+    onConnect: (ExternalServiceAccount) -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val noLinkedTitle = stringResource(R.string.presentation_batch_b_accounts_no_linked_title)
     val noLinkedBody = stringResource(R.string.presentation_batch_b_accounts_no_linked_body)
     Card(
         shape = AbsoluteSmoothCornerShape(28.dp, 60),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     ) {
         Column(
@@ -709,12 +873,13 @@ private fun safeStartActivity(
 @Composable
 private fun AvailableServicesCard(
     disconnectedServices: ImmutableList<ExternalServiceAccount>,
-    onConnect: (ExternalServiceAccount) -> Unit
+    onConnect: (ExternalServiceAccount) -> Unit,
+    modifier: Modifier = Modifier
 ) {
     Card(
         shape = AbsoluteSmoothCornerShape(28.dp, 60),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     ) {
         Column(
@@ -770,6 +935,7 @@ private fun ConnectServiceButton(
 @Composable
 private fun ListenBrainzCardExtras(
     model: ListenBrainzUiModel,
+    highlightKey: String?,
     onToggleLocal: (Boolean) -> Unit,
     onToggleNavidrome: (Boolean) -> Unit,
     onToggleJellyfin: (Boolean) -> Unit,
@@ -813,22 +979,26 @@ private fun ListenBrainzCardExtras(
         ScrobbleSourceToggleRow(
             label = stringResource(R.string.accounts_listenbrainz_scrobble_local),
             checked = model.scrobbleLocal,
-            onCheckedChange = onToggleLocal
+            onCheckedChange = onToggleLocal,
+            modifier = Modifier.settingHighlight("item_accounts_listenbrainz_local", highlightKey)
         )
         ScrobbleSourceToggleRow(
             label = stringResource(R.string.accounts_listenbrainz_scrobble_navidrome),
             checked = model.scrobbleNavidrome,
-            onCheckedChange = onToggleNavidrome
+            onCheckedChange = onToggleNavidrome,
+            modifier = Modifier.settingHighlight("item_accounts_listenbrainz_navidrome", highlightKey)
         )
         ScrobbleSourceToggleRow(
             label = stringResource(R.string.accounts_listenbrainz_scrobble_jellyfin),
             checked = model.scrobbleJellyfin,
-            onCheckedChange = onToggleJellyfin
+            onCheckedChange = onToggleJellyfin,
+            modifier = Modifier.settingHighlight("item_accounts_listenbrainz_jellyfin", highlightKey)
         )
         ScrobbleSourceToggleRow(
             label = stringResource(R.string.accounts_listenbrainz_scrobble_stream),
             checked = model.scrobbleStream,
-            onCheckedChange = onToggleStream
+            onCheckedChange = onToggleStream,
+            modifier = Modifier.settingHighlight("item_accounts_listenbrainz_stream", highlightKey)
         )
         Text(
             text = stringResource(R.string.accounts_listenbrainz_toggle_hint),
@@ -1019,10 +1189,11 @@ private fun ListenBrainzNowPlayingRow(
 private fun ScrobbleSourceToggleRow(
     label: String,
     checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit
+    onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(

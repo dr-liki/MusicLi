@@ -71,6 +71,8 @@ import racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape
 import com.drliki.MusicLi.data.preferences.NavBarStyle
 import com.drliki.MusicLi.presentation.components.resolveNavBarSurfaceHeight
 import com.drliki.MusicLi.presentation.components.rememberSyncedSliderState
+import com.drliki.MusicLi.presentation.settings.search.LocalSettingsHighlightTarget
+import com.drliki.MusicLi.presentation.settings.search.settingHighlight
 import androidx.compose.ui.res.stringResource
 
 const val DEFAULT_NAV_BAR_CORNER_RADIUS = 28f
@@ -110,6 +112,7 @@ fun NavBarCornerRadiusContent(
     var hasBeenAdjusted by remember { mutableStateOf(sliderValue != DEFAULT_NAV_BAR_CORNER_RADIUS) }
 
     val haptic = LocalHapticFeedback.current
+    val highlightKey = LocalSettingsHighlightTarget.current?.itemKey
 
     LaunchedEffect(initialRadius) {
         sliderValue = initialRadius.safeRadius()
@@ -210,7 +213,8 @@ fun NavBarCornerRadiusContent(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 12.dp)
-                        .padding(bottom = 32.dp),
+                        .padding(bottom = 32.dp)
+                        .settingHighlight("item_appearance_navbar_corner", highlightKey, shape = RoundedCornerShape(24.dp)),
                     colors = CardDefaults.cardColors(
                         containerColor = MaterialTheme.colorScheme.surfaceContainerLow
                     ),

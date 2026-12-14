@@ -397,8 +397,8 @@ fun HomeScreen(
                             onPlayAlbum = { album ->
                                 playerViewModel.playAlbum(album)
                             },
-                            onPlayAlbumNext = { album ->
-                                playerViewModel.playAlbumNext(album)
+                            onPlayAlbumNext = { album, insertionStyle ->
+                                playerViewModel.playAlbumNext(album, overrideStyle = insertionStyle)
                             },
                             onAddAlbumToQueue = { album ->
                                 playerViewModel.addAlbumToQueue(album)
@@ -411,7 +411,11 @@ fun HomeScreen(
                             showPlayButton = settingsUiState.discoverShowPlayButton,
                             showNextButton = settingsUiState.discoverShowNextButton,
                             showQueueButton = settingsUiState.discoverShowQueueButton,
-                            showGradient = settingsUiState.discoverShowGradient
+                            showBottomGradient = settingsUiState.discoverShowBottomGradient,
+                            showTopGradient = settingsUiState.discoverShowTopGradient,
+                            gradientStrength = settingsUiState.discoverGradientStrength,
+                            gradientColorMode = settingsUiState.discoverGradientColorMode,
+                            themeStateHolder = playerViewModel.themeStateHolder
                         )
                     }
                 } else {

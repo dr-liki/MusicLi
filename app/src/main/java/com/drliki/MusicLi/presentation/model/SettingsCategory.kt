@@ -6,6 +6,7 @@ import androidx.compose.material.icons.rounded.DeveloperBoard
 import androidx.compose.material.icons.rounded.DeveloperMode
 import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.MusicNote
@@ -31,6 +32,12 @@ enum class SettingsCategory(
         titleRes = R.string.settings_category_appearance_title,
         subtitleRes = R.string.settings_category_appearance_subtitle,
         icon = Icons.Rounded.Palette
+    ),
+    HOME_NAVIGATION(
+        id = "home_navigation",
+        titleRes = R.string.settings_category_home_navigation_title,
+        subtitleRes = R.string.settings_category_home_navigation_subtitle,
+        icon = Icons.Rounded.Home
     ),
     PLAYBACK(
         id = "playback",

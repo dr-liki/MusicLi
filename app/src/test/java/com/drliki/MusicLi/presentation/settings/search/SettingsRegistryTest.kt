@@ -168,4 +168,49 @@ class SettingsRegistryTest {
     fun `default highlight shape matches the settings row corner radius`() {
         assertThat(DefaultSettingHighlightShape).isEqualTo(RoundedCornerShape(10.dp))
     }
+
+    @Test
+    fun `about app navigates to about route with highlight and synced video is registered once under accounts`() {
+        val aboutSpec = spec("about_app")
+        assertThat(aboutSpec.subscreenRoute).isEqualTo(Screen.About.createRoute())
+        assertThat(aboutSpec.createNavigationRoute()).isEqualTo(Screen.About.createRoute("item_about_app"))
+
+        assertThat(settings.none { it.id == "library_external_synced_video" }).isTrue()
+        assertThat(settings.count { it.id.contains("synced_video") }).isEqualTo(1)
+        assertThat(spec("playback_synced_video").category).isEqualTo(SettingsCategory.LIBRARY)
+        assertThat(spec("playback_synced_video").subscreenRoute).isEqualTo(Screen.Accounts.createRoute())
+        assertThat(settings.filter { it.category == SettingsCategory.HOME_NAVIGATION }.size).isAtLeast(6)
+
+        assertThat(spec("appearance_app_icon_style").category).isEqualTo(SettingsCategory.APPEARANCE)
+        assertThat(spec("appearance_discover_show_bottom_gradient").category).isEqualTo(SettingsCategory.HOME_NAVIGATION)
+        assertThat(spec("appearance_discover_show_top_gradient").category).isEqualTo(SettingsCategory.HOME_NAVIGATION)
+        assertThat(spec("home_discover_gradient_strength").category).isEqualTo(SettingsCategory.HOME_NAVIGATION)
+        assertThat(spec("home_discover_gradient_color").category).isEqualTo(SettingsCategory.HOME_NAVIGATION)
+        assertThat(spec("appearance_scrolling_text_scope").category).isEqualTo(SettingsCategory.APPEARANCE)
+        assertThat(spec("appearance_scrolling_text_speed").category).isEqualTo(SettingsCategory.APPEARANCE)
+        assertThat(spec("playback_play_next_mode").category).isEqualTo(SettingsCategory.PLAYBACK)
+    }
+
+    @Test
+    fun `every navigable spec navigates without unresolved highlight template placeholders`() {
+        settings.filter { it.onAction != null }.forEach { item ->
+            val navController = mockk<NavController>(relaxed = true)
+            every { navController.currentBackStackEntry?.lifecycle?.currentState } returns
+                Lifecycle.State.RESUMED
+            val capturedRoutes = mutableListOf<String>()
+            every { navController.navigate(capture(capturedRoutes), any<NavOptionsBuilder.() -> Unit>()) } returns Unit
+
+            item.onAction!!.invoke(navController)
+
+            capturedRoutes.forEach { route ->
+                assertThat(route).doesNotContain("{")
+                assertThat(route).doesNotContain("}")
+            }
+        }
+        settings.filter { it.onAction == null }.forEach { item ->
+            val route = item.createNavigationRoute()
+            assertThat(route).doesNotContain("{")
+            assertThat(route).doesNotContain("}")
+        }
+    }
 }

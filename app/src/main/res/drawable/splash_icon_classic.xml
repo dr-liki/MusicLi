@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:tint="@color/splash_glyph_classic"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="483"
+    android:viewportHeight="483">
+  <group
+      android:pivotX="241.5"
+      android:pivotY="241.5"
+      android:scaleX="0.62"
+      android:scaleY="0.62">
+    <path
+        android:fillAlpha="0.40"
+        android:fillColor="#000000"
+        android:pathData="M 168.00,300.00 L 168.00,184.00 Q 168.00,162.00 187.51,172.14 L 302.49,231.86 Q 322.00,242.00 302.49,252.14 L 187.51,311.86 Q 168.00,322.00 168.00,300.00 Z" />
+    <path
+        android:fillAlpha="1.0"
+        android:fillColor="#000000"
+        android:pathData="M 210.78,275.10 L 210.78,214.30 A 10.88,10.88 0 1 1 189.02,214.30 L 189.02,275.10 A 10.88,10.88 0 1 1 210.78,275.10 Z M 191.73,221.49 L 226.93,261.49 A 10.88,10.88 0 1 1 243.27,247.11 L 208.07,207.11 A 10.88,10.88 0 1 1 191.73,221.49 Z M 244.60,259.60 L 283.00,190.80 A 10.88,10.88 0 1 1 264.00,180.20 L 225.60,249.00 A 10.88,10.88 0 1 1 244.60,259.60 Z M 262.62,185.50 L 262.62,276.70 A 10.88,10.88 0 1 1 284.38,276.70 L 284.38,185.50 A 10.88,10.88 0 1 1 262.62,185.50 Z M 267.42,193.45 L 294.62,214.25 A 10.01,10.01 0 1 1 306.78,198.35 L 279.58,177.55 A 10.01,10.01 0 1 1 267.42,193.45 Z M 283.90,278.30 A 23.20,23.20 0 1 1 237.50,278.30 A 23.20,23.20 0 1 1 283.90,278.30 Z" />
+  </group>
+</vector>

@@ -17,9 +17,16 @@ import com.drliki.MusicLi.data.backup.model.ValidationError
 import com.drliki.MusicLi.data.model.AudioOutputMode
 import com.drliki.MusicLi.data.model.ExploreSearchTapBehavior
 import com.drliki.MusicLi.data.model.QueueFinishAction
+import com.drliki.MusicLi.data.preferences.AppIconStyle
 import com.drliki.MusicLi.data.preferences.AppLanguage
 import com.drliki.MusicLi.data.preferences.AppThemeMode
 import com.drliki.MusicLi.data.preferences.CarouselStyle
+import com.drliki.MusicLi.data.preferences.DiscoverGradientColorMode
+import com.drliki.MusicLi.data.preferences.DiscoverGradientStrength
+import com.drliki.MusicLi.data.preferences.GenreCardStyle
+import com.drliki.MusicLi.data.preferences.PlayNextMode
+import com.drliki.MusicLi.data.preferences.ScrollingTextScope
+import com.drliki.MusicLi.data.preferences.ScrollingTextSpeed
 import com.drliki.MusicLi.data.preferences.LibraryNavigationMode
 import com.drliki.MusicLi.data.preferences.PreviousButtonBehavior
 import com.drliki.MusicLi.data.preferences.SwipeToQueueAction
@@ -71,6 +78,7 @@ data class SettingsUiState(
     val isLoadingDirectories: Boolean = false,
     val appLanguageTag: String = AppLanguage.SYSTEM.tag,
     val appThemeMode: String = AppThemeMode.FOLLOW_SYSTEM,
+    val appIconStyle: AppIconStyle = AppIconStyle.default,
     val globalNowPlayingThemeEnabled: Boolean = false,
     val themePreset: String = ThemePreset.DEFAULT,
     val interfaceAppearance: InterfaceAppearance = InterfaceAppearance(),
@@ -143,6 +151,13 @@ data class SettingsUiState(
     val discoverShowNextButton: Boolean = true,
     val discoverShowQueueButton: Boolean = true,
     val discoverShowGradient: Boolean = true,
+    val discoverShowBottomGradient: Boolean = true,
+    val discoverShowTopGradient: Boolean = false,
+    val discoverGradientStrength: DiscoverGradientStrength = DiscoverGradientStrength.default,
+    val discoverGradientColorMode: DiscoverGradientColorMode = DiscoverGradientColorMode.default,
+    val scrollingTextScope: ScrollingTextScope = ScrollingTextScope.default,
+    val scrollingTextSpeed: ScrollingTextSpeed = ScrollingTextSpeed.default,
+    val playNextMode: PlayNextMode = PlayNextMode.default,
     val minSongDuration: Int = 10000,
     val minTracksPerAlbum: Int = 1,
     val groupLocalAlbumsByTitle: Boolean = false,
@@ -378,8 +393,56 @@ class SettingsViewModel @Inject constructor(
         }
 
         viewModelScope.launch {
+            themePreferencesRepository.appIconStyleFlow.collect { style ->
+                _uiState.update { it.copy(appIconStyle = style) }
+            }
+        }
+
+        viewModelScope.launch {
             userPreferencesRepository.discoverShowGradientFlow.collect { show ->
                 _uiState.update { it.copy(discoverShowGradient = show) }
+            }
+        }
+
+        viewModelScope.launch {
+            userPreferencesRepository.discoverShowBottomGradientFlow.collect { show ->
+                _uiState.update { it.copy(discoverShowBottomGradient = show) }
+            }
+        }
+
+        viewModelScope.launch {
+            userPreferencesRepository.discoverShowTopGradientFlow.collect { show ->
+                _uiState.update { it.copy(discoverShowTopGradient = show) }
+            }
+        }
+
+        viewModelScope.launch {
+            userPreferencesRepository.discoverGradientStrengthFlow.collect { strength ->
+                _uiState.update { it.copy(discoverGradientStrength = strength) }
+            }
+        }
+
+        viewModelScope.launch {
+            userPreferencesRepository.discoverGradientColorModeFlow.collect { mode ->
+                _uiState.update { it.copy(discoverGradientColorMode = mode) }
+            }
+        }
+
+        viewModelScope.launch {
+            userPreferencesRepository.scrollingTextScopeFlow.collect { scope ->
+                _uiState.update { it.copy(scrollingTextScope = scope) }
+            }
+        }
+
+        viewModelScope.launch {
+            userPreferencesRepository.scrollingTextSpeedFlow.collect { speed ->
+                _uiState.update { it.copy(scrollingTextSpeed = speed) }
+            }
+        }
+
+        viewModelScope.launch {
+            userPreferencesRepository.playNextModeFlow.collect { mode ->
+                _uiState.update { it.copy(playNextMode = mode) }
             }
         }
 
@@ -1067,9 +1130,57 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
+    fun setAppIconStyle(style: AppIconStyle) {
+        viewModelScope.launch {
+            themePreferencesRepository.setAppIconStyle(style)
+        }
+    }
+
     fun setDiscoverShowGradient(enabled: Boolean) {
         viewModelScope.launch {
             userPreferencesRepository.setDiscoverShowGradient(enabled)
+        }
+    }
+
+    fun setDiscoverShowBottomGradient(enabled: Boolean) {
+        viewModelScope.launch {
+            userPreferencesRepository.setDiscoverShowBottomGradient(enabled)
+        }
+    }
+
+    fun setDiscoverShowTopGradient(enabled: Boolean) {
+        viewModelScope.launch {
+            userPreferencesRepository.setDiscoverShowTopGradient(enabled)
+        }
+    }
+
+    fun setDiscoverGradientStrength(strength: DiscoverGradientStrength) {
+        viewModelScope.launch {
+            userPreferencesRepository.setDiscoverGradientStrength(strength)
+        }
+    }
+
+    fun setDiscoverGradientColorMode(mode: DiscoverGradientColorMode) {
+        viewModelScope.launch {
+            userPreferencesRepository.setDiscoverGradientColorMode(mode)
+        }
+    }
+
+    fun setScrollingTextScope(scope: ScrollingTextScope) {
+        viewModelScope.launch {
+            userPreferencesRepository.setScrollingTextScope(scope)
+        }
+    }
+
+    fun setScrollingTextSpeed(speed: ScrollingTextSpeed) {
+        viewModelScope.launch {
+            userPreferencesRepository.setScrollingTextSpeed(speed)
+        }
+    }
+
+    fun setPlayNextMode(mode: PlayNextMode) {
+        viewModelScope.launch {
+            userPreferencesRepository.setPlayNextMode(mode)
         }
     }
 
@@ -1668,6 +1779,15 @@ class SettingsViewModel @Inject constructor(
 
     val useFolderAlbumArt: StateFlow<Boolean> = userPreferencesRepository.useFolderAlbumArtFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
+    val genreCardStyle: StateFlow<GenreCardStyle> = userPreferencesRepository.genreCardStyleFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), GenreCardStyle.default)
+
+    fun setGenreCardStyle(style: GenreCardStyle) {
+        viewModelScope.launch {
+            userPreferencesRepository.setGenreCardStyle(style)
+        }
+    }
 
     fun setAlbumArtQuality(quality: AlbumArtQuality) {
         viewModelScope.launch {

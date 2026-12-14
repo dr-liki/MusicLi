@@ -99,6 +99,8 @@ import androidx.navigation.NavController
 import com.drliki.MusicLi.R
 import com.drliki.MusicLi.presentation.components.CollapsibleCommonTopBar
 import com.drliki.MusicLi.presentation.components.MiniPlayerHeight
+import com.drliki.MusicLi.presentation.settings.search.LocalSettingsHighlightTarget
+import com.drliki.MusicLi.presentation.settings.search.settingHighlight
 import com.drliki.MusicLi.presentation.viewmodel.AudioCapabilities
 import com.drliki.MusicLi.presentation.viewmodel.AudioOutputCategory
 import com.drliki.MusicLi.presentation.viewmodel.DeviceCapabilitiesState
@@ -131,6 +133,22 @@ fun DeviceCapabilitiesScreen(
     val density = LocalDensity.current
     val coroutineScope = rememberCoroutineScope()
     val lazyListState = rememberLazyListState()
+    val highlightKey = LocalSettingsHighlightTarget.current?.itemKey
+
+    LaunchedEffect(highlightKey, state.isLoading) {
+        if (!state.isLoading && highlightKey == "item_device_capabilities_performance_diagnostics") {
+            kotlinx.coroutines.delay(200)
+            val targetIndex = listOfNotNull(
+                0,
+                state.storageSummary?.let { 1 },
+                state.audioCapabilities?.let { 1 },
+                if (state.formatSupport.isNotEmpty()) 1 else null,
+                state.playbackCompatibility?.let { 1 },
+                1
+            ).size
+            lazyListState.animateScrollToItem(targetIndex)
+        }
+    }
 
     val statusBarHeight = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val minTopBarHeight = 64.dp + statusBarHeight
@@ -231,6 +249,7 @@ private fun DeviceCapabilitiesContent(
     onMarkLagNow: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val highlightKey = LocalSettingsHighlightTarget.current?.itemKey
     LazyColumn(
         state = lazyListState,
         contentPadding = PaddingValues(
@@ -247,7 +266,8 @@ private fun DeviceCapabilitiesContent(
                 deviceInfo = state.deviceInfo,
                 audioCapabilities = state.audioCapabilities,
                 storageSummary = state.storageSummary,
-                playbackCompatibility = state.playbackCompatibility
+                playbackCompatibility = state.playbackCompatibility,
+                modifier = Modifier.settingHighlight("item_device_capabilities", highlightKey)
             )
         }
 
@@ -331,7 +351,11 @@ private fun PerformanceReportCard(
         AdvancedDiagnosticsToggleRow(
             enabled = advancedDiagnosticsEnabled,
             expiresAtEpochMs = advancedDiagnosticsExpiresAtEpochMs,
-            onEnabledChange = onAdvancedDiagnosticsChange
+            onEnabledChange = onAdvancedDiagnosticsChange,
+            modifier = Modifier.settingHighlight(
+                "item_device_capabilities_performance_diagnostics",
+                LocalSettingsHighlightTarget.current?.itemKey
+            )
         )
 
         if (advancedDiagnosticsEnabled) {

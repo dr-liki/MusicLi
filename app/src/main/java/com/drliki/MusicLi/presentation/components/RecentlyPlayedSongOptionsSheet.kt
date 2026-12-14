@@ -41,7 +41,6 @@ fun RecentlyPlayedSongOptionsSheet(
     onNavigateToGenre: (Song) -> Unit
 ) {
     val addedToQueueMessage = stringResource(R.string.toast_added_to_queue)
-    val playingNextMessage = stringResource(R.string.toast_playing_next)
     val selectedSongForInfo by playerViewModel.selectedSongForInfo.collectAsStateWithLifecycle()
     val favoriteSongIds by playerViewModel.favoriteSongIds.collectAsStateWithLifecycle()
     var showPlaylistBottomSheet by remember(song.id) { mutableStateOf(false) }
@@ -82,7 +81,6 @@ fun RecentlyPlayedSongOptionsSheet(
         },
         onAddNextToQueue = {
             playerViewModel.addSongNextToQueue(sheetSong)
-            playerViewModel.sendToast(playingNextMessage)
             onDismiss()
         },
         onAddToPlayList = {

@@ -70,6 +70,8 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.drliki.MusicLi.R
 import com.drliki.MusicLi.presentation.components.MiniPlayerHeight
+import com.drliki.MusicLi.presentation.settings.search.LocalSettingsHighlightTarget
+import com.drliki.MusicLi.presentation.settings.search.settingHighlight
 import com.drliki.MusicLi.presentation.viewmodel.StorageSenseViewModel
 
 @OptIn(
@@ -86,6 +88,7 @@ fun StorageSenseScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var showConfirmLyricsDialog by remember { mutableStateOf(false) }
+    val highlightKey = LocalSettingsHighlightTarget.current?.itemKey
 
     LaunchedEffect(state.statusMessage) {
         state.statusMessage?.let { msg ->
@@ -112,12 +115,12 @@ fun StorageSenseScreen(
                             containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                         ),
                     ) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = stringResource(R.string.auth_cd_back))
                     }
                 },
                 actions = {
                     IconButton(onClick = viewModel::refresh, enabled = !state.isLoading && !state.isClearing) {
-                        Icon(Icons.Rounded.Refresh, contentDescription = "Refresh sizes")
+                        Icon(Icons.Rounded.Refresh, contentDescription = stringResource(R.string.storage_sense_cd_refresh))
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -151,7 +154,9 @@ fun StorageSenseScreen(
                     colors = CardDefaults.elevatedCardColors(
                         containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
                     ),
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .settingHighlight("item_storage_sense", highlightKey)
+                        .fillMaxWidth(),
                 ) {
                     Column(
                         modifier = Modifier.padding(18.dp),
@@ -177,7 +182,7 @@ fun StorageSenseScreen(
                             Spacer(Modifier.width(14.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Cache Footprint",
+                                    text = stringResource(R.string.storage_sense_cache_footprint),
                                     style = MaterialTheme.typography.labelLarge,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -199,13 +204,18 @@ fun StorageSenseScreen(
                         Button(
                             onClick = viewModel::clearAllSafeCaches,
                             enabled = !state.isClearing && breakdown.totalSafeCacheBytes > 0L,
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .settingHighlight("item_storage_sense_clear_all", highlightKey)
+                                .fillMaxWidth(),
                             shape = RoundedCornerShape(14.dp),
                         ) {
                             Icon(Icons.Rounded.DeleteSweep, contentDescription = null)
                             Spacer(Modifier.width(8.dp))
                             Text(
-                                "Clear Safe Caches (${Formatter.formatShortFileSize(context, breakdown.totalSafeCacheBytes)})"
+                                stringResource(
+                                    R.string.storage_sense_clear_safe_caches,
+                                    Formatter.formatShortFileSize(context, breakdown.totalSafeCacheBytes)
+                                )
                             )
                         }
                     }
@@ -236,12 +246,16 @@ fun StorageSenseScreen(
                             Spacer(Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Explore Stream Cache",
+                                    text = stringResource(R.string.storage_sense_explore_stream_cache),
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.SemiBold,
                                 )
                                 Text(
-                                    text = "${Formatter.formatShortFileSize(context, breakdown.exploreStreamCacheBytes)} • ${breakdown.exploreStreamCachedItems} cached streams",
+                                    text = stringResource(
+                                        R.string.storage_sense_explore_stream_subtitle,
+                                        Formatter.formatShortFileSize(context, breakdown.exploreStreamCacheBytes),
+                                        breakdown.exploreStreamCachedItems
+                                    ),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -251,54 +265,68 @@ fun StorageSenseScreen(
                                 enabled = !state.isClearing &&
                                     (breakdown.exploreStreamCacheBytes > 0L || breakdown.exploreStreamCachedItems > 0),
                             ) {
-                                Text("Clear")
+                                Text(stringResource(R.string.storage_sense_action_clear))
                             }
                         }
 
-                        Text(
-                            text = "Stream cache size limit",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        Column(
+                            modifier = Modifier
+                                .settingHighlight("item_storage_sense_stream_limit", highlightKey)
+                                .fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            listOf(
-                                0 to "Off",
-                                100 to "100 MB",
-                                250 to "250 MB",
-                                500 to "500 MB",
-                                1024 to "1 GB",
-                            ).forEach { (limitMb, label) ->
-                                FilterChip(
-                                    selected = state.streamCacheLimitMb == limitMb,
-                                    onClick = { viewModel.setStreamCacheLimitMb(limitMb) },
-                                    label = { Text(label) },
-                                )
+                            Text(
+                                text = stringResource(R.string.storage_sense_stream_cache_limit),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                listOf(
+                                    0 to stringResource(R.string.label_off),
+                                    100 to stringResource(R.string.storage_sense_n_mb, 100),
+                                    250 to stringResource(R.string.storage_sense_n_mb, 250),
+                                    500 to stringResource(R.string.storage_sense_n_mb, 500),
+                                    1024 to stringResource(R.string.storage_sense_1_gb),
+                                ).forEach { (limitMb, label) ->
+                                    FilterChip(
+                                        selected = state.streamCacheLimitMb == limitMb,
+                                        onClick = { viewModel.setStreamCacheLimitMb(limitMb) },
+                                        label = { Text(label) },
+                                    )
+                                }
                             }
                         }
 
-                        Text(
-                            text = "Auto-clean streams older than",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        Column(
+                            modifier = Modifier
+                                .settingHighlight("item_storage_sense_auto_clean", highlightKey)
+                                .fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            listOf(
-                                0 to "Never",
-                                7 to "7 days",
-                                14 to "14 days",
-                                30 to "30 days",
-                            ).forEach { (days, label) ->
-                                FilterChip(
-                                    selected = state.autoCleanDays == days,
-                                    onClick = { viewModel.setAutoCleanDays(days) },
-                                    label = { Text(label) },
-                                )
+                            Text(
+                                text = stringResource(R.string.storage_sense_auto_clean_streams),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                listOf(
+                                    0 to stringResource(R.string.storage_sense_never),
+                                    7 to stringResource(R.string.storage_sense_n_days, 7),
+                                    14 to stringResource(R.string.storage_sense_n_days, 14),
+                                    30 to stringResource(R.string.storage_sense_n_days, 30),
+                                ).forEach { (days, label) ->
+                                    FilterChip(
+                                        selected = state.autoCleanDays == days,
+                                        onClick = { viewModel.setAutoCleanDays(days) },
+                                        label = { Text(label) },
+                                    )
+                                }
                             }
                         }
                     }
@@ -310,10 +338,15 @@ fun StorageSenseScreen(
                 CacheCategoryCard(
                     icon = Icons.Rounded.Image,
                     tint = MaterialTheme.colorScheme.secondary,
-                    title = "Album Art & Image Cache",
-                    subtitle = "${Formatter.formatShortFileSize(context, breakdown.imageCacheBytes)} used (limit ${state.albumArtCacheLimitMb} MB)",
+                    title = stringResource(R.string.storage_sense_image_cache_title),
+                    subtitle = stringResource(
+                        R.string.storage_sense_image_cache_subtitle,
+                        Formatter.formatShortFileSize(context, breakdown.imageCacheBytes),
+                        state.albumArtCacheLimitMb
+                    ),
                     clearEnabled = !state.isClearing && breakdown.imageCacheBytes > 0L,
                     onClear = viewModel::clearImageCache,
+                    modifier = Modifier.settingHighlight("item_storage_sense_clear_image", highlightKey),
                 )
             }
 
@@ -321,10 +354,14 @@ fun StorageSenseScreen(
                 CacheCategoryCard(
                     icon = Icons.Rounded.AudioFile,
                     tint = MaterialTheme.colorScheme.tertiary,
-                    title = "Temp Audio & Export Cache",
-                    subtitle = "${Formatter.formatShortFileSize(context, breakdown.tempAudioCacheBytes)} temporary files",
+                    title = stringResource(R.string.storage_sense_temp_cache_title),
+                    subtitle = stringResource(
+                        R.string.storage_sense_temp_cache_subtitle,
+                        Formatter.formatShortFileSize(context, breakdown.tempAudioCacheBytes)
+                    ),
                     clearEnabled = !state.isClearing && breakdown.tempAudioCacheBytes > 0L,
                     onClear = viewModel::clearTempAudioCache,
+                    modifier = Modifier.settingHighlight("item_storage_sense_clear_temp", highlightKey),
                 )
             }
 
@@ -332,10 +369,15 @@ fun StorageSenseScreen(
                 CacheCategoryCard(
                     icon = Icons.Rounded.Lyrics,
                     tint = MaterialTheme.colorScheme.secondary,
-                    title = "Cached Lyrics Files",
-                    subtitle = "${Formatter.formatShortFileSize(context, breakdown.lyricsCacheBytes)} (${breakdown.lyricsCacheCount} cached tracks)",
+                    title = stringResource(R.string.storage_sense_lyrics_cache_title),
+                    subtitle = stringResource(
+                        R.string.storage_sense_lyrics_cache_subtitle,
+                        Formatter.formatShortFileSize(context, breakdown.lyricsCacheBytes),
+                        breakdown.lyricsCacheCount
+                    ),
                     clearEnabled = !state.isClearing && (breakdown.lyricsCacheBytes > 0L || breakdown.lyricsCacheCount > 0),
                     onClear = { showConfirmLyricsDialog = true },
+                    modifier = Modifier.settingHighlight("item_storage_sense_clear_lyrics", highlightKey),
                 )
             }
 
@@ -359,18 +401,22 @@ fun StorageSenseScreen(
                         Spacer(Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Explore Offline Downloads",
+                                text = stringResource(R.string.storage_sense_explore_downloads_title),
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.SemiBold,
                             )
                             Text(
-                                text = "${breakdown.exploreDownloadsCount} saved tracks (${Formatter.formatShortFileSize(context, breakdown.exploreDownloadsBytes)}) — preserved when clearing caches",
+                                text = stringResource(
+                                    R.string.storage_sense_explore_downloads_subtitle,
+                                    breakdown.exploreDownloadsCount,
+                                    Formatter.formatShortFileSize(context, breakdown.exploreDownloadsBytes)
+                                ),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
                         TextButton(onClick = onOpenExploreDownloads) {
-                            Text("Manage")
+                            Text(stringResource(R.string.storage_sense_action_manage))
                         }
                     }
                 }
@@ -383,8 +429,8 @@ fun StorageSenseScreen(
             onDismissRequest = { showConfirmLyricsDialog = false },
             icon = Icons.Rounded.DeleteSweep,
             isDestructive = true,
-            title = "Clear Cached Lyrics?",
-            confirmText = "Clear",
+            title = stringResource(R.string.storage_sense_clear_lyrics_dialog_title),
+            confirmText = stringResource(R.string.storage_sense_action_clear),
             onConfirm = {
                 showConfirmLyricsDialog = false
                 viewModel.clearLyricsCache()
@@ -393,7 +439,7 @@ fun StorageSenseScreen(
             onDismiss = { showConfirmLyricsDialog = false }
         ) {
             Text(
-                text = "This clears locally cached and manually downloaded lyrics files from Storage Sense. Embedded audio file tags and .lrc sidecar files are kept.",
+                text = stringResource(R.string.storage_sense_clear_lyrics_dialog_body),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -447,13 +493,14 @@ private fun CacheCategoryCard(
     subtitle: String,
     clearEnabled: Boolean,
     onClear: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     ElevatedCard(
         shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.elevatedCardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainer,
         ),
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
     ) {
         Row(
             modifier = Modifier.padding(16.dp),
@@ -477,7 +524,7 @@ private fun CacheCategoryCard(
                 onClick = onClear,
                 enabled = clearEnabled,
             ) {
-                Text("Clear")
+                Text(stringResource(R.string.storage_sense_action_clear))
             }
         }
     }

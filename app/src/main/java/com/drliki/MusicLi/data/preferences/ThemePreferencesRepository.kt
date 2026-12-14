@@ -24,6 +24,7 @@ class ThemePreferencesRepository @Inject constructor(
         val THEME_PRESET = stringPreferencesKey("theme_preset")
         val USE_SYSTEM_FONT = booleanPreferencesKey("use_system_font")
         val INTERFACE_SCALE = intPreferencesKey("interface_scale_percent")
+        val APP_ICON_STYLE = stringPreferencesKey("app_icon_style_v1")
     }
 
     val appThemeModeFlow: Flow<String> = dataStore.data.map { preferences ->
@@ -55,6 +56,10 @@ class ThemePreferencesRepository @Inject constructor(
 
     val albumArtColorAccuracyFlow: Flow<Int> = dataStore.data.map { preferences ->
         AlbumArtColorAccuracy.clamp(preferences[Keys.ALBUM_ART_COLOR_ACCURACY] ?: AlbumArtColorAccuracy.DEFAULT)
+    }
+
+    val appIconStyleFlow: Flow<AppIconStyle> = dataStore.data.map { preferences ->
+        AppIconStyle.fromStorageKey(preferences[Keys.APP_ICON_STYLE])
     }
 
     suspend fun setPlayerThemePreference(themeMode: String) =
@@ -109,6 +114,11 @@ class ThemePreferencesRepository @Inject constructor(
         preferences[Keys.ALBUM_ART_PALETTE_STYLE] = style.storageKey
         preferences[Keys.ALBUM_ART_COLOR_ACCURACY] = AlbumArtColorAccuracy.clamp(accuracyLevel)
     }
+
+    suspend fun setAppIconStyle(style: AppIconStyle) =
+        dataStore.edit { preferences ->
+            preferences[Keys.APP_ICON_STYLE] = style.storageKey
+        }
 }
 
 data class InterfaceAppearance(

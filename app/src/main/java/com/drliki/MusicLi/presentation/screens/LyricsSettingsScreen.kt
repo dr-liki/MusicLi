@@ -1,5 +1,6 @@
 package com.drliki.MusicLi.presentation.screens
 
+import android.os.Build
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
@@ -27,6 +28,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ClearAll
+import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.LinearScale
 import androidx.compose.material.icons.outlined.Warning
 import androidx.compose.material.icons.rounded.BlurOn
@@ -37,7 +39,9 @@ import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material.icons.rounded.TravelExplore
 import androidx.compose.material3.IconButton
@@ -170,8 +174,17 @@ fun LyricsSettingsScreen(
         if (highlightPending && !highlightKey.isNullOrBlank()) {
             delay(200)
             val targetIndex = when (highlightKey) {
-                "item_lyrics_source_priority", "item_lyrics_reset_imported" -> 1
-                "item_bulk_lyrics_embed" -> 2
+                "item_lyrics_source_priority",
+                "item_lyrics_translation_target",
+                "item_lyrics_romanization_style",
+                "item_lyrics_romanized_first",
+                "item_library_auto_scan_lrc",
+                "item_library_external_lyrics",
+                "item_lyrics_reset_imported" -> 1
+                "item_bulk_lyrics_embed",
+                "item_lyrics_search_strategy",
+                "item_lyrics_prefer_synced",
+                "item_lyrics_providers" -> 2
                 else -> 0
             }
             lazyListState.animateScrollToItem(targetIndex)
@@ -191,8 +204,8 @@ fun LyricsSettingsScreen(
                     WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 16.dp
             )
         ) {
-            item(key = "lyrics_readability") {
-                LyricsSettingsSubsection(title = stringResource(R.string.setcat_lyrics_readability_section)) {
+            item(key = "lyrics_display_effects") {
+                LyricsSettingsSubsection(title = stringResource(R.string.setcat_lyrics_display_effects_section)) {
                     LyricsSliderItem(
                         title = stringResource(R.string.setcat_lyrics_font_size_title),
                         subtitle = stringResource(R.string.setcat_lyrics_font_size_subtitle),
@@ -257,6 +270,64 @@ fun LyricsSettingsScreen(
                         modifier = Modifier.settingHighlight("item_lyrics_background_vocals", highlightKey)
                     )
 
+                    SwitchSettingItem(
+                        title = stringResource(R.string.setcat_immersive_lyrics_title),
+                        subtitle = stringResource(R.string.setcat_immersive_lyrics_subtitle),
+                        checked = uiState.immersiveLyricsEnabled,
+                        onCheckedChange = settingsViewModel::setImmersiveLyricsEnabled,
+                        leadingIcon = {
+                            Icon(painterResource(R.drawable.rounded_lyrics_24), null, tint = MaterialTheme.colorScheme.secondary)
+                        },
+                        modifier = Modifier.settingHighlight("item_appearance_immersive_lyrics", highlightKey)
+                    )
+
+                    if (uiState.immersiveLyricsEnabled) {
+                        ThemeSelectorItem(
+                            label = stringResource(R.string.setcat_auto_hide_delay_label),
+                            description = stringResource(R.string.setcat_auto_hide_delay_desc),
+                            options = mapOf(
+                                "3000" to stringResource(R.string.setcat_lyrics_delay_3s),
+                                "4000" to stringResource(R.string.setcat_lyrics_delay_4s),
+                                "5000" to stringResource(R.string.setcat_lyrics_delay_5s),
+                                "6000" to stringResource(R.string.setcat_lyrics_delay_6s)
+                            ),
+                            selectedKey = uiState.immersiveLyricsTimeout.toString(),
+                            onSelectionChanged = { settingsViewModel.setImmersiveLyricsTimeout(it.toLong()) },
+                            leadingIcon = {
+                                Icon(Icons.Rounded.Timer, null, tint = MaterialTheme.colorScheme.secondary)
+                            },
+                            modifier = Modifier.settingHighlight("item_appearance_lyrics_auto_hide_delay", highlightKey)
+                        )
+                    }
+
+                    val blurSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+                    SwitchSettingItem(
+                        title = stringResource(R.string.setcat_lyrics_backdrop_blur_title),
+                        subtitle = if (blurSupported) {
+                            stringResource(R.string.setcat_lyrics_backdrop_blur_subtitle)
+                        } else {
+                            stringResource(R.string.setcat_blur_requires_android_12)
+                        },
+                        checked = uiState.lyricsSheetBackdropBlurEnabled && blurSupported,
+                        enabled = blurSupported,
+                        onCheckedChange = settingsViewModel::setLyricsSheetBackdropBlurEnabled,
+                        leadingIcon = {
+                            Icon(Icons.Rounded.BlurOn, null, tint = MaterialTheme.colorScheme.secondary)
+                        },
+                        modifier = Modifier.settingHighlight("item_appearance_lyrics_backdrop_blur", highlightKey)
+                    )
+
+                    SwitchSettingItem(
+                        title = stringResource(R.string.presentation_batch_f_exp_animated_lyrics_title),
+                        subtitle = stringResource(R.string.presentation_batch_f_exp_animated_lyrics_subtitle),
+                        checked = uiState.useAnimatedLyrics,
+                        onCheckedChange = settingsViewModel::setUseAnimatedLyrics,
+                        leadingIcon = {
+                            Icon(Icons.Rounded.MusicNote, null, tint = MaterialTheme.colorScheme.secondary)
+                        },
+                        modifier = Modifier.settingHighlight("item_lyrics_animated_lyrics", highlightKey)
+                    )
+
                     val blurAvailable = uiState.useAnimatedLyrics
                     SwitchSettingItem(
                         title = stringResource(R.string.presentation_batch_f_exp_lyric_blur_title),
@@ -293,15 +364,16 @@ fun LyricsSettingsScreen(
                             onValueChange = { blurStrengthDraft = it },
                             onValueChangeFinished = {
                                 settingsViewModel.setAnimatedLyricsBlurStrength(blurStrengthDraft)
-                            }
+                            },
+                            modifier = Modifier.settingHighlight("item_lyrics_animated_blur_strength", highlightKey)
                         )
                     }
                 }
             }
 
-            item(key = "lyrics_management") {
+            item(key = "lyrics_language_sources") {
                 LyricsSettingsSubsection(
-                    title = stringResource(R.string.setcat_lyrics_management),
+                    title = stringResource(R.string.setcat_lyrics_language_sources_section),
                     addBottomSpace = false
                 ) {
                     ThemeSelectorItem(
@@ -324,6 +396,26 @@ fun LyricsSettingsScreen(
                             )
                         },
                         modifier = Modifier.settingHighlight("item_lyrics_source_priority", highlightKey)
+                    )
+                    SwitchSettingItem(
+                        title = stringResource(R.string.setcat_auto_scan_lrc_title),
+                        subtitle = stringResource(R.string.setcat_auto_scan_lrc_subtitle),
+                        checked = uiState.autoScanLrcFiles,
+                        onCheckedChange = settingsViewModel::setAutoScanLrcFiles,
+                        leadingIcon = {
+                            Icon(Icons.Outlined.Folder, null, tint = MaterialTheme.colorScheme.secondary)
+                        },
+                        modifier = Modifier.settingHighlight("item_library_auto_scan_lrc", highlightKey)
+                    )
+                    SwitchSettingItem(
+                        title = stringResource(R.string.setcat_external_lyrics_title),
+                        subtitle = stringResource(R.string.setcat_external_lyrics_subtitle),
+                        checked = uiState.externalLyricsEnabled,
+                        onCheckedChange = settingsViewModel::setExternalLyricsEnabled,
+                        leadingIcon = {
+                            Icon(Icons.Rounded.TravelExplore, null, tint = MaterialTheme.colorScheme.secondary)
+                        },
+                        modifier = Modifier.settingHighlight("item_library_external_lyrics", highlightKey)
                     )
                     ThemeSelectorItem(
                         label = stringResource(R.string.lyrics_translation_target_label),
@@ -366,11 +458,11 @@ fun LyricsSettingsScreen(
                         modifier = Modifier.settingHighlight("item_lyrics_translation_target", highlightKey)
                     )
                     ThemeSelectorItem(
-                        label = "Romanization style",
-                        description = "Choose between sing-along phonetic vowels (aa, ee, oo) or compact Latin spelling",
+                        label = stringResource(R.string.lyrics_romanization_style_label),
+                        description = stringResource(R.string.lyrics_romanization_style_desc),
                         options = mapOf(
-                            RomanizationStyle.SING_ALONG.storageValue to "Sing-along phonetic",
-                            RomanizationStyle.COMPACT.storageValue to "Compact"
+                            RomanizationStyle.SING_ALONG.storageValue to stringResource(R.string.lyrics_romanization_style_sing_along),
+                            RomanizationStyle.COMPACT.storageValue to stringResource(R.string.lyrics_romanization_style_compact)
                         ),
                         selectedKey = uiState.lyricsRomanizationStyle.storageValue,
                         onSelectionChanged = { key ->
@@ -386,8 +478,8 @@ fun LyricsSettingsScreen(
                         modifier = Modifier.settingHighlight("item_lyrics_romanization_style", highlightKey)
                     )
                     SwitchSettingItem(
-                        title = "Romanized-first layout",
-                        subtitle = "Show phonetic Latin lyrics larger above the original script when romanization is enabled",
+                        title = stringResource(R.string.lyrics_romanized_first_title),
+                        subtitle = stringResource(R.string.lyrics_romanized_first_subtitle),
                         checked = uiState.lyricsRomanizedFirst,
                         onCheckedChange = settingsViewModel::setLyricsRomanizedFirst,
                         leadingIcon = {
@@ -413,7 +505,7 @@ fun LyricsSettingsScreen(
 
             item(key = "lyrics_providers") {
                 LyricsSettingsSubsection(
-                    title = "Lyric Providers",
+                    title = stringResource(R.string.setcat_lyrics_providers_section),
                     addBottomSpace = false
                 ) {
                     SettingsItem(
@@ -429,16 +521,16 @@ fun LyricsSettingsScreen(
                         modifier = Modifier.settingHighlight("item_bulk_lyrics_embed", highlightKey),
                         onClick = {
                             navController.navigate(
-                                com.drliki.MusicLi.presentation.navigation.Screen.BulkLyricsEmbed.route
+                                com.drliki.MusicLi.presentation.navigation.Screen.BulkLyricsEmbed.createRoute()
                             )
                         }
                     )
                     ThemeSelectorItem(
-                        label = "Search strategy",
-                        description = "Auto Fastest races all enabled providers and prefers synced matches; Priority Order checks one by one",
+                        label = stringResource(R.string.lyrics_search_strategy_label),
+                        description = stringResource(R.string.lyrics_search_strategy_desc),
                         options = mapOf(
-                            LyricsSearchStrategy.AUTO_FASTEST.storageValue to "Auto Fastest",
-                            LyricsSearchStrategy.PRIORITY_ORDER.storageValue to "Priority Order"
+                            LyricsSearchStrategy.AUTO_FASTEST.storageValue to stringResource(R.string.lyrics_search_strategy_fastest),
+                            LyricsSearchStrategy.PRIORITY_ORDER.storageValue to stringResource(R.string.lyrics_search_strategy_priority)
                         ),
                         selectedKey = uiState.lyricsSearchStrategy.storageValue,
                         onSelectionChanged = { key ->
@@ -454,8 +546,8 @@ fun LyricsSettingsScreen(
                         modifier = Modifier.settingHighlight("item_lyrics_search_strategy", highlightKey)
                     )
                     SwitchSettingItem(
-                        title = "Prefer synced lyrics",
-                        subtitle = "Wait briefly in Auto Fastest or keep scanning lower-ranked providers when only plain lyrics arrive first",
+                        title = stringResource(R.string.lyrics_prefer_synced_title),
+                        subtitle = stringResource(R.string.lyrics_prefer_synced_subtitle),
                         checked = uiState.lyricsPreferSynced,
                         onCheckedChange = settingsViewModel::setLyricsPreferSynced,
                         leadingIcon = {
@@ -474,6 +566,13 @@ fun LyricsSettingsScreen(
                         Surface(
                             color = MaterialTheme.colorScheme.surfaceContainer,
                             modifier = Modifier
+                                .then(
+                                    if (index == 0) {
+                                        Modifier.settingHighlight("item_lyrics_providers", highlightKey)
+                                    } else {
+                                        Modifier
+                                    }
+                                )
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(10.dp))
                         ) {
@@ -511,7 +610,7 @@ fun LyricsSettingsScreen(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.KeyboardArrowUp,
-                                        contentDescription = "Move up"
+                                        contentDescription = stringResource(R.string.cd_move_up)
                                     )
                                 }
                                 IconButton(
@@ -520,7 +619,7 @@ fun LyricsSettingsScreen(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.KeyboardArrowDown,
-                                        contentDescription = "Move down"
+                                        contentDescription = stringResource(R.string.cd_move_down)
                                     )
                                 }
                                 Switch(

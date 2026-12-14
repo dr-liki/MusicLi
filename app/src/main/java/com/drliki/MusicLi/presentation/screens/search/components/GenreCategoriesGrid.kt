@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -21,6 +22,15 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import com.drliki.MusicLi.data.preferences.GenreCardStyle
+import com.drliki.MusicLi.presentation.components.AutoScrollingText
+import com.drliki.MusicLi.presentation.components.HybridMosaicArtwork
+import com.drliki.MusicLi.presentation.components.ScrollingTextRole
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridState
@@ -109,6 +119,7 @@ fun GenreCategoriesGrid(
     ).value
 
     val isGridView by playerViewModel.isGenreGridView.collectAsStateWithLifecycle()
+    val genreCardStyle by playerViewModel.genreCardStyle.collectAsStateWithLifecycle()
     val navBarCompactMode by playerViewModel.navBarCompactMode.collectAsStateWithLifecycle()
     val windowSizeClass = currentWindowAdaptiveInfo().windowSizeClass
     val isMediumWidth = windowSizeClass.isWidthAtLeastBreakpoint(WindowSizeClass.WIDTH_DP_MEDIUM_LOWER_BOUND)
@@ -145,42 +156,53 @@ fun GenreCategoriesGrid(
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         if (showHeader) item(span = { GridItemSpan(maxLineSpan) }) {
-            androidx.compose.foundation.layout.Row(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(start = 6.dp, top = 6.dp, bottom = 6.dp, end = 0.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text(
-                    text = stringResource(R.string.browse_by_genre),
-                    style = MaterialTheme.typography.titleLarge
-                )
-                
-                val shape = androidx.compose.animation.core.animateFloatAsState(
-                    targetValue = if (!isGridView) 12f else 50f,
-                    label = "shapeAnimation"
-                )
-                
-                androidx.compose.material3.FilledIconButton(
-                    onClick = { playerViewModel.toggleGenreViewMode() },
-                    colors = androidx.compose.material3.IconButtonDefaults.filledIconButtonColors(
-                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer
-                    ),
-                    shape = RoundedCornerShape(shape.value.dp)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                androidx.compose.material3.Icon(
-                        imageVector = if (isGridView) Icons.AutoMirrored.Rounded.ViewList else Icons.Rounded.GridView,
-                        contentDescription = stringResource(R.string.cd_toggle_grid_list)
+                    Text(
+                        text = stringResource(R.string.browse_by_genre),
+                        style = MaterialTheme.typography.titleLarge
                     )
+
+                    val shape = androidx.compose.animation.core.animateFloatAsState(
+                        targetValue = if (!isGridView) 12f else 50f,
+                        label = "shapeAnimation"
+                    )
+
+                    androidx.compose.material3.FilledIconButton(
+                        onClick = { playerViewModel.toggleGenreViewMode() },
+                        colors = androidx.compose.material3.IconButtonDefaults.filledIconButtonColors(
+                            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                        ),
+                        shape = RoundedCornerShape(shape.value.dp)
+                    ) {
+                        androidx.compose.material3.Icon(
+                            imageVector = if (isGridView) Icons.AutoMirrored.Rounded.ViewList else Icons.Rounded.GridView,
+                            contentDescription = stringResource(R.string.cd_toggle_grid_list)
+                        )
+                    }
                 }
+                GenreCardStyleSelectorRow(
+                    selectedStyle = genreCardStyle,
+                    onStyleSelected = playerViewModel::setGenreCardStyle,
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
         }
         items(genres, key = { it.id }) { genre ->
             GenreCard(
                 genre = genre,
                 customIcons = customGenreIcons,
+                cardStyle = genreCardStyle,
                 onClick = { onGenreClick(genre) },
                 isGridView = isGridView,
                 isSelectionMode = isSelectionMode,
@@ -195,9 +217,39 @@ fun GenreCategoriesGrid(
 }
 
 @Composable
+fun GenreCardStyleSelectorRow(
+    selectedStyle: GenreCardStyle,
+    onStyleSelected: (GenreCardStyle) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val options = remember { GenreCardStyle.entries }
+    SingleChoiceSegmentedButtonRow(modifier = modifier) {
+        options.forEachIndexed { index, style ->
+            val labelRes = when (style) {
+                GenreCardStyle.HYBRID_MOSAIC -> R.string.genre_card_style_hybrid_mosaic
+                GenreCardStyle.TONAL_MOSAIC -> R.string.genre_card_style_tonal_mosaic
+                GenreCardStyle.CLASSIC_ILLUSTRATED -> R.string.genre_card_style_classic
+            }
+            SegmentedButton(
+                selected = style == selectedStyle,
+                onClick = { onStyleSelected(style) },
+                shape = SegmentedButtonDefaults.itemShape(index = index, count = options.size)
+            ) {
+                Text(
+                    text = stringResource(labelRes),
+                    maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun GenreCard(
     genre: Genre,
     customIcons: Map<String, Int>,
+    cardStyle: GenreCardStyle,
     onClick: () -> Unit,
     isGridView: Boolean,
     isSelectionMode: Boolean,
@@ -278,22 +330,76 @@ private fun GenreCard(
                     isGridView = isGridView,
                 )
             }
+            val hasArtwork = genre.artworkUris.isNotEmpty()
 
-            Box(
-                modifier = Modifier
-                    .size(90.dp) 
-                    .align(Alignment.BottomEnd)
-                    .offset(x = 16.dp, y = 16.dp) 
-            ) {
-                SmartImage(
-                    model = GenreIconProvider.getGenreImageResource(genre.name, customIcons),
-                    contentDescription = stringResource(R.string.cd_genre_illustration),
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .alpha(0.55f),
-                    colorFilter = ColorFilter.tint(onBackgroundColor),
-                    contentScale = ContentScale.Crop
-                )
+            when {
+                cardStyle == GenreCardStyle.HYBRID_MOSAIC && hasArtwork -> {
+                    HybridMosaicArtwork(
+                        artworkUris = genre.artworkUris,
+                        contentDescription = stringResource(R.string.cd_genre_illustration),
+                        showQuickPlay = false,
+                        modifier = Modifier.fillMaxSize(),
+                        emptyContent = {}
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.verticalGradient(
+                                    colorStops = arrayOf(
+                                        0f to backgroundColor.copy(alpha = 0.90f),
+                                        0.52f to backgroundColor.copy(alpha = 0.62f),
+                                        1f to backgroundColor.copy(alpha = 0.16f)
+                                    )
+                                )
+                            )
+                    )
+                }
+                cardStyle == GenreCardStyle.TONAL_MOSAIC && hasArtwork -> {
+                    HybridMosaicArtwork(
+                        artworkUris = genre.artworkUris,
+                        contentDescription = null,
+                        showQuickPlay = false,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .alpha(0.24f),
+                        emptyContent = {}
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size(84.dp)
+                            .align(Alignment.BottomEnd)
+                            .offset(x = 14.dp, y = 14.dp)
+                    ) {
+                        SmartImage(
+                            model = GenreIconProvider.getGenreImageResource(genre.name, customIcons),
+                            contentDescription = stringResource(R.string.cd_genre_illustration),
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .alpha(0.45f),
+                            colorFilter = ColorFilter.tint(onBackgroundColor),
+                            contentScale = ContentScale.Crop
+                        )
+                    }
+                }
+                else -> {
+                    Box(
+                        modifier = Modifier
+                            .size(90.dp)
+                            .align(Alignment.BottomEnd)
+                            .offset(x = 16.dp, y = 16.dp)
+                    ) {
+                        SmartImage(
+                            model = GenreIconProvider.getGenreImageResource(genre.name, customIcons),
+                            contentDescription = stringResource(R.string.cd_genre_illustration),
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .alpha(0.55f),
+                            colorFilter = ColorFilter.tint(onBackgroundColor),
+                            contentScale = ContentScale.Crop
+                        )
+                    }
+                }
             }
 
             Column(
@@ -303,17 +409,24 @@ private fun GenreCard(
                     .padding(start = titleStartPadding, top = 14.dp, end = titleEndPadding),
                 verticalArrangement = Arrangement.spacedBy(0.dp)
             ) {
-                // Shrinks within bounds and wraps between words to fit the tile; ellipsizes
-                // only when the name still does not fit at the smallest size.
-                Text(
-                    text = titlePresentation.text,
-                    style = titlePresentation.style.withInterfaceFont(),
-                    color = onBackgroundColor,
-                    autoSize = titlePresentation.autoSize,
-                    maxLines = titlePresentation.maxLines,
-                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                    modifier = Modifier.fillMaxWidth()
-                )
+                if (titlePresentation.maxLines == 1) {
+                    AutoScrollingText(
+                        text = titlePresentation.text,
+                        style = titlePresentation.style.withInterfaceFont().copy(color = onBackgroundColor),
+                        role = ScrollingTextRole.CARD,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                } else {
+                    Text(
+                        text = titlePresentation.text,
+                        style = titlePresentation.style.withInterfaceFont(),
+                        color = onBackgroundColor,
+                        autoSize = titlePresentation.autoSize,
+                        maxLines = titlePresentation.maxLines,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
 
                 if (showSongCount && genre.songCount > 0) {
                     Text(

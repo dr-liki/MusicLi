@@ -21,6 +21,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.drliki.MusicLi.R
 import com.drliki.MusicLi.presentation.components.FileExplorerContent
 import com.drliki.MusicLi.presentation.components.MiniPlayerHeight
+import com.drliki.MusicLi.presentation.settings.search.LocalSettingsHighlightTarget
+import com.drliki.MusicLi.presentation.settings.search.settingHighlight
 import com.drliki.MusicLi.presentation.viewmodel.SettingsViewModel
 
 /**
@@ -53,6 +55,7 @@ fun ExcludedDirectoriesScreen(
     val isLoadingAllAudioFolders by settingsViewModel.isLoadingAllAudioFolders.collectAsStateWithLifecycle()
     val explorerRoot = settingsViewModel.explorerRoot()
     val isAtRoot = settingsViewModel.isAtRoot()
+    val highlightKey = LocalSettingsHighlightTarget.current?.itemKey
 
     LaunchedEffect(Unit) {
         settingsViewModel.openExplorer()
@@ -109,6 +112,8 @@ fun ExcludedDirectoriesScreen(
         allFolders = allAudioFolders,
         isLoadingAllFolders = isLoadingAllAudioFolders,
         onRequestAllFolders = settingsViewModel::loadAllAudioFolders,
-        modifier = Modifier.fillMaxSize()
+        modifier = Modifier
+            .fillMaxSize()
+            .settingHighlight("item_library_excluded_directories", highlightKey)
     )
 }

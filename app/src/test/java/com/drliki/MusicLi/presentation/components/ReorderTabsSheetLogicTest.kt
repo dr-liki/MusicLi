@@ -18,17 +18,18 @@ class ReorderTabsSheetLogicTest {
                 LibraryTabId.Artists,
                 LibraryTabId.Playlists,
                 LibraryTabId.Folders,
-                LibraryTabId.Genres
+                LibraryTabId.Genres,
+                LibraryTabId.Years
             ),
             hidden
         )
     }
 
     @Test
-    fun `an order saved before the Genres tab existed lists Genres as hidden`() {
+    fun `an order saved before the Genres and Years tabs existed lists them as hidden`() {
         val hidden = hiddenLibraryTabs(listOf("SONGS", "ALBUMS", "ARTIST", "PLAYLISTS", "FOLDERS", "LIKED"))
 
-        assertEquals(listOf(LibraryTabId.Genres), hidden)
+        assertEquals(listOf(LibraryTabId.Genres, LibraryTabId.Years), hidden)
     }
 
     @Test

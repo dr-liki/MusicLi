@@ -70,6 +70,8 @@ import com.drliki.MusicLi.data.update.UpdateError
 import com.drliki.MusicLi.data.update.UpdateStatus
 import com.drliki.MusicLi.presentation.components.ChangelogBottomSheet
 import com.drliki.MusicLi.presentation.components.MiniPlayerHeight
+import com.drliki.MusicLi.presentation.settings.search.LocalSettingsHighlightTarget
+import com.drliki.MusicLi.presentation.settings.search.settingHighlight
 import com.drliki.MusicLi.presentation.viewmodel.UpdatesUiState
 import com.drliki.MusicLi.presentation.viewmodel.UpdatesViewModel
 import timber.log.Timber
@@ -84,6 +86,7 @@ fun UpdatesScreen(
     val context = LocalContext.current
     var switchRelease by rememberSaveable { mutableStateOf<String?>(null) }
     var showChangelogSheet by rememberSaveable { mutableStateOf(false) }
+    val highlightKey = LocalSettingsHighlightTarget.current?.itemKey
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.onResume() }
 
@@ -132,6 +135,7 @@ fun UpdatesScreen(
                     onOpenPrompt = { intent -> context.startActivitySafely(Intent(intent)) },
                     onOpenUrl = { url -> context.openUrl(url) },
                     onShowSwitch = { switchRelease = it.versionName },
+                    modifier = Modifier.settingHighlight("item_updates", highlightKey, shape = RoundedCornerShape(24.dp)),
                 )
             }
             item(key = "changelog") {
@@ -164,7 +168,8 @@ fun UpdatesScreen(
                         },
                         leadingIcon = {
                             Icon(Icons.Rounded.NewReleases, contentDescription = null, tint = MaterialTheme.colorScheme.secondary)
-                        }
+                        },
+                        modifier = Modifier.settingHighlight("item_updates_channel", highlightKey)
                     )
                     Spacer(Modifier.height(4.dp))
                     SwitchSettingItem(
@@ -174,7 +179,8 @@ fun UpdatesScreen(
                         onCheckedChange = viewModel::setAutoCheck,
                         leadingIcon = {
                             Icon(Icons.Rounded.Schedule, contentDescription = null, tint = MaterialTheme.colorScheme.secondary)
-                        }
+                        },
+                        modifier = Modifier.settingHighlight("item_updates_auto_check", highlightKey)
                     )
                 }
             }
@@ -279,11 +285,12 @@ private fun UpdateStatusCard(
     onOpenPrompt: (Intent) -> Unit,
     onOpenUrl: (String) -> Unit,
     onShowSwitch: (AppRelease) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainer,
         shape = RoundedCornerShape(24.dp),
-        modifier = Modifier.fillMaxWidth()
+        modifier = modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {

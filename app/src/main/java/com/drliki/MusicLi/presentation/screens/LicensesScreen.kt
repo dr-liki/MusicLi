@@ -103,6 +103,8 @@ import androidx.compose.ui.window.DialogProperties
 import com.drliki.MusicLi.R
 import com.drliki.MusicLi.presentation.components.CollapsibleCommonTopBar
 import com.drliki.MusicLi.presentation.components.MiniPlayerHeight
+import com.drliki.MusicLi.presentation.settings.search.LocalSettingsHighlightTarget
+import com.drliki.MusicLi.presentation.settings.search.settingHighlight
 import com.drliki.MusicLi.presentation.components.subcomps.SineWaveLine
 import com.drliki.MusicLi.ui.theme.ExpTitleTypography
 import kotlinx.coroutines.Dispatchers
@@ -158,6 +160,7 @@ fun LicensesScreen(
     var searchQuery by remember { mutableStateOf("") }
     var activeDetailItem by remember { mutableStateOf<LicenseNotice?>(null) }
     val keyboardController = LocalSoftwareKeyboardController.current
+    val highlightKey = LocalSettingsHighlightTarget.current?.itemKey
 
     LaunchedEffect(Unit) {
         content = withContext(Dispatchers.IO) {
@@ -317,7 +320,8 @@ fun LicensesScreen(
                     Surface(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp),
+                            .padding(horizontal = 16.dp)
+                            .settingHighlight("item_about_licenses", highlightKey, shape = AbsoluteSmoothCornerShape(24.dp, 60)),
                         shape = AbsoluteSmoothCornerShape(24.dp, 60),
                         color = MaterialTheme.colorScheme.surfaceContainerLow,
                         tonalElevation = 2.dp,

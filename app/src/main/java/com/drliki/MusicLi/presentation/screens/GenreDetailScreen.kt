@@ -566,9 +566,13 @@ fun GenreDetailScreen(
                 GenreSortBottomSheet(
                     onDismiss = { showSortSheet = false },
                     currentSort = uiState.sortOption,
+                    isAscending = uiState.isAscending,
                     onSortSelected = {
                         viewModel.updateSortOption(it)
                         showSortSheet = false
+                    },
+                    onDirectionToggle = {
+                        viewModel.toggleSortDirection()
                     },
                     onShuffle = {
                         if (uiState.sortedSongs.isNotEmpty()) {
@@ -657,7 +661,6 @@ fun GenreDetailScreen(
                         onAddNextToQueue = {
                             playerViewModel.addSongNextToQueue(song)
                             showSongOptionsSheet = null
-                            playerViewModel.sendToast(toastPlayingNext)
                         },
                         onAddToPlayList = {
                             playlistSheetSongs = persistentListOf(song)
@@ -748,6 +751,11 @@ fun GenreDetailScreen(
                         playerViewModel.addSelectedAsNext(selectedSongs)
                         showMultiSelectionSheet = false
                     },
+                    onPlayNextWithStyle = { style ->
+                        playerViewModel.addSelectedAsNext(selectedSongs, overrideStyle = style)
+                        showMultiSelectionSheet = false
+                    },
+                    onSelectPlayNextMode = playerViewModel::setPlayNextMode,
                     onAddToPlaylist = {
                         playlistSheetSongs = selectedSongs
                         multiSelectionState.clearSelection()
@@ -1063,23 +1071,12 @@ fun GenreAlbumHeader(
             )
             Spacer(Modifier.width(16.dp))
             Column(Modifier.weight(1f)) {
-                val shouldScroll = album.name.length > 20
-                if (shouldScroll) {
-                    AutoScrollingTextOnDemand(
-                        text = album.name,
-                        style = MaterialTheme.typography.titleMedium,
-                        gradientEdgeColor = MaterialTheme.colorScheme.surface,
-                        expansionFractionProvider = { 1f },
-                    )
-                } else {
-                    Text(
-                        text = album.name,
-                        style = MaterialTheme.typography.titleMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
+                com.drliki.MusicLi.presentation.components.AutoScrollingText(
+                    text = album.name,
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                    gradientEdgeColor = MaterialTheme.colorScheme.surface,
+                    role = com.drliki.MusicLi.presentation.components.ScrollingTextRole.CARD
+                )
                 Text(
                     text = formatSongCount(album.songs.size),
                     style = MaterialTheme.typography.bodySmall,
@@ -1158,7 +1155,7 @@ fun GenreSongItemWrapper(
                  song = song,
                  isPlaying = isPlaying,
                  isCurrentSong = isCurrent,
-                 showAlbumArt = false,
+                 showAlbumArt = item.showAlbumArt,
                  customShape = songItemShape,
                  onClick = { onSongClick(song) },
                  onMoreOptionsClick = onMoreOptionsClick,

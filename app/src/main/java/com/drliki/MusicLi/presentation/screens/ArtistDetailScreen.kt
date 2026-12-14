@@ -879,12 +879,12 @@ fun ArtistDetailScreen(
     }
 }
 
-private val SectionOuterCorner = 24.dp
-private val SectionInnerCorner = 8.dp
+internal val SectionOuterCorner = 24.dp
+internal val SectionInnerCorner = 8.dp
 
 /** "Collapse all" while any album shows its songs, "Expand all" once every album is collapsed. */
 @Composable
-private fun ArtistAlbumsExpandAllButton(
+internal fun ArtistAlbumsExpandAllButton(
     anyExpanded: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
@@ -912,7 +912,7 @@ private fun ArtistAlbumsExpandAllButton(
 }
 
 @Composable
-private fun CollapsibleAlbumSectionHeader(
+internal fun CollapsibleAlbumSectionHeader(
     section: ArtistAlbumSection,
     isExpanded: Boolean,
     isFirstSection: Boolean,
@@ -1037,7 +1037,7 @@ private fun CollapsibleAlbumSectionHeader(
 }
 
 @Composable
-private fun ArtistAlbumSectionSongItem(
+internal fun ArtistAlbumSectionSongItem(
     modifier: Modifier = Modifier,
     song: Song,
     songIndex: Int,
@@ -1162,7 +1162,7 @@ private fun ArtistHeaderBackdrop(
 }
 
 /** How far the hero rides up over the bottom of the expanded artist header. */
-private val ArtistHeroHeaderOverlap = 120.dp
+internal val ArtistHeroHeaderOverlap = 120.dp
 
 @Composable
 private fun SharedArtistTopBarProbe(

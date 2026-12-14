@@ -14,7 +14,7 @@ Top-level Jetpack Compose presentation screens, tab views, onboarding pages, mod
 - `LibraryAlbumsTab(...)`, `LibraryArtistsTab(...)`, `LibraryPlaylistsTab(...)` (`[LibraryMediaTabs.kt:LibraryAlbumsTab]`, `[LibraryMediaTabs.kt:LibraryArtistsTab]`, `[LibraryMediaTabs.kt:LibraryPlaylistsTab]`).
 - `LibraryFavoritesTab(...)`, `LibrarySongsTabPaginated(...)` (`[LibrarySongsAndFavoritesTabs.kt:LibraryFavoritesTab]`, `[LibrarySongsAndFavoritesTabs.kt:LibrarySongsTabPaginated]`).
 - `LibrarySongsTab(...)`, `internal isItemFullyVisibleInViewport(...)` (`[LibrarySongsTab.kt:LibrarySongsTab]`, `[LibrarySongsTab.kt:isItemFullyVisibleInViewport]`).
-- `LibraryGenresTab(...)` (`[LibraryGenresTab.kt:LibraryGenresTab]`).
+- `LibraryGenresTab(...)` (`[LibraryGenresTab.kt:LibraryGenresTab]`) and `LibraryYearsTab(...)` (`[LibraryYearsTab.kt:LibraryYearsTab]`).
 - `internal LibraryExpressiveEmptyState(...)` (`[LibraryEmptyState.kt:LibraryExpressiveEmptyState]`).
 - `internal LibrarySongPlaybackUiState`, `internal LibraryPlaybackAwareSongItem(...)` (`[LibraryPlaybackAwareSongItem.kt:LibrarySongPlaybackUiState]`, `[LibraryPlaybackAwareSongItem.kt:LibraryPlaybackAwareSongItem]`).
 - `internal rememberRestoredLazyListState(items: LazyPagingItems<*>)`, `internal rememberRestoredLazyGridState(items: LazyPagingItems<*>)` (`[LibraryScrollRestore.kt:rememberRestoredLazyListState]`, `[LibraryScrollRestore.kt:rememberRestoredLazyGridState]`).
@@ -29,6 +29,7 @@ Top-level Jetpack Compose presentation screens, tab views, onboarding pages, mod
 ### Detail, Mix, Playlist & Bookmark Screens
 - `AlbumDetailScreen(...)` (`[AlbumDetailScreen.kt:AlbumDetailScreen]`).
 - `ArtistDetailScreen(...)` (`[ArtistDetailScreen.kt:ArtistDetailScreen]`).
+- `YearDetailScreen(...)` (`[YearDetailScreen.kt:YearDetailScreen]`).
 - `GenreDetailScreen(...)`, `GenreCollapsibleTopBar(...)`, `GenreArtistHeader(...)`, `GenreAlbumHeader(...)`, `GenreSongItemWrapper(...)` (`[GenreDetailScreen.kt:GenreDetailScreen]`, `[GenreDetailScreen.kt:GenreCollapsibleTopBar]`, `[GenreDetailScreen.kt:GenreArtistHeader]`, `[GenreDetailScreen.kt:GenreAlbumHeader]`, `[GenreDetailScreen.kt:GenreSongItemWrapper]`).
 - `PlaylistDetailScreen(...)`, `RenamePlaylistDialog(...)` (`[PlaylistDetailScreen.kt:PlaylistDetailScreen]`, `[PlaylistDetailScreen.kt:RenamePlaylistDialog]`).
 - `Quadruple<A, B, C, D>`, `CreatePlaylistDialog(...)`, `EditPlaylistDialog(...)`, `EditPlaylistContent(...)`, `getIconByName(name: String?): ImageVector?`, `ShapeParameterCard(...)`, `ThickSlider(...)`, `getThemeContentColor(...)` (`[CreatePlaylistScreen.kt:CreatePlaylistDialog]`, `[CreatePlaylistScreen.kt:EditPlaylistDialog]`, `[CreatePlaylistScreen.kt:EditPlaylistContent]`, `[CreatePlaylistScreen.kt:getIconByName]`).

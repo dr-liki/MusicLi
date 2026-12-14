@@ -11,6 +11,8 @@ import com.drliki.MusicLi.data.model.SearchFilterType
 import com.drliki.MusicLi.data.model.SearchHistoryItem
 import com.drliki.MusicLi.data.model.SearchResultItem
 import com.drliki.MusicLi.data.model.Song
+import com.drliki.MusicLi.data.model.StorageFilter
+import com.drliki.MusicLi.data.model.YearGroup
 import kotlinx.coroutines.flow.Flow
 
 interface MusicRepository {
@@ -244,6 +246,10 @@ interface MusicRepository {
     fun searchArtists(query: String): Flow<List<Artist>>
     suspend fun searchPlaylists(query: String): List<Playlist>
     fun searchAll(query: String, filterType: SearchFilterType): Flow<List<SearchResultItem>>
+
+    fun getYearsFlow(storageFilter: StorageFilter = StorageFilter.ALL): Flow<List<YearGroup>>
+    fun getSongsForYear(year: Int, storageFilter: StorageFilter = StorageFilter.ALL): Flow<List<Song>>
+    fun searchYears(query: String): Flow<List<YearGroup>>
 
     suspend fun addSearchHistoryItem(query: String)
     suspend fun getRecentSearchHistory(limit: Int): List<SearchHistoryItem>

@@ -943,7 +943,7 @@ fun rememberSongCollectionMenuActions(
     resumeQueueLabel: String = "Resume saved queue",
 ): ImmutableList<DetailHeroMenuAction> {
     val addToPlaylist = stringResource(R.string.detail_hero_add_to_playlist)
-    val playNext = stringResource(R.string.detail_hero_play_next)
+    val playNext = playNextActionLabel(compact = false)
     val addToQueue = stringResource(R.string.detail_hero_add_to_queue)
     return remember(
         addToPlaylist,

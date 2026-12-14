@@ -127,6 +127,7 @@ constructor(
         val PLAYER_THEME_PREFERENCE = stringPreferencesKey("player_theme_preference_v2")
         val ALBUM_ART_PALETTE_STYLE = stringPreferencesKey("album_art_palette_style_v1")
         val APP_THEME_MODE = stringPreferencesKey("app_theme_mode")
+        val APP_ICON_STYLE = stringPreferencesKey("app_icon_style_v1")
         val FAVORITE_SONG_IDS = stringSetPreferencesKey("favorite_song_ids")
         val USER_PLAYLISTS = stringPreferencesKey("user_playlists_json_v1")
         val PLAYLIST_SONG_ORDER_MODES = stringPreferencesKey("playlist_song_order_modes")
@@ -140,6 +141,10 @@ constructor(
         val FOLDERS_SORT_OPTION = stringPreferencesKey("folders_sort_option")
         val FOLDER_SONGS_SORT_OPTION = stringPreferencesKey("folder_songs_sort_option")
         val GENRES_SORT_OPTION = stringPreferencesKey("genres_sort_option")
+        val YEARS_SORT_OPTION = stringPreferencesKey("years_sort_option")
+        val GENRE_DETAIL_SORT_OPTION = stringPreferencesKey("genre_detail_sort_option")
+        val GENRE_DETAIL_SORT_ASCENDING = booleanPreferencesKey("genre_detail_sort_ascending")
+        val GENRE_CARD_STYLE = stringPreferencesKey("genre_card_style")
         val LIKED_SONGS_SORT_OPTION = stringPreferencesKey("liked_songs_sort_option")
 
         val LAST_LIBRARY_TAB_INDEX =
@@ -161,6 +166,7 @@ constructor(
         val LIBRARY_TABS_ORDER = stringPreferencesKey("library_tabs_order")
         val LIBRARY_TABS_FOLDERS_MIGRATED = booleanPreferencesKey("library_tabs_folders_migrated")
         val LIBRARY_TABS_GENRES_MIGRATED = booleanPreferencesKey("library_tabs_genres_migrated")
+        val LIBRARY_TABS_YEARS_MIGRATED = booleanPreferencesKey("library_tabs_years_migrated")
         val IS_FOLDER_FILTER_ACTIVE = booleanPreferencesKey("is_folder_filter_active")
         val IS_FOLDERS_PLAYLIST_VIEW = booleanPreferencesKey("is_folders_playlist_view")
         val HIDE_LOCAL_MEDIA = booleanPreferencesKey("hide_local_media")
@@ -280,10 +286,14 @@ constructor(
         val EXPLORE_STREAM_CACHE_AUTO_CLEAN_DAYS = intPreferencesKey("explore_stream_cache_auto_clean_days")
 
         val IS_GENRE_GRID_VIEW = booleanPreferencesKey("is_genre_grid_view")
+        val IS_YEARS_LIST_VIEW = booleanPreferencesKey("is_years_list_view")
+        val IS_YEARS_DECADE_GROUPED = booleanPreferencesKey("is_years_decade_grouped")
 
         val IS_ALBUMS_LIST_VIEW = booleanPreferencesKey("is_albums_list_view")
         val IS_PLAYLISTS_GRID_VIEW = booleanPreferencesKey("is_playlists_grid_view")
         val SHOW_SCROLLBAR = booleanPreferencesKey("show_scrollbar")
+        val SCROLLING_TEXT_SCOPE = stringPreferencesKey("scrolling_text_scope")
+        val SCROLLING_TEXT_SPEED = stringPreferencesKey("scrolling_text_speed")
 
         val COLLAGE_PATTERN = stringPreferencesKey("collage_pattern")
         val COLLAGE_AUTO_ROTATE = booleanPreferencesKey("collage_auto_rotate")
@@ -298,6 +308,10 @@ constructor(
         val DISCOVER_SHOW_NEXT_BUTTON = booleanPreferencesKey("discover_show_next_button")
         val DISCOVER_SHOW_QUEUE_BUTTON = booleanPreferencesKey("discover_show_queue_button")
         val DISCOVER_SHOW_GRADIENT = booleanPreferencesKey("discover_show_gradient")
+        val DISCOVER_SHOW_BOTTOM_GRADIENT = booleanPreferencesKey("discover_show_bottom_gradient")
+        val DISCOVER_SHOW_TOP_GRADIENT = booleanPreferencesKey("discover_show_top_gradient")
+        val DISCOVER_GRADIENT_STRENGTH = stringPreferencesKey("discover_gradient_strength")
+        val DISCOVER_GRADIENT_COLOR_MODE = stringPreferencesKey("discover_gradient_color_mode")
         val SHOW_HOME_PLAY_QUEUE = booleanPreferencesKey("show_home_play_queue")
 
         val LAST_PLAYLIST_ID = stringPreferencesKey("last_playlist_id")
@@ -350,6 +364,7 @@ constructor(
         val PER_QUEUE_PLAYBACK_SPEED_ENABLED = booleanPreferencesKey("per_queue_playback_speed_enabled")
         val QUEUES_NAVIGATION_MODE = stringPreferencesKey("queues_navigation_mode")
         val RESUME_QUEUE_TILE_ACTION = stringPreferencesKey("resume_queue_tile_action")
+        val PLAY_NEXT_MODE = stringPreferencesKey("play_next_mode")
     }
 
     /** Null until the user picks a channel; the updater then follows the installed build. */
@@ -2413,6 +2428,31 @@ constructor(
         }
     }
 
+    /**
+     * One-shot backfill of the Years tab, placed beside Genres/Albums when not yet migrated.
+     */
+    suspend fun migrateYearsTab() {
+        dataStore.edit { preferences ->
+            if (preferences[PreferencesKeys.LIBRARY_TABS_YEARS_MIGRATED] == true) return@edit
+            preferences[PreferencesKeys.LIBRARY_TABS_YEARS_MIGRATED] = true
+
+            val orderJson = preferences[PreferencesKeys.LIBRARY_TABS_ORDER] ?: return@edit
+            val order = runCatching {
+                json.decodeFromString<MutableList<String>>(orderJson)
+            }.getOrNull() ?: return@edit
+
+            if (order.isNotEmpty() && "YEARS" !in order) {
+                val genresIdx = order.indexOf("GENRES")
+                if (genresIdx != -1) {
+                    order.add(genresIdx + 1, "YEARS")
+                } else {
+                    order.add("YEARS")
+                }
+                preferences[PreferencesKeys.LIBRARY_TABS_ORDER] = json.encodeToString(order)
+            }
+        }
+    }
+
     val isFolderFilterActiveFlow: Flow<Boolean> =
             dataStore.data.map { preferences ->
                 preferences[PreferencesKeys.IS_FOLDER_FILTER_ACTIVE] ?: false
@@ -2997,6 +3037,155 @@ constructor(
     suspend fun setDiscoverShowGradient(enabled: Boolean) {
         dataStore.edit { preferences ->
             preferences[PreferencesKeys.DISCOVER_SHOW_GRADIENT] = enabled
+        }
+    }
+
+    val discoverShowBottomGradientFlow: Flow<Boolean> =
+        dataStore.data.map { preferences ->
+            preferences[PreferencesKeys.DISCOVER_SHOW_BOTTOM_GRADIENT]
+                ?: preferences[PreferencesKeys.DISCOVER_SHOW_GRADIENT]
+                ?: true
+        }.distinctUntilChanged()
+
+    suspend fun setDiscoverShowBottomGradient(enabled: Boolean) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.DISCOVER_SHOW_BOTTOM_GRADIENT] = enabled
+        }
+    }
+
+    val discoverShowTopGradientFlow: Flow<Boolean> =
+        dataStore.data.map { preferences ->
+            preferences[PreferencesKeys.DISCOVER_SHOW_TOP_GRADIENT] ?: false
+        }.distinctUntilChanged()
+
+    suspend fun setDiscoverShowTopGradient(enabled: Boolean) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.DISCOVER_SHOW_TOP_GRADIENT] = enabled
+        }
+    }
+
+    val discoverGradientStrengthFlow: Flow<DiscoverGradientStrength> =
+        dataStore.data.map { preferences ->
+            DiscoverGradientStrength.fromStorageKey(preferences[PreferencesKeys.DISCOVER_GRADIENT_STRENGTH])
+        }.distinctUntilChanged()
+
+    suspend fun setDiscoverGradientStrength(strength: DiscoverGradientStrength) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.DISCOVER_GRADIENT_STRENGTH] = strength.storageKey
+        }
+    }
+
+    val discoverGradientColorModeFlow: Flow<DiscoverGradientColorMode> =
+        dataStore.data.map { preferences ->
+            DiscoverGradientColorMode.fromStorageKey(preferences[PreferencesKeys.DISCOVER_GRADIENT_COLOR_MODE])
+        }.distinctUntilChanged()
+
+    suspend fun setDiscoverGradientColorMode(mode: DiscoverGradientColorMode) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.DISCOVER_GRADIENT_COLOR_MODE] = mode.storageKey
+        }
+    }
+
+    val scrollingTextScopeFlow: Flow<ScrollingTextScope> =
+        dataStore.data.map { preferences ->
+            ScrollingTextScope.fromStorageKey(preferences[PreferencesKeys.SCROLLING_TEXT_SCOPE])
+        }.distinctUntilChanged()
+
+    suspend fun setScrollingTextScope(scope: ScrollingTextScope) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.SCROLLING_TEXT_SCOPE] = scope.storageKey
+        }
+    }
+
+    val scrollingTextSpeedFlow: Flow<ScrollingTextSpeed> =
+        dataStore.data.map { preferences ->
+            ScrollingTextSpeed.fromStorageKey(preferences[PreferencesKeys.SCROLLING_TEXT_SPEED])
+        }.distinctUntilChanged()
+
+    suspend fun setScrollingTextSpeed(speed: ScrollingTextSpeed) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.SCROLLING_TEXT_SPEED] = speed.storageKey
+        }
+    }
+
+    val playNextModeFlow: Flow<PlayNextMode> =
+        dataStore.data.map { preferences ->
+            PlayNextMode.fromStorageKey(preferences[PreferencesKeys.PLAY_NEXT_MODE])
+        }.distinctUntilChanged()
+
+    suspend fun setPlayNextMode(mode: PlayNextMode) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.PLAY_NEXT_MODE] = mode.storageKey
+        }
+    }
+
+    val yearsSortOptionFlow: Flow<SortOption> =
+        dataStore.data.map { preferences ->
+            SortOption.fromStorageKey(
+                rawValue = preferences[PreferencesKeys.YEARS_SORT_OPTION],
+                allowed = SortOption.YEARS,
+                fallback = SortOption.YearNewest
+            )
+        }.distinctUntilChanged()
+
+    suspend fun setYearsSortOption(option: SortOption) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.YEARS_SORT_OPTION] = option.storageKey
+        }
+    }
+
+    val isYearsListViewFlow: Flow<Boolean> =
+        dataStore.data.map { preferences ->
+            preferences[PreferencesKeys.IS_YEARS_LIST_VIEW] ?: false
+        }.distinctUntilChanged()
+
+    suspend fun setYearsListView(isListView: Boolean) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.IS_YEARS_LIST_VIEW] = isListView
+        }
+    }
+
+    val isYearsDecadeGroupedFlow: Flow<Boolean> =
+        dataStore.data.map { preferences ->
+            preferences[PreferencesKeys.IS_YEARS_DECADE_GROUPED] ?: false
+        }.distinctUntilChanged()
+
+    suspend fun setYearsDecadeGrouped(grouped: Boolean) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.IS_YEARS_DECADE_GROUPED] = grouped
+        }
+    }
+
+    val genreDetailSortOptionFlow: Flow<String> =
+        dataStore.data.map { preferences ->
+            preferences[PreferencesKeys.GENRE_DETAIL_SORT_OPTION] ?: "artist"
+        }.distinctUntilChanged()
+
+    suspend fun setGenreDetailSortOption(sortKey: String) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.GENRE_DETAIL_SORT_OPTION] = sortKey
+        }
+    }
+
+    val genreDetailSortAscendingFlow: Flow<Boolean> =
+        dataStore.data.map { preferences ->
+            preferences[PreferencesKeys.GENRE_DETAIL_SORT_ASCENDING] ?: true
+        }.distinctUntilChanged()
+
+    suspend fun setGenreDetailSortAscending(ascending: Boolean) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.GENRE_DETAIL_SORT_ASCENDING] = ascending
+        }
+    }
+
+    val genreCardStyleFlow: Flow<GenreCardStyle> =
+        dataStore.data.map { preferences ->
+            GenreCardStyle.fromStorageKey(preferences[PreferencesKeys.GENRE_CARD_STYLE])
+        }.distinctUntilChanged()
+
+    suspend fun setGenreCardStyle(style: GenreCardStyle) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.GENRE_CARD_STYLE] = style.storageKey
         }
     }
 

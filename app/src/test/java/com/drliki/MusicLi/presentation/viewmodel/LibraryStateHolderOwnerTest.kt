@@ -140,6 +140,7 @@ class LibraryStateHolderOwnerTest {
             every { folderSongsSortOptionFlow } returns flowOf(SortOption.FolderSongTitleAZ.storageKey)
             every { likedSongsSortOptionFlow } returns flowOf(SortOption.LikedSongDateLiked.storageKey)
             every { genresSortOptionFlow } returns flowOf(SortOption.GenreNameAZ.storageKey)
+            every { yearsSortOptionFlow } returns flowOf(SortOption.YearNewest)
             every { lastStorageFilterFlow } returns flowOf(StorageFilter.ALL)
         }
         return LibraryStateHolder(musicRepository, preferences)

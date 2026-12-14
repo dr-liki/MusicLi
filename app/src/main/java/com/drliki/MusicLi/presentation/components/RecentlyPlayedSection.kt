@@ -322,19 +322,17 @@ private fun RecentlyPlayedPill(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.Center
             ) {
-                Text(
+                AutoScrollingText(
                     text = item.song.title,
-                    style = MaterialTheme.typography.titleSmall,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    color = titleColor
+                    style = MaterialTheme.typography.titleSmall.copy(color = titleColor),
+                    role = ScrollingTextRole.CARD,
+                    gradientWidth = 12.dp
                 )
-                Text(
+                AutoScrollingText(
                     text = item.song.displayArtist,
-                    style = MaterialTheme.typography.bodySmall,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    color = artistColor
+                    style = MaterialTheme.typography.bodySmall.copy(color = artistColor),
+                    role = ScrollingTextRole.CARD,
+                    gradientWidth = 12.dp
                 )
             }
         }

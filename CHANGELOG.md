@@ -4,6 +4,27 @@ All notable changes to PixelPlayerOSS will be documented in this file.
 
 ## [Unreleased]
 
+## [1.6.5] - 2026-12-14
+
+### Summary
+MusicLi `1.6.5` delivers seven major usability and visual upgrades across icons, settings, typography, library browsing, queue control, and personalization:
+- **Editorial & Classic Icon Switcher + Splash Redesign**: Switch live between **Editorial** and **Classic** app icons/themed monochrome glyphs from **Settings → Appearance**, paired with a ~560 ms acoustic ripple and smooth dissolve splash transition with `0 ms` OS handoff and dynamic Home top-bar branding.
+- **Years Library & Decade Grouping**: Browse songs organized by release year in a dedicated **Years** library tab and Search filter (`HybridMosaicArtwork` cards with quick play, 3/4/5 adaptive columns, Grid/List layout, decade headers, release-year song sorting, and expandable album sections on `YearDetailScreen`).
+- **Enhanced Genres (Hybrid Mosaic, Tonal & Classic Cards + Persistent Sort)**: Choose **Mosaic**, **Tonal**, or **Classic** genre tiles in Library/Search or **Settings → Library**, persist Genre detail sort criteria and Ascending/Descending direction across visits, and view left-aligned album artwork when sorting a Genre by Title.
+- **Play Next Queue Modes & Overflow Controls**: Switch **Play Next** behavior between **After Playing Track** and sequential **At End of Next Block** in Settings and inline bottom-sheet controls (`Song Info`, `Discover Carousel`, `Queue Tools`, and multi-selection sheets).
+- **Split Top & Bottom Discover Gradients + Adaptive Scrolling Text + Reorganized Settings**: Independently toggle/tint top and bottom Discover carousel gradient scrims, read overflowing track/queue/detail text with configurable auto-scrolling marquee scopes and speeds, and navigate an intelligently grouped 5-section Settings hub (`Now Playing`, `Playback`, `Library`, `Look & Feel`, `Backup & System`).
+
+### Added
+- **App Icon Switcher & Splash Screen Redesign**: Added `AppIconStyle` (`Editorial` / `Classic`) powered by `AppIconManager` launcher activity aliases, tonal layered classic monochrome vectors, `HomeGradientTopBar` / `AboutScreen` / `FullPlayerContent` emblem sync, and a lightweight `~560 ms` acoustic-ripple `PixelPlayerSplash`.
+- **Years Library Tab, Search Filter & Year Detail**: Added `YearGroup`, `MusicDao` release-year & artwork aggregation queries, `SortOption.YEARS` (`YearNewest`, `YearOldest`, `YearSongCountDesc`, `YearSongCountAsc`) plus `SongReleaseYear`/`SongReleaseYearAsc` song sorting, `QueueSourceType.YEAR` / `QueueKey.year`, `LibraryYearsTab` (Grid/List, 3/4/5 columns, optional Decade grouping), Search `YEARS` filter chip/cards, and `YearDetailScreen` with expandable album sections.
+- **Play Next Sequential vs. After-Playing Modes**: Added `PlayNextMode`, `PlayNextPointerTracker`, `PlayNextActionButton`, and `PlayNextInlineModeStrip` so users can queue tracks immediately after the playing track or append "Play Next" picks sequentially, with dynamic labels and inline mode switchers.
+- **Split Discover Carousel Gradient Overlays**: Replaced the single Discover gradient toggle with independent **Bottom gradient** and **Top gradient** switches plus `DiscoverGradientColorMode` and `DiscoverGradientStrength` controls.
+- **Genre Card Styles & Persistent Genre Sort**: Added `GenreCardStyle` (`HYBRID_MOSAIC`, `TONAL_MOSAIC`, `CLASSIC_ILLUSTRATED`), deduplicated genre mosaic cover aggregation (`collectGenreArtworkMap`), `GenreCardStyleSelectorRow` in Search/Library/Settings, persisted `GenreDetailViewModel` sort field + ascending/descending direction toggle, and left-hand album art on Title-sorted genre song rows.
+
+### Improved
+- **Reorganized Settings Hub & Search**: Restructured `SettingsScreen` into clear functional categories alongside `SettingsRegistry` keyword & highlight routing (`?highlightKey`), including dedicated sub-pages and quick discovery.
+- **Smart Auto-Scrolling Marquee Engine**: Upgraded `AutoScrollingText` with width measurement (`rememberTextMeasurer`), edge-fade masking (`BlendMode.DstIn`), role gating (`FOCUS`, `CARD`, `LIST_ROW`), and user-configurable scope/speed preferences across screens, player sheets, and queue rows, while keeping marquee running smoothly on paused focus cards.
+
 ## [1.6.0] - 2026-12-07
 
 ### Summary

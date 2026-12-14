@@ -3,4 +3,12 @@
     <string name="library_tab_genres">Genres</string>
     <string name="lib_empty_genres_title">No genres found</string>
     <string name="lib_empty_genres_subtitle">Genres from your songs\' tags will appear here.</string>
+    <string name="genre_sort_ascending">Ascending</string>
+    <string name="genre_sort_descending">Descending</string>
+    <string name="cd_toggle_sort_direction">Toggle sort direction</string>
+    <string name="genre_card_style_title">Genre card style</string>
+    <string name="genre_card_style_subtitle">Choose how genre cards look in Library and Search</string>
+    <string name="genre_card_style_hybrid_mosaic">Mosaic</string>
+    <string name="genre_card_style_tonal_mosaic">Tonal</string>
+    <string name="genre_card_style_classic">Classic</string>
 </resources>

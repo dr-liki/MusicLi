@@ -64,6 +64,8 @@ fun GenreMultiSelectionOptionSheet(
     onDismiss: () -> Unit,
     onPlay: () -> Unit,
     onPlayNext: () -> Unit,
+    onPlayNextWithStyle: ((com.drliki.MusicLi.presentation.viewmodel.PlayNextInsertionStyle) -> Unit)? = null,
+    onSelectPlayNextMode: ((com.drliki.MusicLi.data.preferences.PlayNextMode) -> Unit)? = null,
     onAddToQueue: () -> Unit,
     onAddToPlaylist: () -> Unit
 ) {
@@ -180,25 +182,23 @@ fun GenreMultiSelectionOptionSheet(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                GenreSelectionActionButton(
-                    onClick = {
-                        onPlayNext()
+                PlayNextActionButton(
+                    onPlayNext = { style ->
+                        if (onPlayNextWithStyle != null) {
+                            onPlayNextWithStyle(style)
+                        } else {
+                            onPlayNext()
+                        }
                         onDismiss()
                     },
+                    iconContentDescription = stringResource(R.string.cd_play_next_in_queue),
+                    containerColor = MaterialTheme.colorScheme.tertiary,
+                    contentColor = MaterialTheme.colorScheme.onTertiary,
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 12.dp),
                     modifier = Modifier
                         .weight(0.4f)
-                        .fillMaxHeight(),
-                    colors = ButtonDefaults.filledTonalButtonColors(
-                        containerColor = MaterialTheme.colorScheme.tertiary,
-                        contentColor = MaterialTheme.colorScheme.onTertiary
-                    ),
-                    icon = {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.QueueMusic,
-                            contentDescription = stringResource(R.string.cd_play_next_in_queue)
-                        )
-                    },
-                    text = stringResource(R.string.action_queue_next)
+                        .fillMaxHeight()
                 )
 
                 GenreSelectionActionButton(
@@ -220,6 +220,14 @@ fun GenreMultiSelectionOptionSheet(
                         )
                     },
                     text = stringResource(R.string.action_add_to_queue)
+                )
+            }
+
+            if (onSelectPlayNextMode != null) {
+                Spacer(modifier = Modifier.height(12.dp))
+                PlayNextInlineModeStrip(
+                    selectedMode = com.drliki.MusicLi.ui.theme.LocalPlayNextMode.current,
+                    onSelectMode = onSelectPlayNextMode
                 )
             }
 

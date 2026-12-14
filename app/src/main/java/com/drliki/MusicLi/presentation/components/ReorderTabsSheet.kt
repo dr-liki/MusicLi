@@ -433,6 +433,7 @@ private fun LibraryTabId.iconRes(): Int = when (this) {
     LibraryTabId.Folders -> R.drawable.rounded_folder_24
     LibraryTabId.Liked -> R.drawable.round_favorite_24
     LibraryTabId.Genres -> R.drawable.rounded_category_24
+    LibraryTabId.Years -> R.drawable.rounded_calendar_today_24
 }
 
 @Composable

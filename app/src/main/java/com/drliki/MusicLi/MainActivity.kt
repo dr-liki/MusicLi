@@ -3,6 +3,7 @@ package com.drliki.MusicLi
 import com.drliki.MusicLi.presentation.navigation.navigateSafely
 
 import android.Manifest
+import android.animation.ValueAnimator
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -65,10 +66,13 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -109,8 +113,13 @@ import com.google.accompanist.permissions.ExperimentalPermissionsApi
 import com.google.accompanist.permissions.rememberMultiplePermissionsState
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.MoreExecutors
+import com.drliki.MusicLi.data.preferences.AppIconStyle
 import com.drliki.MusicLi.data.preferences.AppThemeMode
 import com.drliki.MusicLi.data.preferences.NavBarStyle
+import com.drliki.MusicLi.data.preferences.PlayNextMode
+import com.drliki.MusicLi.data.preferences.ScrollingTextConfig
+import com.drliki.MusicLi.data.preferences.ScrollingTextScope
+import com.drliki.MusicLi.data.preferences.ScrollingTextSpeed
 import com.drliki.MusicLi.data.preferences.sanitizeNavBarCornerRadius
 import com.drliki.MusicLi.data.preferences.ThemePreferencesRepository
 import com.drliki.MusicLi.data.preferences.ThemePreset
@@ -141,6 +150,7 @@ import com.drliki.MusicLi.presentation.splash.PixelPlayerSplash
 import com.drliki.MusicLi.ui.theme.PixelPlayerTheme
 import com.drliki.MusicLi.ui.theme.resolveAppWideNowPlayingColorSchemePair
 import com.drliki.MusicLi.ui.theme.LocalShowScrollbar
+import com.drliki.MusicLi.utils.AppIconManager
 import com.drliki.MusicLi.utils.AppLocaleManager
 import com.drliki.MusicLi.utils.CrashHandler
 import com.drliki.MusicLi.utils.LogUtils
@@ -188,7 +198,7 @@ private data class DismissUndoBarSlice(
     val durationMillis: Long = 4000L
 )
 
-private const val SYSTEM_SPLASH_HANDOFF_MS = 150L
+private const val SYSTEM_SPLASH_HANDOFF_MS = 0L
 
 @androidx.annotation.OptIn(UnstableApi::class)
 @AndroidEntryPoint
@@ -281,17 +291,22 @@ class MainActivity : ComponentActivity() {
             !isBenchmarkMode &&
             Settings.Global.getFloat(contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f
         if (playAnimatedSplash) {
-            // PixelPlayerSplash's first frame is the system splash's last one, so the system view
-            // only needs a short fade to cover device-specific icon rendering differences.
+            // PixelPlayerSplash's first frame matches the OS splash, so a 0ms handoff removes the
+            // system splash window immediately without blocking or cross-fading two icons.
             splashScreen.setOnExitAnimationListener { provider ->
-                provider.view.animate()
-                    .alpha(0f)
-                    .setDuration(SYSTEM_SPLASH_HANDOFF_MS)
-                    .withEndAction {
-                        provider.remove()
-                        systemSplashGone.value = true
-                    }
-                    .start()
+                if (SYSTEM_SPLASH_HANDOFF_MS <= 0L) {
+                    provider.remove()
+                    systemSplashGone.value = true
+                } else {
+                    provider.view.animate()
+                        .alpha(0f)
+                        .setDuration(SYSTEM_SPLASH_HANDOFF_MS)
+                        .withEndAction {
+                            provider.remove()
+                            systemSplashGone.value = true
+                        }
+                        .start()
+                }
             }
         }
         val shouldBenchmarkRebuildDatabase =
@@ -309,11 +324,31 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+        val initialIconStyle = AppIconManager.getActiveIconStyle(this)
+
         setContent {
             val systemDarkTheme = isSystemInDarkTheme()
             val appThemeMode by themePreferencesRepository.appThemeModeFlow.collectAsStateWithLifecycle(initialValue = AppThemeMode.FOLLOW_SYSTEM)
             val themePreset by themePreferencesRepository.themePresetFlow.collectAsStateWithLifecycle(initialValue = ThemePreset.DEFAULT)
             val interfaceAppearance by themePreferencesRepository.interfaceAppearanceFlow.collectAsStateWithLifecycle(initialValue = InterfaceAppearance())
+            val appIconStyle by themePreferencesRepository.appIconStyleFlow.collectAsStateWithLifecycle(initialValue = initialIconStyle)
+            val scrollingTextScope by userPreferencesRepository.scrollingTextScopeFlow.collectAsStateWithLifecycle(initialValue = ScrollingTextScope.default)
+            val scrollingTextSpeed by userPreferencesRepository.scrollingTextSpeedFlow.collectAsStateWithLifecycle(initialValue = ScrollingTextSpeed.default)
+            val playNextMode by userPreferencesRepository.playNextModeFlow.collectAsStateWithLifecycle(initialValue = PlayNextMode.default)
+            val lifecycleOwner = LocalLifecycleOwner.current
+            var systemAnimatorsEnabled by remember { mutableStateOf(ValueAnimator.areAnimatorsEnabled()) }
+            DisposableEffect(lifecycleOwner) {
+                val observer = LifecycleEventObserver { _, event ->
+                    if (event == Lifecycle.Event.ON_RESUME) {
+                        systemAnimatorsEnabled = ValueAnimator.areAnimatorsEnabled()
+                    }
+                }
+                lifecycleOwner.lifecycle.addObserver(observer)
+                onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+            }
+            LaunchedEffect(appIconStyle) {
+                AppIconManager.applyIconStyle(this@MainActivity, appIconStyle)
+            }
             val useDarkTheme = when (appThemeMode) {
                 AppThemeMode.DARK -> true
                 AppThemeMode.LIGHT -> false
@@ -399,7 +434,14 @@ class MainActivity : ComponentActivity() {
                 darkTheme = useDarkTheme,
                 colorSchemePairOverride = appWideNowPlayingScheme,
                 themePreset = themePreset,
-                interfaceAppearance = interfaceAppearance
+                interfaceAppearance = interfaceAppearance,
+                appIconStyle = appIconStyle,
+                scrollingTextConfig = ScrollingTextConfig(
+                    scope = scrollingTextScope,
+                    speed = scrollingTextSpeed,
+                    systemAnimatorsEnabled = systemAnimatorsEnabled
+                ),
+                playNextMode = playNextMode
             ) {
                 var contentVisible by remember { mutableStateOf(false) }
                 val contentAlpha by animateFloatAsState(
@@ -667,7 +709,7 @@ class MainActivity : ComponentActivity() {
             if (!pendingUpdatesNav) return@LaunchedEffect
             // The NavHost may not be attached yet when the activity is cold-started from the notification.
             repeat(50) {
-                if (navController.navigateSafely(Screen.Updates.route)) {
+                if (navController.navigateSafely(Screen.Updates.createRoute())) {
                     _pendingUpdatesNavigation.value = false
                     return@LaunchedEffect
                 }

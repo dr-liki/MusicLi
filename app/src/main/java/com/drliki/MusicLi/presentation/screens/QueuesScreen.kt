@@ -492,6 +492,7 @@ fun QueuesScreen(
             onReverse = { playerViewModel.reverseQueue(queueId) },
             onDeduplicate = { playerViewModel.deduplicateQueue(queueId) },
             onClearPlayed = { playerViewModel.clearPlayedSongs(queueId) },
+            onSelectPlayNextMode = playerViewModel::setPlayNextMode,
             onSplitRemaining = if (summary.trackCount > 1 && splitIndex < summary.trackCount - 1) {
                 {
                     playerViewModel.openSplitQueueDialog(

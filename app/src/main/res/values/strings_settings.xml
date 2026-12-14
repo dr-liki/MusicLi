@@ -9,21 +9,29 @@
     <string name="setcat_m3u_sync_now_subtitle">Import and export changes without overwriting conflicts</string>
     <string name="setcat_m3u_sync_result">%1$d changed · %2$d conflicts · %3$d unresolved entries</string>
     <string name="settings_top_bar_title">Settings</string>
-    <string name="settings_accounts_row_title">Accounts</string>
-    <string name="settings_accounts_row_subtitle">Manage Navidrome and Jellyfin services</string>
+    <string name="settings_accounts_row_title">Accounts &amp; Online Services</string>
+    <string name="settings_accounts_row_subtitle">Navidrome, Jellyfin, ListenBrainz &amp; online features</string>
 
     <string name="settings_search_hint">Search settings</string>
     <string name="settings_search_no_results">No results for \"%1$s\"</string>
     <string name="settings_search_section_top_matches">Top matches</string>
     <string name="settings_search_section_related">Related settings</string>
 
+    <string name="settings_group_audio_playback">Audio &amp; Playback</string>
+    <string name="settings_group_look_navigation">Look &amp; Navigation</string>
+    <string name="settings_group_library_cloud_storage">Library, Cloud &amp; Storage</string>
+    <string name="settings_group_data_system">Data &amp; System</string>
+    <string name="settings_group_app_updates">App &amp; Updates</string>
+
     <string name="settings_category_library_title">Music Management</string>
-    <string name="settings_category_library_subtitle">Manage folders, refresh library, parsing options</string>
+    <string name="settings_category_library_subtitle">Folders, artists, filters, scanning &amp; playlists</string>
     <string name="settings_category_appearance_title">Appearance</string>
-    <string name="settings_category_appearance_subtitle">Themes, layout, and visual styles</string>
+    <string name="settings_category_appearance_subtitle">Themes, palette, typography, blur &amp; player look</string>
+    <string name="settings_category_home_navigation_title">Home &amp; Navigation</string>
+    <string name="settings_category_home_navigation_subtitle">Startup tab, navigation bar, home shelves &amp; discover</string>
     <string name="settings_category_playback_title">Playback</string>
     <string name="settings_category_playback_subtitle">Audio behavior, crossfade, and background play</string>
-    <string name="settings_category_behavior_title">Behavior</string>
+    <string name="settings_category_behavior_title">Behavior &amp; Gestures</string>
     <string name="settings_category_behavior_subtitle">Gestures, haptics, and navigation behavior</string>
     <string name="settings_category_backup_title">Backup &amp; Restore</string>
     <string name="settings_category_backup_subtitle">Export and recover your personal app data</string>
@@ -96,7 +104,7 @@
     <string name="setcat_lyrics_font_size_title">Lyrics size</string>
     <string name="setcat_lyrics_font_size_subtitle">Text size for synced and plain lyrics</string>
     <string name="setcat_lyrics_font_size_value">%1$.0f sp</string>
-    <string name="setcat_lyrics_blur_requires_animated">Turn on Animated lyrics in Experimental settings to use this effect.</string>
+    <string name="setcat_lyrics_blur_requires_animated">Turn on Animated lyrics above to use this effect.</string>
 
     <string name="setcat_global_theme">Global Theme</string>
     <string name="setcat_app_language_label">App Language</string>
@@ -515,4 +523,120 @@
     <string name="lyrics_translation_target_label">Translation language</string>
     <string name="lyrics_translation_target_desc">Language used for on-demand live lyrics translation</string>
     <string name="lyrics_translation_auto">Auto (App Language)</string>
+
+    <!-- Reorganized Sections, Extracted Display/Blur/Lyrics/Storage/Accounts Strings -->
+    <string name="setcat_startup_navigation_section">Startup &amp; Navigation</string>
+    <string name="setcat_home_shelves_section">Home Shelves</string>
+    <string name="setcat_display_and_blur">Display &amp; Blur</string>
+    <string name="setcat_high_refresh_rate_enabled_subtitle">Prefer up to %1$d Hz refresh rate for smoother scrolling and transitions</string>
+    <string name="setcat_high_refresh_rate_unsupported_subtitle">Current display max is %1$d Hz</string>
+    <string name="setcat_blur_requires_android_12">Requires Android 12 or newer</string>
+    <string name="setcat_blur_intensity_label">Player blur intensity</string>
+    <string name="setcat_blur_intensity_dp">%1$d dp</string>
+
+    <string name="setcat_behavior_player_queue_gestures">Player &amp; Queue Gestures</string>
+    <string name="setcat_behavior_controls_navigation">Controls &amp; Navigation</string>
+    <string name="setcat_behavior_feedback">Feedback</string>
+
+    <string name="setcat_lyrics_display_effects_section">Display &amp; Effects</string>
+    <string name="setcat_lyrics_language_sources_section">Language, Sources &amp; Sync</string>
+    <string name="setcat_lyrics_providers_section">Lyric Providers &amp; Bulk Embedding</string>
+    <string name="lyrics_romanization_style_label">Romanization style</string>
+    <string name="lyrics_romanization_style_desc">Choose between sing-along phonetic vowels (aa, ee, oo) or compact Latin spelling</string>
+    <string name="lyrics_romanization_style_sing_along">Sing-along phonetic</string>
+    <string name="lyrics_romanization_style_compact">Compact</string>
+    <string name="lyrics_romanized_first_title">Romanized-first layout</string>
+    <string name="lyrics_romanized_first_subtitle">Show phonetic Latin lyrics larger above the original script when romanization is enabled</string>
+    <string name="lyrics_search_strategy_label">Search strategy</string>
+    <string name="lyrics_search_strategy_desc">Auto Fastest races all enabled providers and prefers synced matches; Priority Order checks one by one</string>
+    <string name="lyrics_search_strategy_fastest">Auto Fastest</string>
+    <string name="lyrics_search_strategy_priority">Priority Order</string>
+    <string name="lyrics_prefer_synced_title">Prefer synced lyrics</string>
+    <string name="lyrics_prefer_synced_subtitle">Wait briefly in Auto Fastest or keep scanning lower-ranked providers when only plain lyrics arrive first</string>
+    <string name="cd_move_up">Move up</string>
+    <string name="cd_move_down">Move down</string>
+
+    <string name="accounts_online_features_section">Online Features</string>
+    <string name="accounts_explore_downloads_row_title">Explore &amp; download options</string>
+    <string name="accounts_explore_downloads_row_subtitle">Stream bitrate, download quality, folder location &amp; connection diagnostics</string>
+    <string name="setcat_synced_video_disabled_hint">Enable Synced music video above to choose a default quality</string>
+
+    <string name="storage_sense_cache_footprint">Cache Footprint</string>
+    <string name="storage_sense_clear_safe_caches">Clear Safe Caches (%1$s)</string>
+    <string name="storage_sense_explore_stream_cache">Explore Stream Cache</string>
+    <string name="storage_sense_explore_stream_subtitle">%1$s · %2$d cached streams</string>
+    <string name="storage_sense_action_clear">Clear</string>
+    <string name="storage_sense_stream_cache_limit">Stream cache size limit</string>
+    <string name="storage_sense_auto_clean_streams">Auto-clean streams older than</string>
+    <string name="storage_sense_never">Never</string>
+    <string name="storage_sense_n_days">%1$d days</string>
+    <string name="storage_sense_n_mb">%1$d MB</string>
+    <string name="storage_sense_1_gb">1 GB</string>
+    <string name="storage_sense_image_cache_title">Album Art &amp; Image Cache</string>
+    <string name="storage_sense_image_cache_subtitle">%1$s used (limit %2$d MB)</string>
+    <string name="storage_sense_temp_cache_title">Temp Audio &amp; Export Cache</string>
+    <string name="storage_sense_temp_cache_subtitle">%1$s temporary files</string>
+    <string name="storage_sense_lyrics_cache_title">Cached Lyrics Files</string>
+    <string name="storage_sense_lyrics_cache_subtitle">%1$s (%2$d cached tracks)</string>
+    <string name="storage_sense_explore_downloads_title">Explore Offline Downloads</string>
+    <string name="storage_sense_explore_downloads_subtitle">%1$d saved tracks (%2$s) — preserved when clearing caches</string>
+    <string name="storage_sense_action_manage">Manage</string>
+    <string name="storage_sense_clear_lyrics_dialog_title">Clear Cached Lyrics?</string>
+    <string name="storage_sense_clear_lyrics_dialog_body">This clears locally cached and manually downloaded lyrics files from Storage Sense. Embedded audio file tags and .lrc sidecar files are kept.</string>
+    <string name="storage_sense_cd_refresh">Refresh sizes</string>
+
+    <!-- App Icon Switcher (v1.6.5) -->
+    <string name="setcat_app_icon_style_label">App Icon Style</string>
+    <string name="setcat_app_icon_style_desc">Switch launcher, splash, top bar &amp; player emblem styles</string>
+    <string name="setcat_app_icon_editorial_title">Editorial</string>
+    <string name="setcat_app_icon_editorial_desc">Bottle Green &amp; Vermilion</string>
+    <string name="setcat_app_icon_classic_title">Classic</string>
+    <string name="setcat_app_icon_classic_desc">v1.6.0 Mint M-Note</string>
+    <string name="setcat_app_icon_launcher_note">Launcher icon updates cleanly in the background</string>
+
+    <!-- Discover Gradient Overlays (v1.6.5) -->
+    <string name="setcat_discover_show_bottom_gradient_title">Bottom Gradient Overlay</string>
+    <string name="setcat_discover_show_bottom_gradient_subtitle">Display fade behind album title and action pills</string>
+    <string name="setcat_discover_show_top_gradient_title">Top Gradient Overlay</string>
+    <string name="setcat_discover_show_top_gradient_subtitle">Display fade at the top edge of album artwork</string>
+    <string name="setcat_discover_gradient_strength_label">Gradient Strength</string>
+    <string name="setcat_discover_gradient_strength_desc">Adjust coverage and opacity of enabled overlays</string>
+    <string name="setcat_discover_gradient_strength_subtle">Subtle</string>
+    <string name="setcat_discover_gradient_strength_standard">Standard</string>
+    <string name="setcat_discover_gradient_strength_strong">Strong</string>
+    <string name="setcat_discover_gradient_color_label">Gradient Color</string>
+    <string name="setcat_discover_gradient_color_desc">Match app surface or tint overlays from album artwork palette</string>
+    <string name="setcat_discover_gradient_color_theme">Theme background</string>
+    <string name="setcat_discover_gradient_color_palette">Album art palette</string>
+
+    <!-- Scrolling Text Engine (v1.6.5) -->
+    <string name="setcat_scrolling_text_scope_label">Scrolling text</string>
+    <string name="setcat_scrolling_text_scope_desc">Scroll long titles horizontally instead of cutting them off</string>
+    <string name="setcat_scrolling_text_scope_smart">Smart</string>
+    <string name="setcat_scrolling_text_scope_everywhere">Everywhere</string>
+    <string name="setcat_scrolling_text_scope_off">Off</string>
+    <string name="setcat_scrolling_text_speed_label">Scrolling speed</string>
+    <string name="setcat_scrolling_text_speed_desc">Pace and initial pause before marquee text begins moving</string>
+    <string name="setcat_scrolling_text_speed_slow">Slow</string>
+    <string name="setcat_scrolling_text_speed_normal">Normal</string>
+    <string name="setcat_scrolling_text_speed_fast">Fast</string>
+
+    <!-- Play Next Modes (v1.6.5) -->
+    <string name="setcat_play_next_mode_label">Play next behavior</string>
+    <string name="setcat_play_next_mode_desc">Choose where Next inserts tracks into the active queue</string>
+    <string name="setcat_play_next_mode_after_playing">After playing</string>
+    <string name="setcat_play_next_mode_sequential">Sequential</string>
+    <string name="setcat_play_next_mode_tap_or_long_press">Tap or hold</string>
+    <string name="setcat_play_next_mode_after_playing_desc">Each Next track plays immediately after the current song</string>
+    <string name="setcat_play_next_mode_sequential_desc">Stack Next tracks one after another in the order you tap them</string>
+    <string name="setcat_play_next_mode_tap_or_long_press_desc">Tap inserts immediately next; hold queues sequentially after staged tracks</string>
+    <string name="play_next_mode_strip_label">Next mode</string>
+    <string name="play_next_mode_pill_after">After playing</string>
+    <string name="play_next_mode_pill_sequential">Sequential</string>
+    <string name="play_next_mode_pill_tap_hold">Tap / Hold</string>
+    <string name="action_queue_next_sequential">Queue next</string>
+    <string name="action_queue_next_hold">Next · Hold seq</string>
+    <string name="action_discover_next_sequential">Queue</string>
+    <string name="toast_queued_sequential_single">Queued sequentially (#%1$d)</string>
+    <string name="toast_queued_sequential_plural">%1$d tracks queued sequentially</string>
 </resources>

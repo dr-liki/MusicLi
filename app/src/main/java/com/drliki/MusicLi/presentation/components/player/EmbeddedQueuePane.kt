@@ -907,6 +907,7 @@ fun EmbeddedQueuePane(
                 onReverse = { playerViewModel.reverseQueue(effectiveQueueId) },
                 onDeduplicate = { playerViewModel.deduplicateQueue(effectiveQueueId) },
                 onClearPlayed = { playerViewModel.clearPlayedSongs(effectiveQueueId) },
+                onSelectPlayNextMode = playerViewModel::setPlayNextMode,
                 onSplitRemaining = if (effectiveQueue.size > 1 && splitAnchor < effectiveQueue.lastIndex) {
                     {
                         playerViewModel.openSplitQueueDialog(

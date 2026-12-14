@@ -62,28 +62,40 @@ class SettingsMainListTest {
     }
 
     @Test
-    fun `lyrics row sits directly below playback`() {
+    fun `lyrics row sits directly below equalizer inside audio and playback`() {
         val playbackIndex = mainSettingsEntries.indexOf(MainSettingsEntry.Category(SettingsCategory.PLAYBACK))
 
-        assertEquals(MainSettingsEntry.Destination.LYRICS, mainSettingsEntries[playbackIndex + 1])
+        assertEquals(MainSettingsEntry.Category(SettingsCategory.EQUALIZER), mainSettingsEntries[playbackIndex + 1])
+        assertEquals(MainSettingsEntry.Destination.LYRICS, mainSettingsEntries[playbackIndex + 2])
     }
 
     @Test
-    fun `equalizer appears with playback and lyrics in the main list`() {
-        val lyricsIndex = mainSettingsEntries.indexOf(MainSettingsEntry.Destination.LYRICS)
+    fun `audio and playback section starts with playback equalizer and lyrics`() {
+        val audioSection = mainSettingsSections.first()
 
-        assertEquals(MainSettingsEntry.Category(SettingsCategory.EQUALIZER), mainSettingsEntries[lyricsIndex + 1])
+        assertEquals(5, mainSettingsSections.size)
+        assertEquals(MainSettingsEntry.Category(SettingsCategory.PLAYBACK), audioSection.entries[0])
+        assertEquals(MainSettingsEntry.Category(SettingsCategory.EQUALIZER), audioSection.entries[1])
+        assertEquals(MainSettingsEntry.Destination.LYRICS, audioSection.entries[2])
+        assertTrue(
+            mainSettingsSections[1].entries.contains(MainSettingsEntry.Category(SettingsCategory.HOME_NAVIGATION))
+        )
     }
 
     @Test
-    fun `only the last row of the main list gets rounded bottom corners`() {
-        val count = mainSettingsEntries.size
-
-        assertEquals(firstShape, settingsGroupItemShape(0, count))
-        for (index in 1 until count - 1) {
-            assertEquals(middleShape, settingsGroupItemShape(index, count), "row $index: ${mainSettingsEntries[index]}")
+    fun `only the outer rows of each settings section get outer rounded corners`() {
+        mainSettingsSections.forEach { section ->
+            val count = section.entries.size
+            if (count == 1) {
+                assertEquals(RoundedCornerShape(24.dp), settingsGroupItemShape(0, count))
+            } else {
+                assertEquals(firstShape, settingsGroupItemShape(0, count))
+                for (index in 1 until count - 1) {
+                    assertEquals(middleShape, settingsGroupItemShape(index, count), "row $index: ${section.entries[index]}")
+                }
+                assertEquals(lastShape, settingsGroupItemShape(count - 1, count))
+            }
         }
-        assertEquals(lastShape, settingsGroupItemShape(count - 1, count))
     }
 
     @Test
@@ -157,11 +169,15 @@ class SettingsMainListTest {
             Screen.DeviceCapabilities.createRoute(),
             MainSettingsEntry.Category(SettingsCategory.DEVICE_CAPABILITIES).route
         )
-        assertEquals(Screen.About.route, MainSettingsEntry.Category(SettingsCategory.ABOUT).route)
+        assertEquals(Screen.About.createRoute(), MainSettingsEntry.Category(SettingsCategory.ABOUT).route)
         assertEquals(Screen.LyricsSettings.createRoute(), MainSettingsEntry.Destination.LYRICS.route)
-        assertEquals(Screen.CloudDownloads.route, MainSettingsEntry.Destination.DOWNLOADS.route)
+        assertEquals(Screen.CloudDownloads.createRoute(), MainSettingsEntry.Destination.DOWNLOADS.route)
         assertEquals(Screen.Accounts.createRoute(), MainSettingsEntry.Destination.ACCOUNTS.route)
-        assertEquals(Screen.Updates.route, MainSettingsEntry.Destination.UPDATES.route)
+        assertEquals(Screen.Updates.createRoute(), MainSettingsEntry.Destination.UPDATES.route)
+        assertEquals(
+            Screen.SettingsCategory.createRoute("home_navigation"),
+            MainSettingsEntry.Category(SettingsCategory.HOME_NAVIGATION).route
+        )
     }
 
     private fun ColorScheme.containerPairs(): Set<Pair<Color, Color>> = setOf(

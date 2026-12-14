@@ -17,6 +17,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.CalendarToday
 import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.Explore
@@ -68,6 +69,7 @@ fun QueueSourceType.sourceIcon(): ImageVector = when (this) {
     QueueSourceType.ARTIST -> Icons.Rounded.Person
     QueueSourceType.PLAYLIST -> Icons.Rounded.PlaylistPlay
     QueueSourceType.GENRE -> Icons.Rounded.Category
+    QueueSourceType.YEAR -> Icons.Rounded.CalendarToday
     QueueSourceType.MIX -> Icons.Rounded.AutoAwesome
     QueueSourceType.EXPLORE -> Icons.Rounded.Explore
     QueueSourceType.JELLYFIN -> Icons.Rounded.Cloud

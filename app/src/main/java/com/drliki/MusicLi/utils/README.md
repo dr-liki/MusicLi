@@ -41,6 +41,7 @@ Core application utility layer (`com.drliki.MusicLi.utils`) providing album art 
   - [`Extensions`](Extensions.kt): `[Extensions.kt:Color.toHexString]`, `[Extensions.kt:normalizeMetadataText]`, `[Extensions.kt:repairUtf8Mojibake]`, `[Extensions.kt:normalizeMetadataTextOrEmpty]`, `[Extensions.kt:DEFAULT_WORD_DELIMITERS]`, `[Extensions.kt:splitArtistsByDelimiters]`, `[Extensions.kt:splitStreamingArtistNames]`, `[Extensions.kt:extractArtistsFromTitle]`.
   - [`Formats`](Formats.kt): `[Formats.kt:formatDuration]`, `[Formats.kt:formatTotalDuration]`, `[Formats.kt:formatListeningDurationLong]`, `[Formats.kt:formatListeningDurationCompact]`, `[Formats.kt:formatSongCount]`, `[Formats.kt:formatTimeAgo]`.
 - **App Policies, Networking & Diagnostics**:
+  - [`AppIconManager`](AppIconManager.kt): Runtime switcher toggling `.MainActivityEditorial` / `.MainActivityClassic` launcher activity aliases from `AppIconStyle`.
   - [`AppLocaleManager`](AppLocaleManager.kt): `[AppLocaleManager.kt:AppLocaleManager]` (`currentLanguageTag`, `applyLanguage`, `wrapContext`).
   - [`AppShortcutManager`](AppShortcutManager.kt): `[AppShortcutManager.kt:AppShortcutManager]` (`updateLastPlaylistShortcut`, `removeLastPlaylistShortcut`).
   - [`BatteryOptimizationIntents`](BatteryOptimizationIntents.kt): `[BatteryOptimizationIntents.kt:isIgnoringBatteryOptimizations]`, `[BatteryOptimizationIntents.kt:openBatteryOptimizationSettings]`.

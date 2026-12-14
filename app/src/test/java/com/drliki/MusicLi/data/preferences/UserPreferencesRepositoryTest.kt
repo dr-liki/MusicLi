@@ -612,6 +612,87 @@ class UserPreferencesRepositoryTest {
         }
     }
 
+    @Test
+    fun `wave 0 preference flows expose expected defaults and persist updates`() = runTest {
+        withRepository { repository ->
+            assertEquals(SortOption.YearNewest, repository.yearsSortOptionFlow.first())
+            assertEquals(false, repository.isYearsListViewFlow.first())
+            assertEquals(false, repository.isYearsDecadeGroupedFlow.first())
+            assertEquals("artist", repository.genreDetailSortOptionFlow.first())
+            assertEquals(true, repository.genreDetailSortAscendingFlow.first())
+            assertEquals(GenreCardStyle.HYBRID_MOSAIC, repository.genreCardStyleFlow.first())
+            assertEquals(ScrollingTextScope.SMART, repository.scrollingTextScopeFlow.first())
+            assertEquals(ScrollingTextSpeed.NORMAL, repository.scrollingTextSpeedFlow.first())
+            assertEquals(PlayNextMode.AFTER_PLAYING, repository.playNextModeFlow.first())
+            assertEquals(true, repository.discoverShowBottomGradientFlow.first())
+            assertEquals(false, repository.discoverShowTopGradientFlow.first())
+            assertEquals(DiscoverGradientStrength.STANDARD, repository.discoverGradientStrengthFlow.first())
+            assertEquals(DiscoverGradientColorMode.THEME_BACKGROUND, repository.discoverGradientColorModeFlow.first())
+
+            repository.setYearsSortOption(SortOption.YearSongCountDesc)
+            repository.setYearsListView(true)
+            repository.setYearsDecadeGrouped(true)
+            repository.setGenreDetailSortOption("title")
+            repository.setGenreDetailSortAscending(false)
+            repository.setGenreCardStyle(GenreCardStyle.TONAL_MOSAIC)
+            repository.setScrollingTextScope(ScrollingTextScope.EVERYWHERE)
+            repository.setScrollingTextSpeed(ScrollingTextSpeed.FAST)
+            repository.setPlayNextMode(PlayNextMode.TAP_OR_LONG_PRESS)
+            repository.setDiscoverShowBottomGradient(false)
+            repository.setDiscoverShowTopGradient(true)
+            repository.setDiscoverGradientStrength(DiscoverGradientStrength.STRONG)
+            repository.setDiscoverGradientColorMode(DiscoverGradientColorMode.ALBUM_ART_PALETTE)
+
+            assertEquals(SortOption.YearSongCountDesc, repository.yearsSortOptionFlow.first())
+            assertEquals(true, repository.isYearsListViewFlow.first())
+            assertEquals(true, repository.isYearsDecadeGroupedFlow.first())
+            assertEquals("title", repository.genreDetailSortOptionFlow.first())
+            assertEquals(false, repository.genreDetailSortAscendingFlow.first())
+            assertEquals(GenreCardStyle.TONAL_MOSAIC, repository.genreCardStyleFlow.first())
+            assertEquals(ScrollingTextScope.EVERYWHERE, repository.scrollingTextScopeFlow.first())
+            assertEquals(ScrollingTextSpeed.FAST, repository.scrollingTextSpeedFlow.first())
+            assertEquals(PlayNextMode.TAP_OR_LONG_PRESS, repository.playNextModeFlow.first())
+            assertEquals(false, repository.discoverShowBottomGradientFlow.first())
+            assertEquals(true, repository.discoverShowTopGradientFlow.first())
+            assertEquals(DiscoverGradientStrength.STRONG, repository.discoverGradientStrengthFlow.first())
+            assertEquals(DiscoverGradientColorMode.ALBUM_ART_PALETTE, repository.discoverGradientColorModeFlow.first())
+        }
+    }
+
+    @Test
+    fun `app icon style participates in preferences backup export and import`() = runTest {
+        val tempDir = Files.createTempDirectory("icon-backup-test")
+        try {
+            val dataStore = PreferenceDataStoreFactory.create(
+                scope = backgroundScope,
+                produceFile = { tempDir.resolve("settings.preferences_pb").toFile() }
+            )
+            val themeRepo = ThemePreferencesRepository(dataStore)
+            val userRepo = UserPreferencesRepository(dataStore = dataStore, json = Json)
+
+            themeRepo.setAppIconStyle(AppIconStyle.CLASSIC)
+            val exported = userRepo.exportPreferencesForBackup()
+            assertEquals("classic", exported.firstOrNull { it.key == "app_icon_style_v1" }?.stringValue)
+
+            themeRepo.setAppIconStyle(AppIconStyle.EDITORIAL)
+            userRepo.importPreferencesFromBackup(entries = exported, clearExisting = true)
+            assertEquals(AppIconStyle.CLASSIC, themeRepo.appIconStyleFlow.first())
+        } finally {
+            tempDir.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `legacy discoverShowGradient false migrates to discoverShowBottomGradientFlow default`() = runTest {
+        withRepository { repository ->
+            repository.setDiscoverShowGradient(false)
+            assertEquals(false, repository.discoverShowBottomGradientFlow.first())
+
+            repository.setDiscoverShowBottomGradient(true)
+            assertEquals(true, repository.discoverShowBottomGradientFlow.first())
+        }
+    }
+
     private suspend fun TestScope.withRepository(block: suspend (UserPreferencesRepository) -> Unit) {
         val tempDir = Files.createTempDirectory("user-preferences-repository-test")
         try {

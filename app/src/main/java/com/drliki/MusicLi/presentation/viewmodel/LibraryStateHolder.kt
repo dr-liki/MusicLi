@@ -14,8 +14,10 @@ import com.drliki.MusicLi.data.model.LibraryTabId
 import com.drliki.MusicLi.data.model.MusicFolder
 import com.drliki.MusicLi.data.model.Song
 import com.drliki.MusicLi.data.model.SortOption
+import com.drliki.MusicLi.data.model.YearGroup
 import com.drliki.MusicLi.data.preferences.UserPreferencesRepository
 import com.drliki.MusicLi.data.repository.MusicRepository
+import com.drliki.MusicLi.data.repository.sortYearGroups
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
@@ -25,6 +27,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -64,6 +67,13 @@ internal fun sortGenresList(genres: List<Genre>, sortOption: SortOption): List<G
 @Immutable
 data class LibraryGenresState(
     val genres: ImmutableList<Genre>,
+    val sortOption: SortOption
+)
+
+/** The Years tab's list together with the sort it was ordered by. */
+@Immutable
+data class LibraryYearsState(
+    val years: ImmutableList<YearGroup>,
     val sortOption: SortOption
 )
 
@@ -154,6 +164,9 @@ class LibraryStateHolder @Inject constructor(
     private val _currentGenreSortOption = MutableStateFlow<SortOption>(SortOption.GenreNameAZ)
     val currentGenreSortOption = _currentGenreSortOption.asStateFlow()
 
+    private val _currentYearSortOption = MutableStateFlow<SortOption>(SortOption.YearNewest)
+    val currentYearSortOption = _currentYearSortOption.asStateFlow()
+
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     val albumsPagingFlow: kotlinx.coroutines.flow.Flow<androidx.paging.PagingData<Album>> =
         kotlinx.coroutines.flow.combine(
@@ -197,6 +210,15 @@ class LibraryStateHolder @Inject constructor(
             .map { genres -> genres.toImmutableList() }
             .flowOn(Dispatchers.Default)
 
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    val years: kotlinx.coroutines.flow.Flow<ImmutableList<YearGroup>> =
+        effectiveStorageFilter.flatMapLatest { filter ->
+            musicRepository.getYearsFlow(filter)
+        }
+            .distinctUntilChanged()
+            .map { yearGroups -> yearGroups.toImmutableList() }
+            .flowOn(Dispatchers.Default)
+
 
     private var scope: CoroutineScope? = null
     private val owners = OwnerStack<CoroutineScope> { it }
@@ -225,6 +247,10 @@ class LibraryStateHolder @Inject constructor(
 
             val genreSortKey = userPreferencesRepository.genresSortOptionFlow.first()
             _currentGenreSortOption.value = SortOption.GENRES.find { it.storageKey == genreSortKey } ?: SortOption.GenreNameAZ
+
+            val yearSort = userPreferencesRepository.yearsSortOptionFlow.firstOrNull()
+            _currentYearSortOption.value =
+                if (yearSort != null && yearSort in SortOption.YEARS) yearSort else SortOption.YearNewest
 
             _currentStorageFilter.value = userPreferencesRepository.lastStorageFilterFlow.first()
         }
@@ -440,6 +466,19 @@ class LibraryStateHolder @Inject constructor(
                 userPreferencesRepository.setGenresSortOption(sortOption.storageKey)
             }
             _currentGenreSortOption.value = sortOption
+        }
+    }
+
+    /** The Years tab sorts the aggregated year buckets in memory, so only the option changes here. */
+    fun sortYears(sortOption: SortOption, persist: Boolean = true) {
+        scope?.launch {
+            if (persist && _currentYearSortOption.value.storageKey == sortOption.storageKey) {
+                return@launch
+            }
+            if (persist) {
+                userPreferencesRepository.setYearsSortOption(sortOption)
+            }
+            _currentYearSortOption.value = sortOption
         }
     }
 

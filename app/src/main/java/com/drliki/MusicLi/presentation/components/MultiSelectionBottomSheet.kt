@@ -107,6 +107,8 @@ fun MultiSelectionBottomSheet(
     onPlayAll: () -> Unit,
     onAddToQueue: () -> Unit,
     onPlayNext: () -> Unit,
+    onPlayNextWithStyle: ((com.drliki.MusicLi.presentation.viewmodel.PlayNextInsertionStyle) -> Unit)? = null,
+    onSelectPlayNextMode: ((com.drliki.MusicLi.data.preferences.PlayNextMode) -> Unit)? = null,
     onAddToPlaylist: () -> Unit,
     onToggleLikeAll: (shouldLike: Boolean) -> Unit,
     onShareAll: () -> Unit,
@@ -418,34 +420,33 @@ fun MultiSelectionBottomSheet(
                                 )
                             }
                             
-                            FilledTonalButton(
+                            PlayNextActionButton(
+                                onPlayNext = { style ->
+                                    if (onPlayNextWithStyle != null) {
+                                        onPlayNextWithStyle(style)
+                                    } else {
+                                        onPlayNext()
+                                    }
+                                    onDismiss()
+                                },
+                                iconContentDescription = stringResource(R.string.cd_play_next_in_queue),
+                                containerColor = MaterialTheme.colorScheme.tertiary,
+                                contentColor = MaterialTheme.colorScheme.onTertiary,
+                                shape = CircleShape,
+                                contentPadding = PaddingValues(horizontal = 10.dp),
                                 modifier = Modifier
                                     .weight(0.4f)
-                                    .heightIn(min = 66.dp),
-                                colors = ButtonDefaults.filledTonalButtonColors(
-                                    containerColor = MaterialTheme.colorScheme.tertiary,
-                                    contentColor = MaterialTheme.colorScheme.onTertiary
-                                ),
-                                contentPadding = PaddingValues(horizontal = 10.dp),
-                                shape = CircleShape,
-                                onClick = {
-                                    onPlayNext()
-                                    onDismiss()
-                                }
-                            ) {
-                                Icon(
-                                    Icons.AutoMirrored.Filled.QueueMusic,
-                                    contentDescription = stringResource(R.string.cd_play_next_in_queue)
-                                )
-                                Spacer(Modifier.width(6.dp))
-                                TightWrapText(
-                                    text = stringResource(R.string.action_queue_next),
-                                    modifier = Modifier.padding(end = 4.dp),
-                                    overflow = TextOverflow.Ellipsis,
-                                    maxLines = 2,
-                                    lineHeight = 20.sp
-                                )
-                            }
+                                    .heightIn(min = 66.dp)
+                            )
+                        }
+                    }
+
+                    if (onSelectPlayNextMode != null) {
+                        item {
+                            PlayNextInlineModeStrip(
+                                selectedMode = com.drliki.MusicLi.ui.theme.LocalPlayNextMode.current,
+                                onSelectMode = onSelectPlayNextMode
+                            )
                         }
                     }
 

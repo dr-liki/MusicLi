@@ -405,10 +405,17 @@ fun SongInfoBottomSheet(
                                     .fillMaxHeight(),
                                 contentAlignment = Alignment.CenterStart
                             ) {
-                                AutoSizingTextToFill(
-                                    modifier = Modifier.padding(end = 4.dp),
-                                    fontWeight = FontWeight.Light,
-                                    text = song.title
+                                AutoScrollingText(
+                                    text = song.title,
+                                    style = MaterialTheme.typography.titleLarge.copy(
+                                        fontWeight = FontWeight.Light,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    ),
+                                    role = ScrollingTextRole.FOCUS,
+                                    gradientWidth = 18.dp,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(end = 4.dp)
                                 )
                             }
                             val isEditable = remember(song) { songInfoViewModel.isSongEditable(song) }
@@ -591,26 +598,40 @@ fun SongInfoBottomSheet(
                                                     Spacer(Modifier.width(14.dp))
                                                     Text(stringResource(R.string.action_add_to_queue))
                                                 }
-                                                FilledTonalButton(
+                                                val activePlayNextMode by playerViewModel.playNextMode.collectAsStateWithLifecycle()
+                                                PlayNextActionButton(
+                                                    onPlayNext = { style ->
+                                                        if (style == com.drliki.MusicLi.presentation.viewmodel.PlayNextInsertionStyle.SEQUENTIAL &&
+                                                            activePlayNextMode != com.drliki.MusicLi.data.preferences.PlayNextMode.SEQUENTIAL
+                                                        ) {
+                                                            playerViewModel.addSongNextToQueue(
+                                                                song,
+                                                                overrideStyle = com.drliki.MusicLi.presentation.viewmodel.PlayNextInsertionStyle.SEQUENTIAL
+                                                            )
+                                                            onDismiss()
+                                                        } else {
+                                                            onAddNextToQueue()
+                                                        }
+                                                    },
+                                                    mode = activePlayNextMode,
+                                                    iconContentDescription = stringResource(R.string.cd_play_next_in_queue),
+                                                    containerColor = MaterialTheme.colorScheme.tertiary,
+                                                    contentColor = MaterialTheme.colorScheme.onTertiary,
+                                                    shape = CircleShape,
+                                                    contentPadding = PaddingValues(horizontal = 8.dp),
                                                     modifier = Modifier
                                                         .weight(0.4f)
-                                                        .heightIn(min = 66.dp),
-                                                    colors = ButtonDefaults.filledTonalButtonColors(
-                                                        containerColor = MaterialTheme.colorScheme.tertiary,
-                                                        contentColor = MaterialTheme.colorScheme.onTertiary
-                                                    ),
-                                                    contentPadding = PaddingValues(horizontal = 0.dp),
-                                                    shape = CircleShape,
-                                                    onClick = onAddNextToQueue
-                                                ) {
-                                                    Icon(
-                                                        Icons.AutoMirrored.Filled.QueueMusic,
-                                                        contentDescription = stringResource(R.string.cd_play_next_in_queue)
-                                                    )
-                                                    Spacer(Modifier.width(8.dp))
-                                                    Text(stringResource(R.string.action_queue_next))
-                                                }
+                                                        .heightIn(min = 66.dp)
+                                                )
                                             }
+                                        }
+
+                                        item {
+                                            val activePlayNextMode by playerViewModel.playNextMode.collectAsStateWithLifecycle()
+                                            PlayNextInlineModeStrip(
+                                                selectedMode = activePlayNextMode,
+                                                onSelectMode = playerViewModel::setPlayNextMode
+                                            )
                                         }
 
                                         item {

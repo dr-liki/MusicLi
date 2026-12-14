@@ -5,6 +5,7 @@ import com.drliki.MusicLi.data.model.Artist
 import com.drliki.MusicLi.data.model.Playlist
 import com.drliki.MusicLi.data.model.Song
 import com.drliki.MusicLi.data.model.SortOption
+import com.drliki.MusicLi.data.model.YearGroup
 
 internal fun songFastScrollLabel(song: Song?, sortOption: SortOption): String? =
     when (sortOption) {
@@ -23,6 +24,9 @@ internal fun songFastScrollLabel(song: Song?, sortOption: SortOption): String? =
         SortOption.LikedSongAlbum,
         SortOption.LikedSongAlbumDesc -> extractFastScrollGlyph(song?.album)
 
+        SortOption.SongReleaseYear,
+        SortOption.SongReleaseYearAsc -> song?.year?.takeIf { it > 0 }?.toString() ?: "–"
+
         else -> null
     }
 
@@ -34,6 +38,18 @@ internal fun albumFastScrollLabel(album: Album?, sortOption: SortOption): String
         SortOption.AlbumArtist,
         SortOption.AlbumArtistDesc -> extractFastScrollGlyph(album?.artist)
 
+        SortOption.AlbumReleaseYear,
+        SortOption.AlbumReleaseYearAsc -> album?.year?.takeIf { it > 0 }?.toString() ?: "–"
+
+        else -> null
+    }
+
+internal fun yearFastScrollLabel(yearGroup: YearGroup?, sortOption: SortOption): String? =
+    when (sortOption) {
+        SortOption.YearNewest,
+        SortOption.YearOldest,
+        SortOption.YearSongCountDesc,
+        SortOption.YearSongCountAsc -> yearGroup?.let { if (it.isUnknownYear) "–" else it.year.toString() }
         else -> null
     }
 

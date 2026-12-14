@@ -33,6 +33,8 @@ import androidx.navigation.NavController
 import com.drliki.MusicLi.R
 import com.drliki.MusicLi.data.library.DuplicateFinder
 import com.drliki.MusicLi.data.model.Song
+import com.drliki.MusicLi.presentation.settings.search.LocalSettingsHighlightTarget
+import com.drliki.MusicLi.presentation.settings.search.settingHighlight
 import com.drliki.MusicLi.presentation.viewmodel.DuplicateSongsViewModel
 import com.drliki.MusicLi.presentation.viewmodel.PlayerViewModel
 
@@ -45,8 +47,10 @@ fun DuplicateSongsScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val duplicatesQueueName = stringResource(R.string.duplicates_title)
+    val highlightKey = LocalSettingsHighlightTarget.current?.itemKey
 
     Scaffold(
+        modifier = Modifier.settingHighlight("item_library_find_duplicates", highlightKey),
         topBar = {
             TopAppBar(
                 title = { Text(stringResource(R.string.duplicates_title)) },

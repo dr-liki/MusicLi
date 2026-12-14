@@ -2721,7 +2721,7 @@ private fun PlayerSongInfo(
             gradientEdgeColor = gradientEdgeColor,
             expansionFractionProvider = expansionFractionProvider,
             modifier = Modifier.fillMaxWidth(),
-            canScroll = isPlayingProvider()
+            canScroll = true
         )
         Spacer(modifier = Modifier.height(2.dp))
 
@@ -2761,7 +2761,7 @@ private fun PlayerSongInfo(
                     }
                 }
             ),
-            canScroll = isPlayingProvider()
+            canScroll = true
         )
     }
 }
@@ -2802,9 +2802,17 @@ private fun AlbumPlaceholder(
             tonalElevation = 0.dp
         ) {
             Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                val placeholderIconRes = if (
+                    com.drliki.MusicLi.ui.theme.LocalAppIconStyle.current ==
+                        com.drliki.MusicLi.data.preferences.AppIconStyle.CLASSIC
+                ) {
+                    R.drawable.pixelplayer_base_monochrome_classic
+                } else {
+                    R.drawable.pixelplayer_base_monochrome
+                }
                 Icon(
                     modifier = Modifier.size(86.dp),
-                    painter = painterResource(R.drawable.pixelplayer_base_monochrome),
+                    painter = painterResource(placeholderIconRes),
                     contentDescription = null,
                     tint = onColor
                 )

@@ -399,14 +399,14 @@ private fun AudioOutputList(
                     contentDescription = null,
                     tint = if (output.isActive) colors.onSecondaryContainer else colors.primary
                 )
-                Text(
+                com.drliki.MusicLi.presentation.components.AutoScrollingText(
                     text = output.name,
                     style = MaterialTheme.typography.bodyLarge.copy(
-                        fontWeight = if (output.isActive) FontWeight.SemiBold else FontWeight.Normal
+                        fontWeight = if (output.isActive) FontWeight.SemiBold else FontWeight.Normal,
+                        color = contentColor
                     ),
-                    color = contentColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    role = com.drliki.MusicLi.presentation.components.ScrollingTextRole.FOCUS,
+                    gradientWidth = 14.dp,
                     modifier = Modifier.weight(1f)
                 )
                 if (output.isActive) {

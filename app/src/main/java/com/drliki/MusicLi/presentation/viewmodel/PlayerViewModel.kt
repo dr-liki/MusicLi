@@ -64,11 +64,15 @@ import com.drliki.MusicLi.data.network.lyrics.LyricsTranslator
 import com.drliki.MusicLi.data.model.SearchFilterType
 import com.drliki.MusicLi.data.model.Song
 import com.drliki.MusicLi.data.model.SortOption
+import com.drliki.MusicLi.data.model.YearGroup
 import com.drliki.MusicLi.data.model.toLibraryTabIdOrNull
 import com.drliki.MusicLi.data.provider.SharedArtworkContentProvider
 import com.drliki.MusicLi.data.preferences.CarouselStyle
+import com.drliki.MusicLi.data.preferences.GenreCardStyle
+import com.drliki.MusicLi.data.repository.sortYearGroups
 import com.drliki.MusicLi.data.preferences.LibraryNavigationMode
 import com.drliki.MusicLi.data.preferences.NavBarStyle
+import com.drliki.MusicLi.data.preferences.PlayNextMode
 import com.drliki.MusicLi.data.preferences.FullPlayerLoadingTweaks
 import com.drliki.MusicLi.data.preferences.AlbumArtPaletteStyle
 import com.drliki.MusicLi.data.preferences.ThemePreferencesRepository
@@ -548,6 +552,21 @@ class PlayerViewModel @Inject constructor(
             started = SharingStarted.WhileSubscribed(5000),
             initialValue = SwipeToQueueAction.OFF
         )
+
+    private val playNextPointerTracker = PlayNextPointerTracker()
+
+    val playNextMode: StateFlow<PlayNextMode> = userPreferencesRepository.playNextModeFlow
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.Eagerly,
+            initialValue = PlayNextMode.default
+        )
+
+    fun setPlayNextMode(mode: PlayNextMode) {
+        viewModelScope.launch {
+            userPreferencesRepository.setPlayNextMode(mode)
+        }
+    }
 
     val navBarCompactMode: StateFlow<Boolean> = userPreferencesRepository.navBarCompactModeFlow
         .stateIn(
@@ -1312,6 +1331,7 @@ class PlayerViewModel @Inject constructor(
                     LibraryTabId.FOLDERS -> SortOption.FOLDERS
                     LibraryTabId.LIKED -> SortOption.LIKED
                     LibraryTabId.GENRES -> SortOption.GENRES
+                    LibraryTabId.YEARS -> SortOption.YEARS
                 }
             } finally {
                 Trace.endSection()
@@ -1357,6 +1377,32 @@ class PlayerViewModel @Inject constructor(
             genres?.let {
                 LibraryGenresState(
                     genres = sortGenresList(it, sortOption).toImmutableList(),
+                    sortOption = sortOption
+                )
+            }
+        }
+            .flowOn(dispatchers.default)
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5000),
+                initialValue = null
+            )
+
+    private val loadedYears: StateFlow<ImmutableList<YearGroup>?> = libraryStateHolder.years
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = null
+        )
+
+    val currentYearSortOption: StateFlow<SortOption> = libraryStateHolder.currentYearSortOption
+
+    /** The Library's Years tab: [years] in the chosen sort, or null while still loading. */
+    val libraryYears: StateFlow<LibraryYearsState?> =
+        combine(loadedYears, currentYearSortOption) { years, sortOption ->
+            years?.let {
+                LibraryYearsState(
+                    years = sortYearGroups(it, sortOption).toImmutableList(),
                     sortOption = sortOption
                 )
             }
@@ -1799,6 +1845,118 @@ class PlayerViewModel @Inject constructor(
         }
     }
 
+    fun shuffleRandomYear() {
+        viewModelScope.launch {
+            val allYears = loadedYears.value ?: libraryStateHolder.years.first()
+            val randomYear = allYears
+                .filterNot { it.isUnknownYear }
+                .ifEmpty { allYears }
+                .randomOrNull() ?: return@launch
+            shuffleYear(randomYear.year)
+        }
+    }
+
+    fun playYear(year: Int) {
+        viewModelScope.launch {
+            try {
+                val label = resolveYearDisplayLabel(year)
+                val songsList = withContext(dispatchers.io) {
+                    musicRepository.getSongsForYear(year, libraryStateHolder.currentStorageFilter.value).first()
+                }
+                if (songsList.isNotEmpty()) {
+                    playSongs(
+                        songsList,
+                        songsList.first(),
+                        label,
+                        null,
+                        QueueKey.yearDescriptor(year, label)
+                    )
+                    _isSheetVisible.value = true
+                }
+            } catch (e: Exception) {
+                Timber.tag("PlayerViewModel").e(e, "Error playing year $year")
+            }
+        }
+    }
+
+    fun shuffleYear(year: Int) {
+        viewModelScope.launch {
+            try {
+                val label = resolveYearDisplayLabel(year)
+                val songsList = withContext(dispatchers.io) {
+                    musicRepository.getSongsForYear(year, libraryStateHolder.currentStorageFilter.value).first()
+                }
+                if (songsList.isNotEmpty()) {
+                    playSongsShuffled(
+                        songsToPlay = songsList,
+                        queueName = label,
+                        startAtZero = true,
+                        queueDescriptor = QueueKey.yearDescriptor(year, label)
+                    )
+                }
+            } catch (e: Exception) {
+                Timber.tag("PlayerViewModel").e(e, "Error shuffling year $year")
+            }
+        }
+    }
+
+    fun playYearNext(year: Int, overrideStyle: PlayNextInsertionStyle? = null) {
+        viewModelScope.launch {
+            try {
+                val label = resolveYearDisplayLabel(year)
+                val songsList = withContext(dispatchers.io) {
+                    musicRepository.getSongsForYear(year, libraryStateHolder.currentStorageFilter.value).first()
+                }
+                if (songsList.isNotEmpty()) {
+                    if (stablePlayerState.value.currentSong == null) {
+                        playSongs(
+                            songsList,
+                            songsList.first(),
+                            label,
+                            null,
+                            QueueKey.yearDescriptor(year, label)
+                        )
+                        _isSheetVisible.value = true
+                    } else {
+                        addSelectedAsNext(songsList, overrideStyle = overrideStyle)
+                    }
+                }
+            } catch (e: Exception) {
+                Timber.tag("PlayerViewModel").e(e, "Error playing year next $year")
+            }
+        }
+    }
+
+    fun addYearToQueue(year: Int) {
+        viewModelScope.launch {
+            try {
+                val label = resolveYearDisplayLabel(year)
+                val songsList = withContext(dispatchers.io) {
+                    musicRepository.getSongsForYear(year, libraryStateHolder.currentStorageFilter.value).first()
+                }
+                if (songsList.isNotEmpty()) {
+                    if (stablePlayerState.value.currentSong == null) {
+                        playSongs(
+                            songsList,
+                            songsList.first(),
+                            label,
+                            null,
+                            QueueKey.yearDescriptor(year, label)
+                        )
+                        _isSheetVisible.value = true
+                    } else {
+                        addSelectedToQueue(songsList) {}
+                    }
+                }
+            } catch (e: Exception) {
+                Timber.tag("PlayerViewModel").e(e, "Error adding year to queue $year")
+            }
+        }
+    }
+
+    private fun resolveYearDisplayLabel(year: Int): String =
+        if (year > 0) year.toString() else context.getString(com.drliki.MusicLi.R.string.year_unknown)
+
 
     private fun loadPersistedDailyMix() {
         dailyMixStateHolder.loadPersistedDailyMix()
@@ -1882,6 +2040,7 @@ class PlayerViewModel @Inject constructor(
             viewModelScope.launch {
                 userPreferencesRepository.migrateTabOrder()
                 userPreferencesRepository.migrateGenresTab()
+                userPreferencesRepository.migrateYearsTab()
             }
 
             viewModelScope.launch {
@@ -2469,7 +2628,7 @@ class PlayerViewModel @Inject constructor(
         }
     }
 
-    fun playAlbumNext(album: Album) {
+    fun playAlbumNext(album: Album, overrideStyle: PlayNextInsertionStyle? = null) {
         Timber.tag("PlayerViewModel").d("playAlbumNext called for album: ${album.title}")
         viewModelScope.launch {
             try {
@@ -2494,7 +2653,7 @@ class PlayerViewModel @Inject constructor(
                         )
                         _isSheetVisible.value = true
                     } else {
-                        addSelectedAsNext(sortedSongs)
+                        addSelectedAsNext(sortedSongs, overrideStyle = overrideStyle)
                     }
                 } else {
                     Timber.tag("PlayerViewModel").w("Album '${album.title}' has no playable songs.")
@@ -3352,6 +3511,11 @@ class PlayerViewModel @Inject constructor(
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 playbackStateHolder.onPlaybackOccurrenceTransition(mediaItem?.mediaId)
+                if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED) {
+                    playNextPointerTracker.resetQueue(
+                        _playerUiState.value.currentQueueId.ifBlank { "default" }
+                    )
+                }
                 // An automatic move to the first entry means a repeat-all queue started over.
                 if (
                     reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO &&
@@ -3936,6 +4100,7 @@ class PlayerViewModel @Inject constructor(
         val effectiveStartSong = songsToPlay[effectiveStartIndex]
         val resolvedDescriptor = queueDescriptor
             ?: QueueKey.inferFromSongs(songsToPlay, queueName, playlistId)
+        playNextPointerTracker.resetQueue(resolvedDescriptor.queueId.ifBlank { "default" })
 
         if (_playerUiState.value.currentQueueId != resolvedDescriptor.queueId) {
             snapshotOutgoingActiveQueueNow()
@@ -4228,7 +4393,6 @@ class PlayerViewModel @Inject constructor(
             }
             SwipeToQueueAction.PLAY_NEXT -> {
                 addSongNextToQueue(song)
-                sendToast(context.getString(R.string.toast_playing_next))
             }
         }
     }
@@ -4259,7 +4423,11 @@ class PlayerViewModel @Inject constructor(
         }
     }
 
-    fun addSongNextToQueue(song: Song) {
+    fun addSongNextToQueue(
+        song: Song,
+        overrideStyle: PlayNextInsertionStyle? = null,
+        showToast: Boolean = true,
+    ) {
         if (_playerUiState.value.currentQueueIsLocked) {
             val activeId = _playerUiState.value.currentQueueId
             viewModelScope.launch {
@@ -4268,29 +4436,59 @@ class PlayerViewModel @Inject constructor(
                     actionLabel = "play \"${song.title}\" next"
                 ) { targetQueueId ->
                     if (targetQueueId == activeId) {
-                        addSongNextToQueue(song)
+                        addSongNextToQueue(song, overrideStyle = overrideStyle, showToast = showToast)
                     } else {
-                        addSongsToSpecificQueue(targetQueueId, listOf(song), playNext = true)
+                        addSongsToSpecificQueue(
+                            targetQueueId = targetQueueId,
+                            songs = listOf(song),
+                            playNext = true,
+                            overrideStyle = overrideStyle,
+                        )
                     }
                 }
             }
             return
         }
-        mediaController?.let { controller ->
-            val mediaItem = buildPlaybackMediaItem(song)
+        val effectiveStyle = overrideStyle ?: playNextMode.value.defaultInsertionStyle()
+        val controller = mediaController ?: return
+        val mediaItem = buildPlaybackMediaItem(song)
+        val currentIdx = controller.currentMediaItemIndex.takeIf {
+            it != C.INDEX_UNSET && it in 0 until controller.mediaItemCount
+        }
+        val anchorSongId = playbackStateHolder.stablePlayerState.value.currentSong?.id
+            ?: _playerUiState.value.currentPlaybackQueue.getOrNull(currentIdx ?: -1)?.id
+            ?: "__empty__"
+        val remainingAfterCurrent = if (currentIdx != null) {
+            (controller.mediaItemCount - currentIdx - 1).coerceAtLeast(0)
+        } else {
+            0
+        }
+        val decision = playNextPointerTracker.resolveInsertion(
+            queueId = _playerUiState.value.currentQueueId.ifBlank { "default" },
+            anchorTrackId = anchorSongId,
+            remainingUpcomingCount = remainingAfterCurrent,
+            addedCount = 1,
+            style = effectiveStyle,
+        )
+        val insertionIndex = if (currentIdx != null) {
+            (currentIdx + 1 + decision.insertOffset).coerceIn(0, controller.mediaItemCount)
+        } else {
+            controller.mediaItemCount
+        }
 
-            val insertionIndex = if (controller.currentMediaItemIndex != C.INDEX_UNSET) {
-                (controller.currentMediaItemIndex + 1).coerceAtMost(controller.mediaItemCount)
+        controller.addMediaItem(insertionIndex, mediaItem)
+        val currentList = _playerUiState.value.currentPlaybackQueue.toMutableList()
+        val safeUiInsert = insertionIndex.coerceIn(0, currentList.size)
+        currentList.add(safeUiInsert, song)
+        _playerUiState.update { it.copy(currentPlaybackQueue = currentList.toPlaybackQueue()) }
+        persistActiveQueueMutationSoon(explicitSongs = currentList)
+        if (showToast) {
+            val toastMessage = if (effectiveStyle == PlayNextInsertionStyle.SEQUENTIAL) {
+                context.getString(R.string.toast_queued_sequential_single, decision.sequentialOrdinal)
             } else {
-                controller.mediaItemCount
+                context.getString(R.string.toast_playing_next)
             }
-
-            controller.addMediaItem(insertionIndex, mediaItem)
-            val currentList = _playerUiState.value.currentPlaybackQueue.toMutableList()
-            val safeUiInsert = insertionIndex.coerceIn(0, currentList.size)
-            currentList.add(safeUiInsert, song)
-            _playerUiState.update { it.copy(currentPlaybackQueue = currentList.toPlaybackQueue()) }
-            persistActiveQueueMutationSoon(explicitSongs = currentList)
+            sendToast(toastMessage)
         }
     }
 
@@ -4358,7 +4556,8 @@ class PlayerViewModel @Inject constructor(
      */
     fun addSelectedAsNext(
         songs: List<Song>,
-        onSelectionFinished: () -> Unit = multiSelectionStateHolder::clearSelection
+        onSelectionFinished: () -> Unit = multiSelectionStateHolder::clearSelection,
+        overrideStyle: PlayNextInsertionStyle? = null,
     ) {
         if (songs.isEmpty()) return
         if (_playerUiState.value.currentQueueIsLocked) {
@@ -4369,43 +4568,61 @@ class PlayerViewModel @Inject constructor(
                     actionLabel = "play ${songs.size} tracks next"
                 ) { targetQueueId ->
                     if (targetQueueId == activeId) {
-                        addSelectedAsNext(songs, onSelectionFinished)
+                        addSelectedAsNext(songs, onSelectionFinished, overrideStyle)
                     } else {
-                        addSongsToSpecificQueue(targetQueueId, songs, playNext = true)
+                        addSongsToSpecificQueue(targetQueueId, songs, playNext = true, overrideStyle = overrideStyle)
                         onSelectionFinished()
                     }
                 }
             }
             return
         }
-        val baseInsertIndex = mediaController?.let { controller ->
-            if (controller.currentMediaItemIndex != C.INDEX_UNSET) {
-                (controller.currentMediaItemIndex + 1).coerceAtMost(controller.mediaItemCount)
-            } else {
-                controller.mediaItemCount
-            }
-        } ?: _playerUiState.value.currentPlaybackQueue.size
+        val effectiveStyle = overrideStyle ?: playNextMode.value.defaultInsertionStyle()
+        val controller = mediaController
+        val currentIdx = controller?.currentMediaItemIndex?.takeIf {
+            it != C.INDEX_UNSET && it in 0 until controller.mediaItemCount
+        }
+        val anchorSongId = playbackStateHolder.stablePlayerState.value.currentSong?.id
+            ?: _playerUiState.value.currentPlaybackQueue.getOrNull(currentIdx ?: -1)?.id
+            ?: "__empty__"
+        val queueSize = controller?.mediaItemCount ?: _playerUiState.value.currentPlaybackQueue.size
+        val remainingAfterCurrent = if (currentIdx != null) {
+            (queueSize - currentIdx - 1).coerceAtLeast(0)
+        } else {
+            0
+        }
+        val decision = playNextPointerTracker.resolveInsertion(
+            queueId = _playerUiState.value.currentQueueId.ifBlank { "default" },
+            anchorTrackId = anchorSongId,
+            remainingUpcomingCount = remainingAfterCurrent,
+            addedCount = songs.size,
+            style = effectiveStyle,
+        )
+        val baseInsertIndex = if (currentIdx != null) {
+            (currentIdx + 1 + decision.insertOffset).coerceIn(0, queueSize)
+        } else {
+            queueSize
+        }
         songs.reversed().forEach { song ->
-            mediaController?.let { controller ->
-                val mediaItem = buildPlaybackMediaItem(song)
-                val insertionIndex = if (controller.currentMediaItemIndex != C.INDEX_UNSET) {
-                    (controller.currentMediaItemIndex + 1).coerceAtMost(controller.mediaItemCount)
-                } else {
-                    controller.mediaItemCount
-                }
-                controller.addMediaItem(insertionIndex, mediaItem)
-            }
+            controller?.addMediaItem(
+                baseInsertIndex.coerceIn(0, controller.mediaItemCount),
+                buildPlaybackMediaItem(song),
+            )
         }
         val updatedList = _playerUiState.value.currentPlaybackQueue.toMutableList()
         updatedList.addAll(baseInsertIndex.coerceIn(0, updatedList.size), songs)
         _playerUiState.update { it.copy(currentPlaybackQueue = updatedList.toPlaybackQueue()) }
         persistActiveQueueMutationSoon(explicitSongs = updatedList)
-        viewModelScope.launch {
-            val n = songs.size
-            _toastEvents.emit(
-                context.resources.getQuantityString(R.plurals.n_songs_will_play_next, n, n),
-            )
+        val toastMessage = if (effectiveStyle == PlayNextInsertionStyle.SEQUENTIAL) {
+            if (songs.size == 1) {
+                context.getString(R.string.toast_queued_sequential_single, decision.sequentialOrdinal)
+            } else {
+                context.getString(R.string.toast_queued_sequential_plural, songs.size)
+            }
+        } else {
+            context.resources.getQuantityString(R.plurals.n_songs_will_play_next, songs.size, songs.size)
         }
+        sendToast(toastMessage)
         onSelectionFinished()
     }
 
@@ -4448,7 +4665,10 @@ class PlayerViewModel @Inject constructor(
         }
     }
 
-    fun addSelectedAlbumsAsNext(albums: List<Album>) {
+    fun addSelectedAlbumsAsNext(
+        albums: List<Album>,
+        overrideStyle: PlayNextInsertionStyle? = null,
+    ) {
         if (albums.isEmpty()) return
 
         viewModelScope.launch {
@@ -4459,7 +4679,7 @@ class PlayerViewModel @Inject constructor(
                     return@launch
                 }
 
-                addSelectedAsNext(resolvedSelection.songs) {}
+                addSelectedAsNext(resolvedSelection.songs, onSelectionFinished = {}, overrideStyle = overrideStyle)
             } catch (e: Exception) {
                 Timber.tag("PlayerViewModel").e(e, "Error adding selected albums as next")
                 _toastEvents.emit(context.getString(R.string.player_could_not_add_albums_next))
@@ -4534,13 +4754,16 @@ class PlayerViewModel @Inject constructor(
         }
     }
 
-    fun addSelectedGenresAsNext(genres: List<Genre>) {
+    fun addSelectedGenresAsNext(
+        genres: List<Genre>,
+        overrideStyle: PlayNextInsertionStyle? = null,
+    ) {
         if (genres.isEmpty()) return
         viewModelScope.launch {
             try {
                 val songs = getSongsForGenres(genres)
                 if (songs.isNotEmpty()) {
-                    addSelectedAsNext(songs) {}
+                    addSelectedAsNext(songs, onSelectionFinished = {}, overrideStyle = overrideStyle)
                 } else {
                     _toastEvents.emit(context.getString(R.string.player_no_playable_songs_in_genres))
                 }
@@ -5143,6 +5366,10 @@ class PlayerViewModel @Inject constructor(
         libraryStateHolder.sortGenres(sortOption, persist)
     }
 
+    fun sortYears(sortOption: SortOption, persist: Boolean = true) {
+        libraryStateHolder.sortYears(sortOption, persist)
+    }
+
     fun setFoldersPlaylistView(isPlaylistView: Boolean) {
         viewModelScope.launch {
             userPreferencesRepository.setFoldersPlaylistView(isPlaylistView)
@@ -5263,6 +5490,7 @@ class PlayerViewModel @Inject constructor(
             }
             val single = listOfNotNull(activeSong)
             _playerUiState.update { it.copy(currentPlaybackQueue = single.toPlaybackQueue()) }
+            playNextPointerTracker.resetQueue(_playerUiState.value.currentQueueId.ifBlank { "default" })
             persistActiveQueueMutationSoon(explicitSongs = single, explicitIndex = 0)
             return
         }
@@ -5281,6 +5509,7 @@ class PlayerViewModel @Inject constructor(
         val keptSong = _playerUiState.value.currentPlaybackQueue.getOrNull(currentSongIndex) ?: activeSong
         val single = listOfNotNull(keptSong)
         _playerUiState.update { it.copy(currentPlaybackQueue = single.toPlaybackQueue()) }
+        playNextPointerTracker.resetQueue(_playerUiState.value.currentQueueId.ifBlank { "default" })
         persistActiveQueueMutationSoon(explicitSongs = single, explicitIndex = 0)
     }
 
@@ -6024,21 +6253,54 @@ class PlayerViewModel @Inject constructor(
         if (wasPlaying) controller.play()
     }
 
-    fun addSongsToSpecificQueue(targetQueueId: String, songs: List<Song>, playNext: Boolean) {
+    fun addSongsToSpecificQueue(
+        targetQueueId: String,
+        songs: List<Song>,
+        playNext: Boolean,
+        overrideStyle: PlayNextInsertionStyle? = null,
+    ) {
         if (songs.isEmpty()) return
         if (targetQueueId == _playerUiState.value.currentQueueId) {
-            if (playNext) addSelectedAsNext(songs) {} else addSelectedToQueue(songs) {}
+            if (playNext) {
+                addSelectedAsNext(songs, onSelectionFinished = {}, overrideStyle = overrideStyle)
+            } else {
+                addSelectedToQueue(songs) {}
+            }
             return
         }
         viewModelScope.launch {
+            val effectiveStyle = overrideStyle ?: playNextMode.value.defaultInsertionStyle()
+            val decision = if (playNext) {
+                val targetDetail = multiQueueCoordinator.multiQueueRepository.getQueueDetail(targetQueueId)
+                val targetAnchor = targetDetail?.songs?.getOrNull(targetDetail.summary.safeCurrentIndex)?.id ?: "__empty__"
+                val targetRemaining = targetDetail?.let {
+                    (it.songs.size - it.summary.safeCurrentIndex - 1).coerceAtLeast(0)
+                } ?: 0
+                playNextPointerTracker.resolveInsertion(
+                    queueId = targetQueueId,
+                    anchorTrackId = targetAnchor,
+                    remainingUpcomingCount = targetRemaining,
+                    addedCount = songs.size,
+                    style = effectiveStyle,
+                )
+            } else {
+                PlayNextInsertionDecision(insertOffset = 0, sequentialOrdinal = 1)
+            }
             val outcome = multiQueueCoordinator.multiQueueRepository.enqueueSongsToQueue(
                 targetQueueId = targetQueueId,
                 songsToAdd = songs,
                 playNext = playNext,
+                insertOffset = decision.insertOffset,
             )
             when (outcome) {
                 is MultiQueueRepository.MutationOutcome.Success -> {
-                    val label = if (playNext) "Playing next in \"${outcome.detail.summary.title}\"" else "Added to \"${outcome.detail.summary.title}\""
+                    val label = if (playNext && effectiveStyle == PlayNextInsertionStyle.SEQUENTIAL) {
+                        "Queued sequentially in \"${outcome.detail.summary.title}\""
+                    } else if (playNext) {
+                        "Playing next in \"${outcome.detail.summary.title}\""
+                    } else {
+                        "Added to \"${outcome.detail.summary.title}\""
+                    }
                     sendToast(label)
                 }
                 is MultiQueueRepository.MutationOutcome.Locked -> {
@@ -6050,7 +6312,7 @@ class PlayerViewModel @Inject constructor(
                             queueId = outcome.queueId,
                             label = "add tracks",
                         ) { resolvedTarget ->
-                            addSongsToSpecificQueue(resolvedTarget, songs, playNext)
+                            addSongsToSpecificQueue(resolvedTarget, songs, playNext, overrideStyle)
                         }
                     )
                 }
@@ -7298,6 +7560,45 @@ class PlayerViewModel @Inject constructor(
             started = SharingStarted.WhileSubscribed(5000),
             initialValue = true
         )
+
+    val genreCardStyle: StateFlow<GenreCardStyle> = userPreferencesRepository.genreCardStyleFlow
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = GenreCardStyle.default
+        )
+
+    val isYearsListView: StateFlow<Boolean> = userPreferencesRepository.isYearsListViewFlow
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = false
+        )
+
+    val isYearsDecadeGrouped: StateFlow<Boolean> = userPreferencesRepository.isYearsDecadeGroupedFlow
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = false
+        )
+
+    fun setGenreCardStyle(style: GenreCardStyle) {
+        viewModelScope.launch {
+            userPreferencesRepository.setGenreCardStyle(style)
+        }
+    }
+
+    fun setYearsListView(isListView: Boolean) {
+        viewModelScope.launch {
+            userPreferencesRepository.setYearsListView(isListView)
+        }
+    }
+
+    fun setYearsDecadeGrouped(grouped: Boolean) {
+        viewModelScope.launch {
+            userPreferencesRepository.setYearsDecadeGrouped(grouped)
+        }
+    }
 
     fun toggleGenreViewMode() {
         viewModelScope.launch {

@@ -97,6 +97,10 @@ internal fun <K> DetailSongSelectionControls(
                     onPlayAll = { playerViewModel.playSelectedSongs(songs, selection.completionCallback()) },
                     onAddToQueue = { playerViewModel.addSelectedToQueue(songs, selection.completionCallback()) },
                     onPlayNext = { playerViewModel.addSelectedAsNext(songs, selection.completionCallback()) },
+                    onPlayNextWithStyle = { style ->
+                        playerViewModel.addSelectedAsNext(songs, selection.completionCallback(), overrideStyle = style)
+                    },
+                    onSelectPlayNextMode = playerViewModel::setPlayNextMode,
                     onAddToPlaylist = {
                         playlistSheetSongs = songs
                         selection.clear()

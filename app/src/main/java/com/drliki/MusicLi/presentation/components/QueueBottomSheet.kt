@@ -1338,6 +1338,7 @@ fun QueueBottomSheet(
                 onReverse = { viewModel.reverseQueue(effectiveQueueId) },
                 onDeduplicate = { viewModel.deduplicateQueue(effectiveQueueId) },
                 onClearPlayed = { viewModel.clearPlayedSongs(effectiveQueueId) },
+                onSelectPlayNextMode = viewModel::setPlayNextMode,
                 onSplitRemaining = if (effectiveQueue.size > 1 && splitAnchor < effectiveQueue.lastIndex) {
                     {
                         viewModel.openSplitQueueDialog(
@@ -1630,12 +1631,14 @@ internal fun QueueSourceBadge(
                     tint = colors.error
                 )
             }
-            Text(
+            AutoScrollingText(
                 text = queueSourceName.ifBlank { stringResource(R.string.presentation_batch_e_queue_source_fallback) },
-                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
-                color = colors.onSurface,
-                overflow = TextOverflow.Ellipsis,
-                maxLines = 1,
+                style = MaterialTheme.typography.labelLarge.copy(
+                    fontWeight = FontWeight.Medium,
+                    color = colors.onSurface
+                ),
+                role = ScrollingTextRole.FOCUS,
+                gradientWidth = 14.dp,
                 modifier = Modifier.weight(1f, fill = false)
             )
             if (onClick != null) {
@@ -2587,16 +2590,23 @@ fun QueuePlaylistSongItem(
                     Spacer(Modifier.width(16.dp))
 
                     Column(Modifier.weight(1f)) {
-                        Text(
-                            song.title, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            color = if (isCurrentSong) colors.primary else colors.onSurface,
-                            fontWeight = if (isCurrentSong) FontWeight.Bold else FontWeight.Normal,
-                            style = MaterialTheme.typography.bodyLarge
+                        val rowRole = if (isCurrentSong) ScrollingTextRole.FOCUS else ScrollingTextRole.LIST_ROW
+                        AutoScrollingText(
+                            text = song.title,
+                            style = MaterialTheme.typography.bodyLarge.copy(
+                                color = if (isCurrentSong) colors.primary else colors.onSurface,
+                                fontWeight = if (isCurrentSong) FontWeight.Bold else FontWeight.Normal
+                            ),
+                            role = rowRole,
+                            gradientWidth = 14.dp
                         )
-                        Text(
-                            song.displayArtist, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = if (isCurrentSong) colors.primary.copy(alpha = 0.8f) else colors.onSurfaceVariant
+                        AutoScrollingText(
+                            text = song.displayArtist,
+                            style = MaterialTheme.typography.bodyMedium.copy(
+                                color = if (isCurrentSong) colors.primary.copy(alpha = 0.8f) else colors.onSurfaceVariant
+                            ),
+                            role = rowRole,
+                            gradientWidth = 14.dp
                         )
                     }
 

@@ -9,6 +9,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -25,6 +26,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.DeleteForever
@@ -56,6 +58,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
@@ -244,6 +247,7 @@ fun ThemeSelectorItem(
         selectedKey: String,
         onSelectionChanged: (String) -> Unit,
         leadingIcon: @Composable () -> Unit,
+        enabled: Boolean = true,
         modifier: Modifier = Modifier
 ) {
     var showSheet by remember { mutableStateOf(false) }
@@ -252,9 +256,13 @@ fun ThemeSelectorItem(
     Surface(
             color = MaterialTheme.colorScheme.surfaceContainer,
             modifier =
-                    modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable {
-                        showSheet = true
-                    }
+                    modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .alpha(if (enabled) 1f else 0.5f)
+                            .clickable(enabled = enabled) {
+                                showSheet = true
+                            }
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Row(
@@ -775,6 +783,212 @@ fun ActionSettingsItem(
                 ) {
                     Text(secondaryActionLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
+            }
+        }
+    }
+}
+
+@Composable
+fun AppIconStyleSelectorItem(
+    selectedStyle: com.drliki.MusicLi.data.preferences.AppIconStyle,
+    onStyleSelected: (com.drliki.MusicLi.data.preferences.AppIconStyle) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Box(
+                    modifier = Modifier
+                        .padding(end = 16.dp)
+                        .size(24.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Check,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.secondary,
+                        modifier = Modifier.size(0.dp)
+                    )
+                    Image(
+                        painter = androidx.compose.ui.res.painterResource(
+                            if (selectedStyle == com.drliki.MusicLi.data.preferences.AppIconStyle.CLASSIC) {
+                                com.drliki.MusicLi.R.drawable.musicli_topbar_icon_classic
+                            } else {
+                                com.drliki.MusicLi.R.drawable.musicli_topbar_icon
+                            }
+                        ),
+                        contentDescription = null,
+                        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                        modifier = Modifier
+                            .size(24.dp)
+                            .clip(CircleShape)
+                    )
+                }
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = androidx.compose.ui.res.stringResource(com.drliki.MusicLi.R.string.setcat_app_icon_style_label),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = androidx.compose.ui.res.stringResource(com.drliki.MusicLi.R.string.setcat_app_icon_style_desc),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                AppIconStyleOptionCard(
+                    title = androidx.compose.ui.res.stringResource(com.drliki.MusicLi.R.string.setcat_app_icon_editorial_title),
+                    subtitle = androidx.compose.ui.res.stringResource(com.drliki.MusicLi.R.string.setcat_app_icon_editorial_desc),
+                    iconRes = com.drliki.MusicLi.R.drawable.musicli_topbar_icon,
+                    monochromeRes = com.drliki.MusicLi.R.drawable.pixelplayer_base_monochrome,
+                    selected = selectedStyle == com.drliki.MusicLi.data.preferences.AppIconStyle.EDITORIAL,
+                    onClick = { onStyleSelected(com.drliki.MusicLi.data.preferences.AppIconStyle.EDITORIAL) },
+                    modifier = Modifier.weight(1f)
+                )
+                AppIconStyleOptionCard(
+                    title = androidx.compose.ui.res.stringResource(com.drliki.MusicLi.R.string.setcat_app_icon_classic_title),
+                    subtitle = androidx.compose.ui.res.stringResource(com.drliki.MusicLi.R.string.setcat_app_icon_classic_desc),
+                    iconRes = com.drliki.MusicLi.R.drawable.musicli_topbar_icon_classic,
+                    monochromeRes = com.drliki.MusicLi.R.drawable.pixelplayer_base_monochrome_classic,
+                    selected = selectedStyle == com.drliki.MusicLi.data.preferences.AppIconStyle.CLASSIC,
+                    onClick = { onStyleSelected(com.drliki.MusicLi.data.preferences.AppIconStyle.CLASSIC) },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Text(
+                text = androidx.compose.ui.res.stringResource(com.drliki.MusicLi.R.string.setcat_app_icon_launcher_note),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+private fun AppIconStyleOptionCard(
+    title: String,
+    subtitle: String,
+    @androidx.annotation.DrawableRes iconRes: Int,
+    @androidx.annotation.DrawableRes monochromeRes: Int,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val containerColor = if (selected) {
+        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerHigh
+    }
+    val borderStroke = if (selected) {
+        BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
+    } else {
+        BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+    }
+
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(16.dp),
+        color = containerColor,
+        border = borderStroke,
+        modifier = modifier.semantics(mergeDescendants = true) {
+            role = Role.RadioButton
+            this.selected = selected
+        }
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Box(
+                modifier = Modifier.fillMaxWidth(),
+                contentAlignment = Alignment.Center
+            ) {
+                Image(
+                    painter = androidx.compose.ui.res.painterResource(iconRes),
+                    contentDescription = null,
+                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                    modifier = Modifier
+                        .size(52.dp)
+                        .clip(CircleShape)
+                )
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .size(22.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                        Icon(
+                            painter = androidx.compose.ui.res.painterResource(monochromeRes),
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(14.dp)
+                        )
+                    }
+                }
+                if (selected) {
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .size(20.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                            Icon(
+                                imageVector = Icons.Rounded.Check,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onPrimary,
+                                modifier = Modifier.size(13.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
     }

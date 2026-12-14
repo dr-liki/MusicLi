@@ -98,6 +98,9 @@ private const val LIBRARY_SONG_ORDER = """
     CASE WHEN :sortOrder = 'song_date_modified_asc' THEN CASE WHEN media_store_date_modified > 0 THEN media_store_date_modified ELSE date_added / 1000 END END ASC,
     CASE WHEN :sortOrder = 'song_duration' THEN duration END DESC,
     CASE WHEN :sortOrder = 'song_duration_asc' THEN duration END ASC,
+    CASE WHEN :sortOrder = 'song_release_year' THEN year END DESC,
+    CASE WHEN :sortOrder = 'song_release_year_asc' THEN CASE WHEN year > 0 THEN 0 ELSE 1 END END ASC,
+    CASE WHEN :sortOrder = 'song_release_year_asc' THEN year END ASC,
     CASE WHEN :secondarySortOrder = 'song_title_az' THEN title END COLLATE NOCASE ASC,
     CASE WHEN :secondarySortOrder = 'song_title_za' THEN title END COLLATE NOCASE DESC,
     CASE WHEN :secondarySortOrder = 'song_artist' THEN artist_name END COLLATE NOCASE ASC,
@@ -110,6 +113,9 @@ private const val LIBRARY_SONG_ORDER = """
     CASE WHEN :secondarySortOrder = 'song_date_modified_asc' THEN CASE WHEN media_store_date_modified > 0 THEN media_store_date_modified ELSE date_added / 1000 END END ASC,
     CASE WHEN :secondarySortOrder = 'song_duration' THEN duration END DESC,
     CASE WHEN :secondarySortOrder = 'song_duration_asc' THEN duration END ASC,
+    CASE WHEN :secondarySortOrder = 'song_release_year' THEN year END DESC,
+    CASE WHEN :secondarySortOrder = 'song_release_year_asc' THEN CASE WHEN year > 0 THEN 0 ELSE 1 END END ASC,
+    CASE WHEN :secondarySortOrder = 'song_release_year_asc' THEN year END ASC,
     CASE WHEN :secondarySortOrder IN ('song_album', 'song_album_desc') THEN album_id END ASC,
     CASE WHEN (:sortOrder IN ('song_album', 'song_album_desc') OR :secondarySortOrder IN ('song_album', 'song_album_desc'))
         THEN CASE WHEN COALESCE(disc_number, 0) <= 0 THEN 1 ELSE disc_number END END ASC,
@@ -210,6 +216,21 @@ data class MimeTypeCountRow(
 data class GenreSongCountRow(
     val genre: String?,
     val songCount: Int
+)
+
+/** Distinct artwork URI associated with a raw genre value for genre mosaic tiles. */
+data class GenreArtworkRow(
+    val genre: String?,
+    val albumArtUriString: String?
+)
+
+/** Lightweight song projection used to aggregate release year groups and mosaic covers. */
+data class YearSongRow(
+    val id: Long,
+    val year: Int,
+    val albumId: Long,
+    val duration: Long,
+    val albumArtUriString: String?
 )
 
 @Dao
@@ -1600,6 +1621,59 @@ interface MusicDao {
         allowedParentDirs: List<String>,
         applyDirectoryFilter: Boolean
     ): Flow<List<GenreSongCountRow>>
+
+    @Query("""
+        SELECT DISTINCT genre AS genre, album_art_uri_string AS albumArtUriString FROM songs
+        WHERE (:applyDirectoryFilter = 0 OR id < 0 OR parent_directory_path IN (:allowedParentDirs))
+        AND album_art_uri_string IS NOT NULL AND album_art_uri_string != ''
+    """)
+    fun getGenreArtworkRows(
+        allowedParentDirs: List<String>,
+        applyDirectoryFilter: Boolean
+    ): Flow<List<GenreArtworkRow>>
+
+    @Query("""
+        SELECT id, year, album_id AS albumId, duration, album_art_uri_string AS albumArtUriString
+        FROM songs
+        WHERE (:applyDirectoryFilter = 0 OR id < 0 OR parent_directory_path IN (:allowedParentDirs))
+        AND (
+            :filterMode = 0
+            OR (:filterMode = 1 AND source_type = 0)
+            OR (:filterMode = 2 AND source_type != 0)
+        )
+    """)
+    fun getYearSongRows(
+        allowedParentDirs: List<String>,
+        applyDirectoryFilter: Boolean,
+        filterMode: Int
+    ): Flow<List<YearSongRow>>
+
+    @Query("SELECT " + SONG_LIST_PROJECTION + """
+        FROM songs
+        WHERE (:applyDirectoryFilter = 0 OR id < 0 OR parent_directory_path IN (:allowedParentDirs))
+        AND (
+            :filterMode = 0
+            OR (:filterMode = 1 AND source_type = 0)
+            OR (:filterMode = 2 AND source_type != 0)
+        )
+        AND (
+            (:year > 0 AND year = :year)
+            OR (:year <= 0 AND year <= 0)
+        )
+        ORDER BY
+            album_name COLLATE NOCASE ASC,
+            CASE WHEN COALESCE(disc_number, 0) <= 0 THEN 1 ELSE disc_number END ASC,
+            CASE WHEN track_number > 0 THEN 0 ELSE 1 END ASC,
+            track_number ASC,
+            title COLLATE NOCASE ASC,
+            id ASC
+    """)
+    fun getSongsForYear(
+        year: Int,
+        allowedParentDirs: List<String>,
+        applyDirectoryFilter: Boolean,
+        filterMode: Int
+    ): Flow<List<SongEntity>>
 
     @Query("SELECT DISTINCT album_art_uri_string FROM songs WHERE album_art_uri_string IS NOT NULL")
     fun getAllUniqueAlbumArtUrisFromSongs(): Flow<List<String>>

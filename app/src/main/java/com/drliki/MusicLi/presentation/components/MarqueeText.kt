@@ -1,20 +1,21 @@
 package com.drliki.MusicLi.presentation.components
 
-import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.MarqueeSpacing
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
@@ -23,49 +24,83 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.SubcomposeLayout
-import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFontFamilyResolver
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.Constraints
+import com.drliki.MusicLi.data.preferences.ScrollingTextConfig
+import com.drliki.MusicLi.data.preferences.ScrollingTextScope
+import com.drliki.MusicLi.ui.theme.LocalScrollingTextConfig
 
-internal fun Modifier.albumTitleMarquee(enabled: Boolean = true): Modifier =
-    if (enabled) basicMarquee(iterations = 1, velocity = 36.dp) else this
+enum class ScrollingTextRole {
+    FOCUS,
+    CARD,
+    LIST_ROW
+}
+
+internal fun shouldAnimateScrollingText(
+    isOverflowing: Boolean,
+    canScroll: Boolean,
+    config: ScrollingTextConfig,
+    role: ScrollingTextRole
+): Boolean {
+    if (!isOverflowing || !canScroll || !config.isEnabled) return false
+    return when (role) {
+        ScrollingTextRole.FOCUS -> true
+        ScrollingTextRole.CARD,
+        ScrollingTextRole.LIST_ROW -> config.scope == ScrollingTextScope.EVERYWHERE
+    }
+}
+
+@Composable
+internal fun Modifier.albumTitleMarquee(
+    enabled: Boolean = true,
+    role: ScrollingTextRole = ScrollingTextRole.FOCUS
+): Modifier {
+    val config = LocalScrollingTextConfig.current
+    val allowed = enabled && config.isEnabled && (
+        role == ScrollingTextRole.FOCUS || config.scope == ScrollingTextScope.EVERYWHERE
+    )
+    return if (allowed) {
+        basicMarquee(
+            iterations = 1,
+            velocity = config.speed.velocityDp,
+            initialDelayMillis = config.speed.initialDelayMillis
+        )
+    } else {
+        this
+    }
+}
 
 @Composable
 fun AutoScrollingTextOnDemand(
     text: String,
     style: TextStyle,
-    gradientEdgeColor: Color,
+    gradientEdgeColor: Color = Color.Unspecified,
     expansionFractionProvider: () -> Float,
     modifier: Modifier = Modifier,
-    canScroll: Boolean = true
+    canScroll: Boolean = true,
+    textAlign: TextAlign? = TextAlign.Start,
+    gradientWidth: Dp = 24.dp,
+    role: ScrollingTextRole = ScrollingTextRole.FOCUS
 ) {
-    var overflow by remember(text, style) { mutableStateOf(false) }
-    val canStart by remember(text, style) { derivedStateOf { expansionFractionProvider() > 0.99f && overflow } }
-
-
-    if (!overflow) {
-        Text(
-            text = text,
-            style = style,
-            maxLines = 1,
-            softWrap = false,
-            onTextLayout = { res: TextLayoutResult -> overflow = res.hasVisualOverflow },
-            modifier = modifier
-        )
-    } else {
-        AutoScrollingText(
-            text = text,
-            style = style,
-            textAlign = TextAlign.Start,
-            gradientEdgeColor = gradientEdgeColor,
-            modifier = modifier,
-            canScroll = canScroll && canStart
-        )
-    }
+    val expanded = expansionFractionProvider() > 0.99f
+    AutoScrollingText(
+        text = text,
+        style = style,
+        textAlign = textAlign,
+        gradientEdgeColor = gradientEdgeColor,
+        gradientWidth = gradientWidth,
+        modifier = modifier,
+        canScroll = canScroll && expanded,
+        role = role
+    )
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -75,121 +110,116 @@ fun AutoScrollingText(
     modifier: Modifier = Modifier,
     style: TextStyle,
     textAlign: TextAlign? = null,
-    gradientEdgeColor: Color,
+    @Suppress("UNUSED_PARAMETER") gradientEdgeColor: Color = Color.Unspecified,
     gradientWidth: Dp = 24.dp,
-    canScroll: Boolean = true
+    canScroll: Boolean = true,
+    role: ScrollingTextRole = ScrollingTextRole.FOCUS
 ) {
-    SubcomposeLayout(modifier = modifier.clipToBounds()) { constraints ->
-        val textPlaceable = subcompose("text") {
-            Text(text = text, style = style, maxLines = 1)
-        }[0].measure(constraints.copy(maxWidth = Int.MAX_VALUE))
+    val config = LocalScrollingTextConfig.current
+    val textMeasurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val fontFamilyResolver = LocalFontFamilyResolver.current
+    val layoutDirection = LocalLayoutDirection.current
 
-        val isOverflowing = textPlaceable.width > constraints.maxWidth
+    val measuredWidthPx = remember(text, style, density, fontFamilyResolver, layoutDirection) {
+        textMeasurer.measure(
+            text = AnnotatedString(text),
+            style = style,
+            maxLines = 1,
+            softWrap = false
+        ).size.width
+    }
 
-        val content = @Composable {
-            if (isOverflowing && canScroll) {
-                val initialDelayMillis = 2000
-                val fadeAnimationDuration = 500
+    val boxAlignment = when (textAlign) {
+        TextAlign.Center -> Alignment.Center
+        TextAlign.End -> Alignment.CenterEnd
+        else -> Alignment.CenterStart
+    }
 
-                var isScrolling by remember(text, canScroll) { mutableStateOf(false) }
-                LaunchedEffect(text, canScroll) {
-                    isScrolling = false
-                    kotlinx.coroutines.delay(initialDelayMillis.toLong())
-                    isScrolling = true
-                }
+    BoxWithConstraints(
+        modifier = modifier.clipToBounds(),
+        contentAlignment = boxAlignment
+    ) {
+        val isOverflowing = constraints.hasBoundedWidth && measuredWidthPx > constraints.maxWidth
+        val shouldAnimate = shouldAnimateScrollingText(
+            isOverflowing = isOverflowing,
+            canScroll = canScroll,
+            config = config,
+            role = role
+        )
 
-                val animatedLeftGradientStartColor by animateColorAsState(
-                    targetValue = if (isScrolling) Color.Transparent else gradientEdgeColor,
-                    animationSpec = tween(durationMillis = fadeAnimationDuration),
-                    label = "LeftGradientStartColor"
-                )
+        if (shouldAnimate) {
+            val initialDelayMillis = config.speed.initialDelayMillis
+            var isScrolling by remember(text, canScroll, role, config) { mutableStateOf(false) }
+            LaunchedEffect(text, canScroll, role, config) {
+                isScrolling = false
+                kotlinx.coroutines.delay(initialDelayMillis.toLong())
+                isScrolling = true
+            }
 
-                Box(
-                    modifier = Modifier
-                        .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                        .drawWithContent {
-                            drawContent()
-                            val gradientWidthPx = gradientWidth.toPx()
+            val leftMaskFadeProgress by animateFloatAsState(
+                targetValue = if (isScrolling) 1f else 0f,
+                animationSpec = tween(durationMillis = 450),
+                label = "LeftMaskFadeProgress"
+            )
 
+            // BlendMode.DstIn multiplies destination alpha by source alpha; keep the mask opaque
+            // Black inside the content area so translucent text colors never fade uniformly.
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                    .drawWithContent {
+                        drawContent()
+                        val fadeWidthPx = gradientWidth.toPx().coerceAtMost(size.width / 2f)
+                        if (fadeWidthPx > 0f) {
+                            if (leftMaskFadeProgress > 0.01f) {
+                                drawRect(
+                                    brush = Brush.horizontalGradient(
+                                        colors = listOf(
+                                            Color.Black.copy(alpha = 1f - leftMaskFadeProgress),
+                                            Color.Black
+                                        ),
+                                        startX = 0f,
+                                        endX = fadeWidthPx
+                                    ),
+                                    blendMode = BlendMode.DstIn
+                                )
+                            }
                             drawRect(
                                 brush = Brush.horizontalGradient(
-                                    colors = listOf(animatedLeftGradientStartColor, gradientEdgeColor),
-                                    startX = 0f,
-                                    endX = gradientWidthPx
-                                ),
-                                blendMode = BlendMode.DstIn
-                            )
-                            drawRect(
-                                brush = Brush.horizontalGradient(
-                                    colors = listOf(gradientEdgeColor, Color.Transparent),
-                                    startX = size.width - gradientWidthPx,
+                                    colors = listOf(Color.Black, Color.Transparent),
+                                    startX = (size.width - fadeWidthPx).coerceAtLeast(0f),
                                     endX = size.width
                                 ),
                                 blendMode = BlendMode.DstIn
                             )
                         }
-                ) {
-                    Text(
-                        text = text,
-                        style = style,
-                        textAlign = textAlign,
-                        maxLines = 1,
-                        modifier = Modifier.basicMarquee(
-                            iterations = Int.MAX_VALUE,
-                            spacing = MarqueeSpacing(gradientWidth + 6.dp),
-                            velocity = 25.dp,
-                            initialDelayMillis = initialDelayMillis
-                        )
-                    )
-                }
-            } else if (isOverflowing) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                        .drawWithContent {
-                            drawContent()
-                            val gradientWidthPx = gradientWidth.toPx()
-                            drawRect(
-                                brush = Brush.horizontalGradient(
-                                    colors = listOf(gradientEdgeColor, Color.Transparent),
-                                    startX = size.width - gradientWidthPx,
-                                    endX = size.width
-                                ),
-                                blendMode = BlendMode.DstIn
-                            )
-                        }
-                ) {
-                    Text(
-                        text = text,
-                        style = style,
-                        textAlign = textAlign,
-                        maxLines = 1,
-                        softWrap = false,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            } else {
+                    }
+            ) {
                 Text(
                     text = text,
                     style = style,
                     textAlign = textAlign,
                     maxLines = 1,
-                    softWrap = false
+                    modifier = Modifier.basicMarquee(
+                        iterations = Int.MAX_VALUE,
+                        spacing = MarqueeSpacing(gradientWidth + 6.dp),
+                        velocity = config.speed.velocityDp,
+                        initialDelayMillis = initialDelayMillis
+                    )
                 )
             }
-        }
-
-        val contentPlaceable = subcompose("content", content)[0].measure(constraints)
-        val targetWidth = constraints.maxWidth.takeIf { it != Constraints.Infinity } ?: contentPlaceable.width
-        val xOffset = when (textAlign) {
-            TextAlign.Center -> ((targetWidth - contentPlaceable.width) / 2).coerceAtLeast(0)
-            TextAlign.End -> (targetWidth - contentPlaceable.width).coerceAtLeast(0)
-            else -> 0
-        }
-
-        layout(targetWidth, contentPlaceable.height) {
-            contentPlaceable.placeRelative(xOffset, 0)
+        } else {
+            Text(
+                text = text,
+                style = style,
+                textAlign = textAlign,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+                modifier = if (isOverflowing || textAlign != null) Modifier.fillMaxWidth() else Modifier
+            )
         }
     }
 }

@@ -1,5 +1,6 @@
 package com.drliki.MusicLi.presentation.splash
 
+import androidx.annotation.DrawableRes
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -8,8 +9,6 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -19,15 +18,12 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.ui.graphics.asComposePath
-import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.VectorGroup
@@ -39,11 +35,9 @@ import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
-import androidx.graphics.shapes.Morph
-import androidx.graphics.shapes.RoundedPolygon
-import androidx.graphics.shapes.toPath
 import com.drliki.MusicLi.R
-import kotlin.math.hypot
+import com.drliki.MusicLi.data.preferences.AppIconStyle
+import com.drliki.MusicLi.ui.theme.LocalAppIconStyle
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -52,114 +46,61 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Size the system splash draws `windowSplashScreenAnimatedIcon` at when it has no icon
- * background (the 108dp adaptive canvas scaled to 288dp, masked to a 192dp circle). Drawing
- * [R.drawable.splash_icon] at this size puts the first frame exactly over the system one.
+ * background (the 108dp adaptive canvas scaled to 288dp, masked to a 192dp circle).
  */
 private val SystemSplashIconSize = 288.dp
 
-/** How far the mark shrinks to sit inside its container. */
-private const val GlyphSettledScale = 0.6f
+private const val SystemSplashWaitTimeoutMs = 450L
+private const val BeatDelayMs = 140L
+private const val RevealDelayMs = 310L
+private const val RevealDurationMs = 250
 
-/** Container diameter relative to the settled mark. */
-private const val ContainerToGlyph = 1.85f
-private const val HaloToContainer = 1.24f
-
-private const val SystemSplashWaitTimeoutMs = 700L
-private const val NoteBeatDelayMs = 170L
-private const val EmblemBeatDelayMs = 500L
-private const val RevealDelayMs = 700L
-private const val RevealDurationMs = 480
-
-// M3 emphasized-accelerate: the reveal starts gently under the emblem, then rushes out.
 private val EmphasizedAccelerate = CubicBezierEasing(0.3f, 0f, 0.8f, 0.15f)
+private val VermilionAccent = Color(0xFFE54330)
 
 /**
- * Animated launch screen, drawn over the app right after the system splash hands over.
- *
- * It starts on the exact frame the system splash shows (the monochrome app mark on a flat
- * background, both from `splash_colors`), waits for the system view to leave, then:
- * 1. blends those colours into the app theme while an expressive container blooms in behind
- *    the mark on an overshooting spring and the mark settles into it;
- * 2. the music note beats, then the whole emblem beats, while the container morphs through
- *    Material 3 Expressive shapes (Soft burst → Cookie 9 → Cookie 12) and a counter-rotating
- *    halo trails it;
- * 3. the container's shape becomes a window: a hole of the same, now circular, shape grows
- *    from the centre and reveals the app as the emblem swells and fades.
- *
- * Everything is one Canvas in an offscreen layer (the reveal clears pixels), so the whole
- * sequence is a single draw pass per frame with no recomposition.
+ * Icon-aware animated splash overlay (~560 ms total) that hands off cleanly from the OS splash:
+ * - Editorial: smooth acoustic ripple ring + equalizer vermilion peak beat (no tilted dot or starbursts)
+ * - Classic: mint harmonic bloom + clean M-note lift with 40% unbroken play-triangle behind it
  */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun PixelPlayerSplash(
     systemSplashGone: Boolean,
     onFinished: () -> Unit,
     modifier: Modifier = Modifier,
+    iconStyle: AppIconStyle = LocalAppIconStyle.current,
 ) {
-    val glyph = rememberSplashGlyph()
+    val activeStyle = remember { iconStyle }
+    val isClassic = activeStyle == AppIconStyle.CLASSIC
+    val glyph = rememberSplashGlyph(
+        drawableRes = if (isClassic) R.drawable.splash_icon_classic else R.drawable.splash_icon
+    )
     val scheme = MaterialTheme.colorScheme
-    val startBackground = colorResource(R.color.splash_background)
-    val startGlyph = colorResource(R.color.splash_glyph)
+    val startBackground = colorResource(
+        if (isClassic) R.color.splash_background_classic else R.color.splash_background
+    )
+    val startGlyph = colorResource(
+        if (isClassic) R.color.splash_glyph_classic else R.color.splash_glyph
+    )
     val currentOnFinished by rememberUpdatedState(onFinished)
 
-    val containerMorphs = remember {
-        morphChain(
-            MaterialShapes.SoftBurst,
-            MaterialShapes.Cookie9Sided,
-            MaterialShapes.Cookie12Sided,
-            MaterialShapes.Circle
-        )
-    }
-    val haloMorphs = remember {
-        morphChain(
-            MaterialShapes.Cookie12Sided,
-            MaterialShapes.SoftBurst,
-            MaterialShapes.Cookie9Sided,
-            MaterialShapes.Circle
-        )
-    }
-    val scratch = remember { android.graphics.Path() }
-
     val blend = remember { Animatable(0f) }
-    val enter = remember { Animatable(0f) }
-    val settle = remember { Animatable(0f) }
-    val spin = remember { Animatable(0f) }
-    val morph = remember { Animatable(0f) }
+    val ripple = remember { Animatable(0f) }
     val noteBeat = remember { Animatable(0f) }
-    val emblemBeat = remember { Animatable(0f) }
     val reveal = remember { Animatable(0f) }
 
-    // Hold the static first frame until the system splash has faded out on top of it;
-    // animating underneath it shows two marks for the length of that fade. The timeout
-    // covers launches where the system never calls the exit listener.
     val currentSystemSplashGone by rememberUpdatedState(systemSplashGone)
     LaunchedEffect(Unit) {
         withTimeoutOrNull(SystemSplashWaitTimeoutMs) {
             snapshotFlow { currentSystemSplashGone }.first { it }
         }
         coroutineScope {
-            launch { blend.animateTo(1f, tween(420, easing = FastOutSlowInEasing)) }
-            launch { enter.animateTo(1f, spring(dampingRatio = 0.55f, stiffness = 300f)) }
-            launch { settle.animateTo(1f, spring(dampingRatio = 0.8f, stiffness = 320f)) }
+            launch { blend.animateTo(1f, tween(260, easing = FastOutSlowInEasing)) }
+            launch { ripple.animateTo(1f, tween(420, easing = LinearOutSlowInEasing)) }
             launch {
-                spin.animateTo(
-                    1f,
-                    tween((RevealDelayMs + RevealDurationMs).toInt(), easing = LinearOutSlowInEasing)
-                )
-            }
-            launch {
-                morph.animateTo(2f, tween(RevealDelayMs.toInt(), easing = FastOutSlowInEasing))
-                morph.animateTo(3f, tween(RevealDurationMs, easing = FastOutSlowInEasing))
-            }
-            launch {
-                delay(NoteBeatDelayMs)
-                noteBeat.animateTo(1f, tween(130, easing = FastOutSlowInEasing))
-                noteBeat.animateTo(0f, spring(dampingRatio = 0.3f, stiffness = 380f))
-            }
-            launch {
-                delay(EmblemBeatDelayMs)
-                emblemBeat.animateTo(1f, tween(110, easing = FastOutSlowInEasing))
-                emblemBeat.animateTo(0f, spring(dampingRatio = 0.4f, stiffness = 420f))
+                delay(BeatDelayMs)
+                noteBeat.animateTo(1f, tween(110, easing = FastOutSlowInEasing))
+                noteBeat.animateTo(0f, spring(dampingRatio = 0.45f, stiffness = 460f))
             }
             delay(RevealDelayMs)
             reveal.animateTo(1f, tween(RevealDurationMs, easing = EmphasizedAccelerate))
@@ -171,7 +112,6 @@ fun PixelPlayerSplash(
         modifier = modifier
             .fillMaxSize()
             .clearAndSetSemantics { }
-            // The app underneath is already live; keep stray taps from reaching it blind.
             .pointerInput(Unit) {
                 awaitPointerEventScope {
                     while (true) {
@@ -179,73 +119,61 @@ fun PixelPlayerSplash(
                     }
                 }
             }
-            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
     ) {
         val t = blend.value
         val r = reveal.value
+        val backgroundAlpha = (1f - r).coerceIn(0f, 1f)
         val background = lerp(startBackground, scheme.surface, t)
         val glyphColor = lerp(startGlyph, scheme.onPrimaryContainer, t)
-        val emblemAlpha = (1f - r / 0.6f).coerceIn(0f, 1f)
-        val emblemScale = (1f + 0.07f * emblemBeat.value) * (1f + 0.6f * r)
+        val emblemAlpha = (1f - r * 1.25f).coerceIn(0f, 1f)
+
+        drawRect(background.copy(alpha = backgroundAlpha))
+        if (emblemAlpha <= 0f) return@Canvas
 
         val unit = SystemSplashIconSize.toPx() / glyph.viewport
-        val glyphScale = 1f + (GlyphSettledScale - 1f) * settle.value
-        val containerDiameter = glyph.extent * unit * GlyphSettledScale * ContainerToGlyph
-        val containerRotation = -70f + 160f * spin.value
-        val morphProgress = morph.value
+        val emblemDiameter = glyph.extent * unit
 
-        drawRect(background)
-
-        if (r > 0f) {
-            val start = containerDiameter * 0.45f
-            val end = hypot(size.width, size.height) * 1.05f
-            drawMorph(
-                chain = containerMorphs,
-                progress = morphProgress,
-                scratch = scratch,
-                diameter = start + (end - start) * r,
-                rotation = containerRotation,
-                color = Color.Black,
-                blendMode = BlendMode.Clear
+        val rippleProgress = ripple.value
+        if (rippleProgress > 0f && rippleProgress < 1f) {
+            val ringRadius = emblemDiameter * (0.58f + 0.88f * rippleProgress)
+            val ringAlpha = (1f - rippleProgress) * 0.42f * emblemAlpha * t.coerceAtLeast(0.25f)
+            val ringColor = if (isClassic) scheme.primary else scheme.onPrimaryContainer
+            drawCircle(
+                color = ringColor.copy(alpha = ringAlpha),
+                radius = ringRadius,
+                center = center,
+                style = Stroke(width = (3.5f - 2f * rippleProgress).dp.toPx().coerceAtLeast(1f))
             )
         }
 
-        if (emblemAlpha <= 0f) return@Canvas
-
-        drawMorph(
-            chain = haloMorphs,
-            progress = morphProgress,
-            scratch = scratch,
-            diameter = containerDiameter * HaloToContainer * enter.value * emblemScale,
-            rotation = 40f - 130f * spin.value,
-            color = scheme.tertiary.copy(alpha = 0.22f * emblemAlpha * t)
-        )
-        drawMorph(
-            chain = containerMorphs,
-            progress = morphProgress,
-            scratch = scratch,
-            diameter = containerDiameter * enter.value * emblemScale,
-            rotation = containerRotation,
-            color = scheme.primaryContainer.copy(alpha = emblemAlpha)
-        )
-
+        val beat = noteBeat.value
+        val emblemScale = 1f + 0.045f * beat + 0.14f * r
         val iconSize = glyph.viewport * unit
         val viewportCenter = Offset(glyph.viewport / 2f, glyph.viewport / 2f)
-        val beat = noteBeat.value
+
         withTransform({
             translate(center.x - iconSize / 2f, center.y - iconSize / 2f)
             scale(unit, unit, pivot = Offset.Zero)
-            scale(glyphScale * emblemScale, glyphScale * emblemScale, pivot = viewportCenter)
+            scale(emblemScale, emblemScale, pivot = viewportCenter)
         }) {
-            val color = glyphColor.copy(alpha = glyphColor.alpha * emblemAlpha)
-            drawPath(glyph.body, color)
-            if (beat > 0f) {
-                val dotAlpha = (beat * 1.6f).coerceIn(0f, 1f) * emblemAlpha
-                val dotColor = androidx.compose.ui.graphics.Color(0xFFE54330).copy(alpha = dotAlpha)
+            val bodyAlpha = (if (isClassic) 0.40f else 1.0f) * emblemAlpha
+            drawPath(glyph.body, glyphColor.copy(alpha = glyphColor.alpha * bodyAlpha))
+
+            if (isClassic) {
+                val noteTint = lerp(glyphColor, scheme.primary, beat * 0.55f)
+                    .copy(alpha = emblemAlpha)
+                withTransform({
+                    translate(0f, -glyph.noteLift * 0.65f * beat)
+                    scale(1f + 0.08f * beat, 1f + 0.08f * beat, pivot = glyph.notePivot)
+                }) {
+                    drawPath(glyph.note, noteTint)
+                }
+            } else if (beat > 0f) {
+                val dotAlpha = (beat * 1.4f).coerceIn(0f, 1f) * emblemAlpha
+                val dotColor = VermilionAccent.copy(alpha = dotAlpha)
                 withTransform({
                     translate(0f, -glyph.noteLift * beat)
-                    rotate(-12f * beat, pivot = glyph.notePivot)
-                    scale(1f + 0.22f * beat, 1f + 0.22f * beat, pivot = glyph.notePivot)
+                    scale(1f + 0.20f * beat, 1f + 0.20f * beat, pivot = glyph.notePivot)
                 }) {
                     drawPath(glyph.note, dotColor)
                 }
@@ -254,57 +182,21 @@ fun PixelPlayerSplash(
     }
 }
 
-/** A sequence of shapes as consecutive morphs; progress `i + f` is `f` of the way from shape i to i+1. */
-private fun morphChain(vararg shapes: RoundedPolygon): List<Morph> =
-    shapes.toList().zipWithNext { a, b -> Morph(a, b) }
-
-private fun DrawScope.drawMorph(
-    chain: List<Morph>,
-    progress: Float,
-    scratch: android.graphics.Path,
-    diameter: Float,
-    rotation: Float,
-    color: Color,
-    blendMode: BlendMode = BlendMode.SrcOver,
-) {
-    if (diameter <= 0f) return
-    val index = progress.toInt().coerceIn(0, chain.lastIndex)
-    val fraction = (progress - index).coerceIn(0f, 1f)
-    scratch.rewind()
-    chain[index].toPath(fraction, scratch)
-    // Material shapes are normalised to the unit square around (0.5, 0.5).
-    withTransform({
-        translate(center.x, center.y)
-        rotate(rotation, pivot = Offset.Zero)
-        scale(diameter, diameter, pivot = Offset.Zero)
-        translate(-0.5f, -0.5f)
-    }) {
-        drawPath(scratch.asComposePath(), color, blendMode = blendMode)
-    }
-}
-
-/**
- * The app mark split into its two paths so the note can move on its own, in the
- * drawable's viewport units with every group transform already applied.
- */
 private class SplashGlyph(
     val body: Path,
     val note: Path,
     val notePivot: Offset,
-    /** How far the note lifts on its beat, in viewport units. */
     val noteLift: Float,
     val viewport: Float,
-    /** Largest side of the mark's visible bounds, in viewport units. */
     val extent: Float,
 )
 
 @Composable
-private fun rememberSplashGlyph(): SplashGlyph {
-    val vector = ImageVector.vectorResource(R.drawable.splash_icon)
+private fun rememberSplashGlyph(@DrawableRes drawableRes: Int): SplashGlyph {
+    val vector = ImageVector.vectorResource(drawableRes)
     return remember(vector) {
         val paths = mutableListOf<android.graphics.Path>()
         collectPaths(vector.root, android.graphics.Matrix(), paths)
-        // splash_icon draws the body first and the note second.
         val body = paths.first()
         val note = paths.last()
 
@@ -314,18 +206,14 @@ private fun rememberSplashGlyph(): SplashGlyph {
         SplashGlyph(
             body = body.asComposePath(),
             note = note.asComposePath(),
-            notePivot = Offset(noteBounds.centerX(), noteBounds.bottom),
-            noteLift = noteBounds.height() * 0.12f,
+            notePivot = Offset(noteBounds.centerX(), noteBounds.centerY()),
+            noteLift = noteBounds.height() * 0.14f,
             viewport = vector.viewportWidth,
             extent = maxOf(all.width(), all.height())
         )
     }
 }
 
-/**
- * Flattens a vector's groups into android paths, applying each group's transform the way
- * VectorPainter does: translate(pivot + translation) · rotate · scale · translate(-pivot).
- */
 private fun collectPaths(
     group: VectorGroup,
     parent: android.graphics.Matrix,

@@ -396,7 +396,7 @@ fun PlaylistDetailScreen(
                     containerColor = Color.Transparent
                 ),
                 subtitle = { expanded ->
-                    Text(
+                    com.drliki.MusicLi.presentation.components.AutoScrollingText(
                         modifier = if (expanded) {
                             Modifier
                                 .fillMaxWidth()
@@ -410,9 +410,12 @@ fun PlaylistDetailScreen(
                             formatSongCount(songsInPlaylist.size),
                             formatTotalDuration(songsInPlaylist)
                         ),
-                        style = MaterialTheme.typography.labelMedium.copy(fontFamily = RoundedSans),
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontFamily = RoundedSans,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        ),
                         textAlign = if (expanded) TextAlign.Center else null,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        role = com.drliki.MusicLi.presentation.components.ScrollingTextRole.FOCUS
                     )
                 },
                 navigationIcon = {
@@ -1210,7 +1213,6 @@ fun PlaylistDetailScreen(
                 onAddNextToQueue = {
                     playerViewModel.addSongNextToQueue(currentSong)
                     showSongInfoBottomSheet = false
-                    playerViewModel.sendToast(toastPlayingNext)
                 },
                 onAddToPlayList = {
                     showPlaylistBottomSheet = true;

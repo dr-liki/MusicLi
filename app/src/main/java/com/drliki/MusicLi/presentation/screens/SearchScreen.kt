@@ -36,6 +36,7 @@ import androidx.compose.foundation.shape.CircleShape
 import com.drliki.MusicLi.ui.theme.ShapeCache
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CalendarToday
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
@@ -85,6 +86,11 @@ import com.drliki.MusicLi.data.model.SearchFilterType
 import com.drliki.MusicLi.data.model.SearchHistoryItem
 import com.drliki.MusicLi.data.model.SearchResultItem
 import com.drliki.MusicLi.data.model.Song
+import com.drliki.MusicLi.data.model.YearGroup
+import com.drliki.MusicLi.presentation.components.AutoScrollingText
+import com.drliki.MusicLi.presentation.components.HybridMosaicArtwork
+import com.drliki.MusicLi.presentation.components.ScrollingTextRole
+import com.drliki.MusicLi.presentation.components.yearDisplayLabel
 import com.drliki.MusicLi.presentation.components.queue.QueueResumePill
 import com.drliki.MusicLi.presentation.components.SmartImage
 import com.drliki.MusicLi.presentation.components.SmartImageListTargetSize
@@ -561,6 +567,7 @@ fun SearchScreen(
                                     SearchFilterChip(SearchFilterType.ALBUMS, currentFilter, playerViewModel)
                                     SearchFilterChip(SearchFilterType.ARTISTS, currentFilter, playerViewModel)
                                     SearchFilterChip(SearchFilterType.PLAYLISTS, currentFilter, playerViewModel)
+                                    SearchFilterChip(SearchFilterType.YEARS, currentFilter, playerViewModel)
                                     SearchFilterChip(SearchFilterType.LYRICS, currentFilter, playerViewModel)
                                 }
                             }
@@ -848,6 +855,11 @@ fun SearchScreen(
                 playerViewModel.addSelectedAsNext(selectedSongs)
                 showMultiSelectionSheet = false
             },
+            onPlayNextWithStyle = { style ->
+                playerViewModel.addSelectedAsNext(selectedSongs, overrideStyle = style)
+                showMultiSelectionSheet = false
+            },
+            onSelectPlayNextMode = playerViewModel::setPlayNextMode,
             onAddToPlaylist = {
                 playlistSheetSongs = selectedSongs
                 multiSelectionState.clearSelection()
@@ -932,6 +944,12 @@ fun SearchScreen(
                 selectedAlbums = persistentListOf()
                 showAlbumMultiSelectionSheet = false
             },
+            onPlayNextWithStyle = { style ->
+                playerViewModel.addSelectedAlbumsAsNext(selectedAlbums, overrideStyle = style)
+                selectedAlbums = persistentListOf()
+                showAlbumMultiSelectionSheet = false
+            },
+            onSelectPlayNextMode = playerViewModel::setPlayNextMode,
             onAddToQueue = {
                 playerViewModel.addSelectedAlbumsToQueue(selectedAlbums)
                 selectedAlbums = persistentListOf()
@@ -1015,6 +1033,12 @@ fun SearchScreen(
                 selectedGenres = persistentListOf()
                 showGenreMultiSelectionSheet = false
             },
+            onPlayNextWithStyle = { style ->
+                playerViewModel.addSelectedGenresAsNext(selectedGenres, overrideStyle = style)
+                selectedGenres = persistentListOf()
+                showGenreMultiSelectionSheet = false
+            },
+            onSelectPlayNextMode = playerViewModel::setPlayNextMode,
             onAddToQueue = {
                 playerViewModel.addSelectedGenresToQueue(selectedGenres)
                 selectedGenres = persistentListOf()
@@ -1226,6 +1250,7 @@ fun SearchResultsList(
                 is SearchResultItem.AlbumItem -> SearchFilterType.ALBUMS
                 is SearchResultItem.ArtistItem -> SearchFilterType.ARTISTS
                 is SearchResultItem.PlaylistItem -> SearchFilterType.PLAYLISTS
+                is SearchResultItem.YearItem -> SearchFilterType.YEARS
             }
         }
     }
@@ -1280,7 +1305,8 @@ fun SearchResultsList(
         SearchFilterType.SONGS,
         SearchFilterType.ALBUMS,
         SearchFilterType.ARTISTS,
-        SearchFilterType.PLAYLISTS
+        SearchFilterType.PLAYLISTS,
+        SearchFilterType.YEARS
     )
 
     val imePadding = WindowInsets.ime.getBottom(localDensity).dp
@@ -1351,6 +1377,7 @@ fun SearchResultsList(
                             is SearchResultItem.AlbumItem -> "album_${item.album.id}"
                             is SearchResultItem.ArtistItem -> "artist_${item.artist.id}"
                             is SearchResultItem.PlaylistItem -> "playlist_${item.playlist.id}_${index}"
+                            is SearchResultItem.YearItem -> "year_${item.yearGroup.year}"
                         }
                     },
                     contentType = { index ->
@@ -1359,6 +1386,7 @@ fun SearchResultsList(
                             is SearchResultItem.AlbumItem -> "search_album"
                             is SearchResultItem.ArtistItem -> "search_artist"
                             is SearchResultItem.PlaylistItem -> "search_playlist"
+                            is SearchResultItem.YearItem -> "search_year"
                         }
                     }
                 ) { index ->
@@ -1488,6 +1516,23 @@ fun SearchResultsList(
                                     onSelectionToggle = { onPlaylistSelectionToggle(item.playlist) }
                                 )
                             }
+
+                            is SearchResultItem.YearItem -> {
+                                SearchResultYearItem(
+                                    yearGroup = item.yearGroup,
+                                    onOpenClick = {
+                                        navController.navigateSafelyReplacing(
+                                            route = Screen.YearDetail.createRoute(item.yearGroup.year),
+                                            patternToPop = Screen.YearDetail.route
+                                        )
+                                        onItemSelected()
+                                    },
+                                    onPlayClick = {
+                                        playerViewModel.playYear(item.yearGroup.year)
+                                        onItemSelected()
+                                    }
+                                )
+                            }
                         }
                     }
                 }
@@ -1567,16 +1612,18 @@ fun SearchResultAlbumItem(
                         text = album.title,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
-                        modifier = Modifier.albumTitleMarquee(),
+                        modifier = Modifier.albumTitleMarquee(
+                            role = com.drliki.MusicLi.presentation.components.ScrollingTextRole.CARD
+                        ),
                         maxLines = 1,
-                        softWrap = false
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
                     )
-                    Text(
+                    com.drliki.MusicLi.presentation.components.AutoScrollingText(
                         text = album.artist,
-                        style = MaterialTheme.typography.bodySmall,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        style = MaterialTheme.typography.bodySmall.copy(color = MaterialTheme.colorScheme.onSurfaceVariant),
+                        role = com.drliki.MusicLi.presentation.components.ScrollingTextRole.CARD,
+                        gradientWidth = 12.dp
                     )
                 }
                 FilledIconButton(
@@ -1657,12 +1704,11 @@ fun SearchResultArtistItem(
             }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text(
+                com.drliki.MusicLi.presentation.components.AutoScrollingText(
                     text = artist.name,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    role = com.drliki.MusicLi.presentation.components.ScrollingTextRole.LIST_ROW,
+                    gradientWidth = 14.dp
                 )
                 Text(
                     text = formatSongCount(artist.songCount),
@@ -1747,12 +1793,11 @@ fun SearchResultPlaylistItem(
                 )
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(
+                    com.drliki.MusicLi.presentation.components.AutoScrollingText(
                         text = playlist.name,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        role = com.drliki.MusicLi.presentation.components.ScrollingTextRole.LIST_ROW,
+                        gradientWidth = 14.dp
                     )
                     Text(
                         text = formatSongCount(playlist.songIds.size),
@@ -1913,5 +1958,93 @@ private fun searchFilterLabelRes(filterType: SearchFilterType): Int = when (filt
     SearchFilterType.ALBUMS -> R.string.library_tab_albums
     SearchFilterType.ARTISTS -> R.string.library_tab_artists
     SearchFilterType.PLAYLISTS -> R.string.library_tab_playlists
+    SearchFilterType.YEARS -> R.string.library_tab_years
     SearchFilterType.LYRICS -> R.string.lyrics
+}
+
+@Composable
+private fun SearchResultYearItem(
+    yearGroup: YearGroup,
+    onOpenClick: () -> Unit,
+    onPlayClick: () -> Unit
+) {
+    val itemShape = remember {
+        AbsoluteSmoothCornerShape(
+            cornerRadiusTL = 26.dp, smoothnessAsPercentTL = 60,
+            cornerRadiusTR = 26.dp, smoothnessAsPercentTR = 60,
+            cornerRadiusBR = 26.dp, smoothnessAsPercentBR = 60,
+            cornerRadiusBL = 26.dp, smoothnessAsPercentBL = 60
+        )
+    }
+    val yearLabel = yearDisplayLabel(yearGroup.year)
+    val songCountText = formatSongCount(yearGroup.songCount)
+
+    Card(
+        shape = itemShape,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        onClick = onOpenClick,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            HybridMosaicArtwork(
+                artworkUris = yearGroup.artworkUris,
+                contentDescription = stringResource(R.string.cd_year_artwork, yearLabel),
+                showQuickPlay = false,
+                modifier = Modifier
+                    .size(56.dp)
+                    .clip(RoundedCornerShape(14.dp)),
+                emptyContent = {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.CalendarToday,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                }
+            )
+            Spacer(Modifier.width(12.dp))
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.Center
+            ) {
+                AutoScrollingText(
+                    text = yearLabel,
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    role = ScrollingTextRole.CARD
+                )
+                AutoScrollingText(
+                    text = songCountText,
+                    style = MaterialTheme.typography.bodySmall.copy(color = MaterialTheme.colorScheme.onSurfaceVariant),
+                    role = ScrollingTextRole.CARD
+                )
+            }
+            FilledIconButton(
+                onClick = onPlayClick,
+                modifier = Modifier.size(40.dp),
+                shape = CircleShape,
+                colors = IconButtonDefaults.filledIconButtonColors(
+                    containerColor = MaterialTheme.colorScheme.secondary.copy(alpha = 0.8f),
+                    contentColor = MaterialTheme.colorScheme.onSecondary
+                )
+            ) {
+                Icon(
+                    Icons.Rounded.PlayArrow,
+                    contentDescription = stringResource(R.string.cd_play_year, yearLabel),
+                    modifier = Modifier.size(24.dp)
+                )
+            }
+        }
+    }
 }

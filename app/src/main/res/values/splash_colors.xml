@@ -2,4 +2,6 @@
 <resources>
     <color name="splash_background">#EDE9DC</color>
     <color name="splash_glyph">#0E4732</color>
+    <color name="splash_background_classic">#E7FCEB</color>
+    <color name="splash_glyph_classic">#0D4F2B</color>
 </resources>

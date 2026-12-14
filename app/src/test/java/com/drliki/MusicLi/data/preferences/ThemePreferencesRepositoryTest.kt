@@ -52,4 +52,26 @@ class ThemePreferencesRepositoryTest {
             tempDir.toFile().deleteRecursively()
         }
     }
+
+    @Test
+    fun `app icon style defaults to editorial and persists classic selection`() = runTest {
+        val tempDir = Files.createTempDirectory("app-icon-style-test")
+        try {
+            val repository = ThemePreferencesRepository(
+                dataStore = PreferenceDataStoreFactory.create(
+                    scope = backgroundScope,
+                    produceFile = { tempDir.resolve("settings.preferences_pb").toFile() }
+                )
+            )
+
+            assertEquals(AppIconStyle.EDITORIAL, repository.appIconStyleFlow.first())
+
+            repository.setAppIconStyle(AppIconStyle.CLASSIC)
+            assertEquals(AppIconStyle.CLASSIC, repository.appIconStyleFlow.first())
+
+            assertEquals(AppIconStyle.EDITORIAL, AppIconStyle.fromStorageKey("unknown"))
+        } finally {
+            tempDir.toFile().deleteRecursively()
+        }
+    }
 }

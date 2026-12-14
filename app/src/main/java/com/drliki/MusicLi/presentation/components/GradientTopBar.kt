@@ -43,6 +43,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.drliki.MusicLi.BuildConfig
 import com.drliki.MusicLi.R
+import com.drliki.MusicLi.data.preferences.AppIconStyle
+import com.drliki.MusicLi.ui.theme.LocalAppIconStyle
 import com.drliki.MusicLi.ui.theme.RoundedSans
 import com.drliki.MusicLi.ui.theme.PixelPlayerStatusBarStyle
 import androidx.compose.ui.res.stringResource
@@ -136,8 +138,13 @@ fun HomeGradientTopBar(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.padding(start = 16.dp, end = 6.dp)
             ) {
+                val topBarIconRes = if (LocalAppIconStyle.current == AppIconStyle.CLASSIC) {
+                    R.drawable.musicli_topbar_icon_classic
+                } else {
+                    R.drawable.musicli_topbar_icon
+                }
                 Image(
-                    painter = painterResource(R.drawable.musicli_topbar_icon),
+                    painter = painterResource(topBarIconRes),
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier

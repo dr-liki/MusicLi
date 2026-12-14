@@ -2,8 +2,10 @@ package com.drliki.MusicLi.data.repository
 
 import android.content.Context
 import androidx.room.InvalidationTracker
+import com.drliki.MusicLi.data.database.GenreArtworkRow
 import com.drliki.MusicLi.data.database.GenreSongCountRow
 import com.drliki.MusicLi.data.database.JellyfinDao
+import com.drliki.MusicLi.data.database.YearSongRow
 import com.drliki.MusicLi.data.database.JellyfinSongEntity
 import com.drliki.MusicLi.data.database.MusicDao
 import com.drliki.MusicLi.data.database.NavidromeDao
@@ -550,10 +552,36 @@ class MusicRepositoryImplTest {
         assertEquals(GenreParser.noGenreCharacters, noGenreCharactersSlot.captured)
     }
 
-    private fun stubGenreCounts(vararg rows: Pair<String?, Int>) {
+    private fun stubGenreCounts(
+        vararg rows: Pair<String?, Int>,
+        artworkRows: List<GenreArtworkRow> = emptyList()
+    ) {
         every {
             mockMusicDao.getGenreSongCounts(any<List<String>>(), any<Boolean>())
         } returns flowOf(rows.map { (genre, count) -> GenreSongCountRow(genre, count) })
+        every {
+            mockMusicDao.getGenreArtworkRows(any<List<String>>(), any<Boolean>())
+        } returns flowOf(artworkRows)
+    }
+
+    @Test
+    fun `getGenres enriches genres with deduplicated mosaic artwork URIs`() = runTest(testDispatcher) {
+        stubGenreCounts(
+            rows = arrayOf("Rock; Indie" to 2, "Rock" to 1),
+            artworkRows = listOf(
+                GenreArtworkRow("Rock; Indie", "art://1"),
+                GenreArtworkRow("Rock", "art://1"),
+                GenreArtworkRow("Rock", "art://2"),
+                GenreArtworkRow("Rock", "")
+            )
+        )
+
+        val result = musicRepository.getGenres().first()
+        val rock = result.single { it.id == "rock" }
+        val indie = result.single { it.id == "indie" }
+
+        assertEquals(listOf("art://1", "art://2"), rock.artworkUris)
+        assertEquals(listOf("art://1"), indie.artworkUris)
     }
 
     @Nested
@@ -572,6 +600,12 @@ class MusicRepositoryImplTest {
                 flowOf(listOf(AlbumEntity(201L, "Low Tide", "Aurora Fields", 101L, null, 3, 0L, 2021)))
             every { mockMusicDao.searchArtists("aurora", any(), any()) } returns
                 flowOf(listOf(ArtistEntity(101L, "Aurora Fields", 8, null)))
+            every { mockMusicDao.getYearSongRows(any(), any(), any()) } returns flowOf(
+                listOf(
+                    YearSongRow(id = 1L, year = 1994, albumId = 10L, duration = 200_000L, albumArtUriString = "art://1994"),
+                    YearSongRow(id = 2L, year = 2021, albumId = 20L, duration = 180_000L, albumArtUriString = "art://2021")
+                )
+            )
             every { mockPlaylistPreferencesRepository.userPlaylistsFlow } returns flowOf(
                 listOf(
                     Playlist(id = "p1", name = "Aurora mornings", songIds = listOf("1")),
@@ -625,6 +659,15 @@ class MusicRepositoryImplTest {
             assertEquals(all.filterIsInstance<SearchResultItem.ArtistItem>(), artists)
             assertEquals(listOf("p1"), playlists.map { (it as SearchResultItem.PlaylistItem).playlist.id })
             assertEquals(all.filterIsInstance<SearchResultItem.PlaylistItem>(), playlists)
+        }
+
+        @Test
+        fun `years filter returns matching release years and decade matches`() = runTest(testDispatcher) {
+            val match1994 = musicRepository.searchAll("1994", SearchFilterType.YEARS).first()
+            val match90s = musicRepository.searchAll("90s", SearchFilterType.YEARS).first()
+
+            assertEquals(listOf(1994), match1994.map { (it as SearchResultItem.YearItem).yearGroup.year })
+            assertEquals(listOf(1994), match90s.map { (it as SearchResultItem.YearItem).yearGroup.year })
         }
     }
 

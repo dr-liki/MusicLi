@@ -165,7 +165,40 @@ class SortOptionTest {
         )
     }
 
+    @Test
+    fun `years sort options resolve within YEARS list and songs include release year`() {
+        assertEquals(
+            listOf(
+                SortOption.YearNewest,
+                SortOption.YearOldest,
+                SortOption.YearSongCountDesc,
+                SortOption.YearSongCountAsc
+            ),
+            SortOption.YEARS
+        )
+        assertEquals(
+            SortOption.YearSongCountDesc,
+            SortOption.fromStorageKey(
+                rawValue = SortOption.YearSongCountDesc.storageKey,
+                allowed = SortOption.YEARS,
+                fallback = SortOption.YearNewest
+            )
+        )
+        assertEquals(
+            SortOption.YearNewest,
+            SortOption.fromStorageKey(
+                rawValue = SortOption.AlbumTitleAZ.storageKey,
+                allowed = SortOption.YEARS,
+                fallback = SortOption.YearNewest
+            )
+        )
+        assertTrue(SortOption.SONGS.containsAll(listOf(SortOption.SongReleaseYear, SortOption.SongReleaseYearAsc)))
+        assertTrue(SortOption.SONG_SECONDARY.contains(SortOption.SongReleaseYear))
+        assertEquals(SortOption.SongReleaseYear, SortOption.SongReleaseYearAsc.methodOption())
+    }
+
     private val allOptions: List<SortOption>
         get() = SortOption.SONGS + SortOption.ALBUMS + SortOption.ARTISTS +
-            SortOption.PLAYLISTS + SortOption.FOLDERS + SortOption.FOLDER_SONGS + SortOption.LIKED
+            SortOption.PLAYLISTS + SortOption.FOLDERS + SortOption.FOLDER_SONGS +
+            SortOption.LIKED + SortOption.GENRES + SortOption.YEARS
 }

@@ -68,6 +68,8 @@ import com.drliki.MusicLi.R
 import com.drliki.MusicLi.data.offline.OfflineDownload
 import com.drliki.MusicLi.data.offline.OfflineDownloadStatus
 import com.drliki.MusicLi.presentation.components.MiniPlayerHeight
+import com.drliki.MusicLi.presentation.settings.search.LocalSettingsHighlightTarget
+import com.drliki.MusicLi.presentation.settings.search.settingHighlight
 import com.drliki.MusicLi.presentation.viewmodel.CloudDownloadsViewModel
 
 @Composable
@@ -80,6 +82,7 @@ fun CloudDownloadsScreen(
     val queueingAll by viewModel.queueingAll.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var confirmDownloadAll by rememberSaveable { mutableStateOf(false) }
+    val highlightKey = LocalSettingsHighlightTarget.current?.itemKey
     val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         uri?.let(viewModel::selectExportFolder)
     }
@@ -156,7 +159,8 @@ fun CloudDownloadsScreen(
                 StorageSummaryCard(
                     usedBytes = state.usedBytes,
                     completedCount = state.completed.size,
-                    totalCount = state.totalCount
+                    totalCount = state.totalCount,
+                    modifier = Modifier.settingHighlight("item_cloud_downloads", highlightKey, shape = RoundedCornerShape(24.dp))
                 )
             }
 
@@ -284,10 +288,15 @@ private fun ExportFolderCard(
 }
 
 @Composable
-private fun StorageSummaryCard(usedBytes: Long, completedCount: Int, totalCount: Int) {
+private fun StorageSummaryCard(
+    usedBytes: Long,
+    completedCount: Int,
+    totalCount: Int,
+    modifier: Modifier = Modifier
+) {
     val context = LocalContext.current
     ElevatedCard(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(28.dp),
         colors = CardDefaults.elevatedCardColors(
             containerColor = MaterialTheme.colorScheme.primaryContainer

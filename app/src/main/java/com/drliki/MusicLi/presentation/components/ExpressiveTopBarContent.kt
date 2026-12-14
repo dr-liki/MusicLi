@@ -159,12 +159,10 @@ fun ExpressiveTopBarContent(
                     }.albumTitleMarquee(marqueeTitle)
                 )
                 if (!subtitle.isNullOrEmpty()) {
-                    Text(
+                    AutoScrollingText(
                         text = subtitle,
-                        style = MaterialTheme.typography.labelLarge,
-                        color = subtitleColor,
-                        maxLines = subtitleMaxLines,
-                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.labelLarge.copy(color = subtitleColor),
+                        role = ScrollingTextRole.FOCUS,
                         modifier = Modifier.alpha(subtitleAlpha)
                     )
                 }

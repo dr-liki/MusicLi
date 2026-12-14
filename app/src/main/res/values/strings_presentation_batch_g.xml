@@ -502,6 +502,17 @@ Backslash (\) can be used to escape character delimiters.</string>
         <item>Backup, restore, and setup events can no longer be lost during screen rotation.</item>
         <item>Spring cleaning: dead code removed, deprecated APIs migrated, and dependencies updated.</item>
     </string-array>
+    <string-array name="presentation_batch_g_changelog_v165_whats_new">
+        <item>Editorial &amp; Classic App Icon Switcher with live launcher switching, classic monochrome icon support, Home top-bar sync, and a smoother acoustic-ripple splash screen.</item>
+        <item>New Years Library tab &amp; Search filter with mosaic year cards, Grid/List modes, optional Decade grouping, release-year song sorting, and album-grouped Year detail screens.</item>
+        <item>Play Next queue modes: choose between inserting strictly after the current track or queuing Play Next picks sequentially, with inline mode switchers inside Song Info, Discover, Queue Tools, and selection sheets.</item>
+        <item>Enhanced Genre cards with Mosaic, Tonal, and Classic styles, deduplicated album-art collages, persisted Genre detail sort &amp; Asc/Desc direction, and album art beside Title-sorted genre songs.</item>
+        <item>Independent Top &amp; Bottom Discover carousel gradient overlays with custom tint &amp; strength controls, reorganized Settings hub, and smart case-by-case scrolling marquee text.</item>
+    </string-array>
+    <string-array name="presentation_batch_g_changelog_v165_improvements">
+        <item>Reorganized main Settings categories, Home navigation customization, and highlight-on-search navigation across subscreens.</item>
+        <item>Kept focused title marquee scrolling smoothly even while playback is paused across the Full Player and Song Info sheets.</item>
+    </string-array>
     <string-array name="presentation_batch_g_changelog_v160_whats_new">
         <item>Musicolet-style Multi-Queue playback (Room DB v10): separate persistent queues per Folder, Album, Artist, Playlist, Genre, Mixes, Search, Explore, Navidrome &amp; Jellyfin—each restoring its exact track, position, shuffle, repeat, and optional per-queue playback speed.</item>
         <item>Added Pin &amp; Lock queue protections, Rename, Duplicate, Split Queue at Track, Copy/Move/Merge, Sort/Reverse/Deduplicate, Finish Auto-Advance Chains, and PLAYBACK_QUEUES Backup &amp; Restore (schema v7).</item>

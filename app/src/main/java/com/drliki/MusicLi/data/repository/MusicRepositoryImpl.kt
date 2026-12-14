@@ -41,6 +41,7 @@ import com.drliki.MusicLi.data.model.SearchResultItem
 import com.drliki.MusicLi.data.model.SortOption
 import com.drliki.MusicLi.data.model.FolderSource
 import com.drliki.MusicLi.data.model.StorageFilter
+import com.drliki.MusicLi.data.model.YearGroup
 import com.drliki.MusicLi.data.preferences.PlaylistPreferencesRepository
 import com.drliki.MusicLi.data.preferences.UserPreferencesRepository
 import com.drliki.MusicLi.data.stats.PlaybackStatsRepository
@@ -668,22 +669,85 @@ class MusicRepositoryImpl @Inject constructor(
         fun playlists() = flow {
             emit(searchPlaylists(query).map { SearchResultItem.PlaylistItem(it) })
         }
+        fun years() = searchYears(query).map { results -> results.map { SearchResultItem.YearItem(it) } }
 
         return when (filterType) {
-            SearchFilterType.ALL -> combine(songs(), albums(), artists(), playlists()) { songs, albums, artists, playlists ->
+            SearchFilterType.ALL -> combine(songs(), albums(), artists(), playlists(), years()) { songs, albums, artists, playlists, years ->
                 buildList {
                     addAll(songs)
                     addAll(albums)
                     addAll(artists)
                     addAll(playlists)
+                    addAll(years)
                 }
             }
             SearchFilterType.SONGS -> songs()
             SearchFilterType.ALBUMS -> albums()
             SearchFilterType.ARTISTS -> artists()
             SearchFilterType.PLAYLISTS -> playlists()
+            SearchFilterType.YEARS -> years()
             SearchFilterType.LYRICS -> searchSongsByLyrics(query)
         }.flowOn(Dispatchers.Default)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    override fun getYearsFlow(storageFilter: StorageFilter): Flow<List<YearGroup>> {
+        return combine(
+            userPreferencesRepository.allowedDirectoriesFlow,
+            userPreferencesRepository.blockedDirectoriesFlow
+        ) { allowedDirs, blockedDirs ->
+            allowedDirs to blockedDirs
+        }.flatMapLatest { (allowedDirs, blockedDirs) ->
+            val (allowedParentDirs, applyFilter) = computeAllowedDirs(allowedDirs, blockedDirs)
+            musicDao.getYearSongRows(
+                allowedParentDirs = allowedParentDirs,
+                applyDirectoryFilter = applyFilter,
+                filterMode = storageFilter.toFilterMode()
+            )
+                .map(::aggregateYearGroups)
+                .distinctUntilChanged()
+        }.conflate().flowOn(Dispatchers.IO)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    override fun getSongsForYear(year: Int, storageFilter: StorageFilter): Flow<List<Song>> {
+        return combine(
+            userPreferencesRepository.allowedDirectoriesFlow,
+            userPreferencesRepository.blockedDirectoriesFlow
+        ) { allowedDirs, blockedDirs ->
+            allowedDirs to blockedDirs
+        }.flatMapLatest { (allowedDirs, blockedDirs) ->
+            val (allowedParentDirs, applyFilter) = computeAllowedDirs(allowedDirs, blockedDirs)
+            musicDao.getSongsForYear(
+                year = year,
+                allowedParentDirs = allowedParentDirs,
+                applyDirectoryFilter = applyFilter,
+                filterMode = storageFilter.toFilterMode()
+            )
+                .map { entities -> entities.map { it.toSong() } }
+                .distinctUntilChanged()
+        }.conflate().flowOn(Dispatchers.IO)
+    }
+
+    override fun searchYears(query: String): Flow<List<YearGroup>> {
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) return flowOf(emptyList())
+        return getYearsFlow(StorageFilter.ALL).map { years ->
+            years.filter { matchesYearSearchQuery(it, trimmed) }
+        }.flowOn(Dispatchers.Default)
+    }
+
+    private fun matchesYearSearchQuery(group: YearGroup, trimmedQuery: String): Boolean {
+        if (group.isUnknownYear) {
+            return "unknown year".contains(trimmedQuery, ignoreCase = true) ||
+                "undated".contains(trimmedQuery, ignoreCase = true)
+        }
+        val yearStr = group.year.toString()
+        val decadeStr = "${group.decade}s"
+        val shortDecadeStr = "${(group.decade % 100).toString().padStart(2, '0')}s"
+        return yearStr.contains(trimmedQuery, ignoreCase = true) ||
+            decadeStr.contains(trimmedQuery, ignoreCase = true) ||
+            shortDecadeStr.equals(trimmedQuery, ignoreCase = true)
     }
 
     override suspend fun addSearchHistoryItem(query: String) {
@@ -1049,16 +1113,20 @@ class MusicRepositoryImpl @Inject constructor(
         ) { allowedDirs, blockedDirs ->
             allowedDirs to blockedDirs
         }.flatMapLatest { (allowedDirs, blockedDirs) ->
-            flow {
-                val (allowedParentDirs, applyDirectoryFilter) =
-                    computeAllowedDirs(allowedDirs, blockedDirs)
-                emit(
-                    musicDao.getGenreSongCounts(
-                        allowedParentDirs = allowedParentDirs,
-                        applyDirectoryFilter = applyDirectoryFilter
-                    ).map(::buildGenres)
+            val (allowedParentDirs, applyDirectoryFilter) =
+                computeAllowedDirs(allowedDirs, blockedDirs)
+            combine(
+                musicDao.getGenreSongCounts(
+                    allowedParentDirs = allowedParentDirs,
+                    applyDirectoryFilter = applyDirectoryFilter
+                ),
+                musicDao.getGenreArtworkRows(
+                    allowedParentDirs = allowedParentDirs,
+                    applyDirectoryFilter = applyDirectoryFilter
                 )
-            }.flatMapLatest { it }
+            ) { countRows, artworkRows ->
+                buildGenres(countRows, collectGenreArtworkMap(artworkRows))
+            }
         }.conflate().flowOn(Dispatchers.IO)
     }
 
@@ -1066,7 +1134,10 @@ class MusicRepositoryImpl @Inject constructor(
      * Turns per-value song counts into one [Genre] per split genre, sorted by name with Unknown
      * last. A song tagged "House; Electronic" counts towards both House and Electronic.
      */
-    private fun buildGenres(rows: List<GenreSongCountRow>): List<Genre> {
+    private fun buildGenres(
+        rows: List<GenreSongCountRow>,
+        artworkMap: Map<String, List<String>> = emptyMap()
+    ): List<Genre> {
         val songCounts = LinkedHashMap<String, Int>()
         // Spellings seen per genre key with their song counts; the most used one names the genre.
         val spellings = HashMap<String, LinkedHashMap<String, Int>>()
@@ -1086,11 +1157,17 @@ class MusicRepositoryImpl @Inject constructor(
 
         val knownGenres = songCounts.map { (key, songCount) ->
             val name = spellings.getValue(key).maxBy { it.value }.key
-            buildGenre(name).copy(songCount = songCount)
+            buildGenre(name).copy(
+                songCount = songCount,
+                artworkUris = artworkMap[key].orEmpty()
+            )
         }.sortedBy { it.name.lowercase(Locale.ROOT) }
 
         return if (unknownSongCount > 0) {
-            knownGenres + buildGenre(UNKNOWN_GENRE_NAME).copy(songCount = unknownSongCount)
+            knownGenres + buildGenre(UNKNOWN_GENRE_NAME).copy(
+                songCount = unknownSongCount,
+                artworkUris = artworkMap[UNKNOWN_GENRE_ID].orEmpty()
+            )
         } else {
             knownGenres
         }

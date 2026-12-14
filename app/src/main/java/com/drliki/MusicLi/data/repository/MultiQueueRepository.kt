@@ -630,12 +630,13 @@ class MultiQueueRepository @Inject constructor(
         songsToAdd: List<Song>,
         playNext: Boolean,
         bypassTargetLock: Boolean = false,
+        insertOffset: Int = 0,
     ): MutationOutcome {
         if (songsToAdd.isEmpty()) return MutationOutcome.NotFound
         return mutateQueueSongs(targetQueueId, bypassLock = bypassTargetLock) { target ->
             val active = target.songs.toMutableList()
             val insertIndex = if (playNext && active.isNotEmpty()) {
-                (target.summary.safeCurrentIndex + 1).coerceIn(0, active.size)
+                (target.summary.safeCurrentIndex + 1 + insertOffset.coerceAtLeast(0)).coerceIn(0, active.size)
             } else {
                 active.size
             }
@@ -664,6 +665,7 @@ class MultiQueueRepository @Inject constructor(
         playNext: Boolean,
         bypassSourceLock: Boolean = false,
         bypassTargetLock: Boolean = false,
+        insertOffset: Int = 0,
     ): MutationOutcome {
         val sourceDetail = getQueueDetail(sourceQueueId) ?: return MutationOutcome.NotFound
         val targetEntity = getQueueSummary(targetQueueId) ?: return MutationOutcome.NotFound
@@ -683,6 +685,7 @@ class MultiQueueRepository @Inject constructor(
             songsToAdd = selectedSongs,
             playNext = playNext,
             bypassTargetLock = bypassTargetLock,
+            insertOffset = insertOffset,
         )
         if (targetResult !is MutationOutcome.Success) return targetResult
 

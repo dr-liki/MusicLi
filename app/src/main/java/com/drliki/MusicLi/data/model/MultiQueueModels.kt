@@ -17,6 +17,7 @@ enum class QueueSourceType(val storageKey: String, val displayLabel: String) {
     ARTIST("artist", "Artist"),
     PLAYLIST("playlist", "Playlist"),
     GENRE("genre", "Genre"),
+    YEAR("year", "Year"),
     MIX("mix", "Mix"),
     EXPLORE("explore", "Explore"),
     JELLYFIN("jellyfin", "Jellyfin"),
@@ -210,6 +211,8 @@ object QueueKey {
 
     fun genre(genreId: String): String = "genre:${genreId.trim().lowercase()}"
 
+    fun year(year: Int): String = "year:$year"
+
     fun mixDaily(): String = "mix:daily_mix"
     fun mixRising(): String = "mix:rising_this_week"
     fun mixRediscover(): String = "mix:rediscover_favorites"
@@ -271,6 +274,17 @@ object QueueKey {
             sourceType = QueueSourceType.GENRE,
             contextRef = genreId,
         )
+
+    fun yearDescriptor(year: Int, displayName: String? = null): QueueContextDescriptor {
+        val label = displayName?.takeIf { it.isNotBlank() }
+            ?: if (year > 0) year.toString() else "Unknown Year"
+        return QueueContextDescriptor(
+            queueId = year(year),
+            title = label,
+            sourceType = QueueSourceType.YEAR,
+            contextRef = year.toString(),
+        )
+    }
 
     fun exploreDescriptor(label: String = "Explore"): QueueContextDescriptor =
         QueueContextDescriptor(

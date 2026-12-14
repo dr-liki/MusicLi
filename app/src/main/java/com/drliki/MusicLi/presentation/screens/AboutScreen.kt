@@ -112,6 +112,8 @@ import com.drliki.MusicLi.presentation.components.MiniPlayerHeight
 import com.drliki.MusicLi.presentation.components.SmartImage
 import com.drliki.MusicLi.presentation.navigation.Screen
 import com.drliki.MusicLi.presentation.navigation.navigateSafely
+import com.drliki.MusicLi.presentation.settings.search.LocalSettingsHighlightTarget
+import com.drliki.MusicLi.presentation.settings.search.settingHighlight
 import com.drliki.MusicLi.presentation.viewmodel.PlayerViewModel
 import kotlinx.coroutines.launch
 import racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape
@@ -190,6 +192,7 @@ fun AboutScreen(
     onNavigationIconClick: () -> Unit,
 ) {
     val context = LocalContext.current
+    val highlightKey = LocalSettingsHighlightTarget.current?.itemKey
     val versionName: String = try {
         val packageInfo = context.packageManager.getPackageInfo(context.packageName, 0)
         packageInfo.versionName ?: "N/A"
@@ -217,7 +220,7 @@ fun AboutScreen(
             title = stringResource(R.string.about_licenses_title),
             subtitle = stringResource(R.string.about_licenses_subtitle),
             icon = rememberVectorPainter(Icons.Rounded.Balance),
-            onClick = { navController.navigateSafely(Screen.Licenses.route) },
+            onClick = { navController.navigateSafely(Screen.Licenses.createRoute()) },
         ),
     )
 
@@ -335,7 +338,8 @@ fun AboutScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp)
-                        .padding(top = 8.dp),
+                        .padding(top = 8.dp)
+                        .settingHighlight("item_about_app", highlightKey, shape = CircleShape),
                 )
             }
 
@@ -463,8 +467,16 @@ private fun AboutHeroCard(
                         shape = CircleShape,
                         color = MaterialTheme.colorScheme.primaryContainer,
                     ) {
+                        val monochromeIconRes = if (
+                            com.drliki.MusicLi.ui.theme.LocalAppIconStyle.current ==
+                                com.drliki.MusicLi.data.preferences.AppIconStyle.CLASSIC
+                        ) {
+                            R.drawable.pixelplayer_base_monochrome_classic
+                        } else {
+                            R.drawable.pixelplayer_base_monochrome
+                        }
                         Icon(
-                            painter = painterResource(R.drawable.pixelplayer_base_monochrome),
+                            painter = painterResource(monochromeIconRes),
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.onPrimaryContainer,
                             modifier = Modifier.padding(10.dp).size(28.dp),

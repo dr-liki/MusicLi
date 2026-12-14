@@ -63,6 +63,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -85,6 +86,8 @@ import com.drliki.MusicLi.data.explore.ExploreDownloadItem
 import com.drliki.MusicLi.data.explore.ExploreDownloadStatus
 import com.drliki.MusicLi.data.explore.ExploreEndpointKind
 import com.drliki.MusicLi.presentation.components.MiniPlayerHeight
+import com.drliki.MusicLi.presentation.settings.search.LocalSettingsHighlightTarget
+import com.drliki.MusicLi.presentation.settings.search.settingHighlight
 import com.drliki.MusicLi.presentation.viewmodel.ExploreViewModel
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
@@ -101,6 +104,13 @@ fun ExploreDownloadsScreen(
     val context = LocalContext.current
     var showOptionsSheet by remember { mutableStateOf(false) }
     var showApiUrlDialog by remember { mutableStateOf(false) }
+    val highlightKey = LocalSettingsHighlightTarget.current?.itemKey
+
+    LaunchedEffect(highlightKey) {
+        if (!highlightKey.isNullOrBlank() && highlightKey.startsWith("item_explore_") && highlightKey != "item_explore_downloads") {
+            showOptionsSheet = true
+        }
+    }
 
     val folderLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocumentTree()
@@ -174,7 +184,9 @@ fun ExploreDownloadsScreen(
                     colors = CardDefaults.elevatedCardColors(
                         containerColor = MaterialTheme.colorScheme.surfaceContainer,
                     ),
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .settingHighlight("item_explore_downloads", highlightKey, shape = RoundedCornerShape(20.dp))
+                        .fillMaxWidth(),
                 ) {
                     Row(
                         modifier = Modifier.padding(18.dp),
@@ -316,6 +328,7 @@ fun ExploreDownloadsScreen(
                     text = stringResource(R.string.setcat_explore_stream_quality_label),
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.settingHighlight("item_explore_stream_quality", highlightKey)
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(320, 160, 96).forEach { kbps ->
@@ -331,6 +344,7 @@ fun ExploreDownloadsScreen(
                     text = stringResource(R.string.setcat_explore_quality_label),
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.settingHighlight("item_explore_download_quality", highlightKey)
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(320, 160, 96).forEach { kbps ->
@@ -361,6 +375,7 @@ fun ExploreDownloadsScreen(
                         }
                     },
                     modifier = Modifier
+                        .settingHighlight("item_explore_folder", highlightKey)
                         .clip(RoundedCornerShape(14.dp))
                         .clickable { folderLauncher.launch(null) },
                 )
@@ -376,6 +391,7 @@ fun ExploreDownloadsScreen(
                         )
                     },
                     modifier = Modifier
+                        .settingHighlight("item_explore_subfolders", highlightKey)
                         .clip(RoundedCornerShape(14.dp))
                         .clickable { viewModel.setDownloadSubfolders(!optionsState.downloadSubfolders) },
                 )
@@ -391,6 +407,7 @@ fun ExploreDownloadsScreen(
                         )
                     },
                     modifier = Modifier
+                        .settingHighlight("item_explore_lyrics", highlightKey)
                         .clip(RoundedCornerShape(14.dp))
                         .clickable { viewModel.setDownloadLyrics(!optionsState.downloadLyrics) },
                 )
@@ -406,6 +423,7 @@ fun ExploreDownloadsScreen(
                         )
                     },
                     modifier = Modifier
+                        .settingHighlight("item_explore_language_genre", highlightKey)
                         .clip(RoundedCornerShape(14.dp))
                         .clickable {
                             viewModel.setDownloadLanguageAsGenre(!optionsState.downloadLanguageAsGenre)
@@ -435,6 +453,7 @@ fun ExploreDownloadsScreen(
                         )
                     },
                     modifier = Modifier
+                        .settingHighlight("item_explore_mirror_fallback", highlightKey)
                         .clip(RoundedCornerShape(14.dp))
                         .clickable { viewModel.setAllowMirrorFallback(!optionsState.allowMirrorFallback) },
                 )
@@ -477,6 +496,7 @@ fun ExploreDownloadsScreen(
                         }
                     },
                     modifier = Modifier
+                        .settingHighlight("item_explore_api_url", highlightKey)
                         .clip(RoundedCornerShape(14.dp))
                         .clickable { showApiUrlDialog = true },
                 )

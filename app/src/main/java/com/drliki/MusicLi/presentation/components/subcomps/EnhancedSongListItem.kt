@@ -390,30 +390,30 @@ fun EnhancedSongListItem(
                     modifier = Modifier
                         .weight(1f)
                 ) {
-                    if (isHighlighted && !isSelectionMode) {
-                        AutoScrollingText(
-                            text = song.title,
-                            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
-                            gradientEdgeColor = containerColor,
-                        )
-
+                    val textRole = if (isHighlighted && !isSelectionMode) {
+                        com.drliki.MusicLi.presentation.components.ScrollingTextRole.FOCUS
                     } else {
-                        Text(
-                            text = song.title,
-                            style = MaterialTheme.typography.bodyLarge,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            color = contentColor,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        com.drliki.MusicLi.presentation.components.ScrollingTextRole.LIST_ROW
                     }
+                    com.drliki.MusicLi.presentation.components.AutoScrollingText(
+                        text = song.title,
+                        style = MaterialTheme.typography.bodyLarge.copy(
+                            fontWeight = FontWeight.SemiBold,
+                            color = contentColor
+                        ),
+                        gradientEdgeColor = containerColor,
+                        canScroll = !isSelectionMode,
+                        role = textRole
+                    )
                     Spacer(modifier = Modifier.height(4.dp))
-                    Text(
+                    com.drliki.MusicLi.presentation.components.AutoScrollingText(
                         text = song.displayArtist,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = contentColor.copy(alpha = 0.7f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        style = MaterialTheme.typography.bodyMedium.copy(
+                            color = contentColor.copy(alpha = 0.7f)
+                        ),
+                        gradientEdgeColor = containerColor,
+                        canScroll = !isSelectionMode,
+                        role = textRole
                     )
                 }
                 

@@ -3,8 +3,11 @@ package com.drliki.MusicLi.presentation.viewmodel
 import androidx.lifecycle.SavedStateHandle
 import com.drliki.MusicLi.MainCoroutineExtension
 import com.drliki.MusicLi.data.model.Genre
+import com.drliki.MusicLi.data.model.Song
+import com.drliki.MusicLi.data.preferences.UserPreferencesRepository
 import com.drliki.MusicLi.data.repository.MusicRepository
 import com.drliki.MusicLi.di.DispatcherProvider
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
@@ -43,6 +46,11 @@ class GenreDetailViewModelTest {
         every { getGenres() } returns flowOf(libraryGenres)
         every { getMusicByGenre(any()) } returns flowOf(emptyList())
         every { getArtists(any()) } returns flowOf(emptyList())
+    }
+
+    private val userPreferencesRepository = mockk<UserPreferencesRepository>(relaxed = true) {
+        every { genreDetailSortOptionFlow } returns flowOf(SortOption.ARTIST.name)
+        every { genreDetailSortAscendingFlow } returns flowOf(true)
     }
 
     @Test
@@ -96,8 +104,50 @@ class GenreDetailViewModelTest {
         verify { musicRepository.getMusicByGenre("Unknown") }
     }
 
+    @Test
+    fun `persisted sort option and direction are restored on load and title flat rows show album art`() = runTest {
+        every { userPreferencesRepository.genreDetailSortOptionFlow } returns flowOf(SortOption.TITLE.name)
+        every { userPreferencesRepository.genreDetailSortAscendingFlow } returns flowOf(false)
+        every { musicRepository.getMusicByGenre("Alternative") } returns flowOf(
+            listOf(
+                Song.emptySong().copy(id = "1", title = "alpha", artist = "B", album = "X"),
+                Song.emptySong().copy(id = "2", title = "Zulu", artist = "A", album = "Y")
+            )
+        )
+
+        val viewModel = createViewModel("alternative")
+        val state = viewModel.uiState.value
+
+        assertEquals(SortOption.TITLE, state.sortOption)
+        assertEquals(false, state.isAscending)
+        assertEquals(listOf("2", "1"), state.sortedSongs.map { it.id })
+        val songItems = state.flattenedItems.filterIsInstance<GenreDetailListItem.SongItem>()
+        assertEquals(listOf(true, true), songItems.map { it.showAlbumArt })
+    }
+
+    @Test
+    fun `updating sort option and direction persists both choices`() = runTest {
+        every { musicRepository.getMusicByGenre("Indie Rock") } returns flowOf(
+            listOf(
+                Song.emptySong().copy(id = "1", title = "A", artist = "Alpha", album = "Zulu Album"),
+                Song.emptySong().copy(id = "2", title = "B", artist = "Beta", album = "alpha Album")
+            )
+        )
+
+        val viewModel = createViewModel("indie_rock")
+        viewModel.updateSortOption(SortOption.ALBUM)
+        viewModel.toggleSortDirection()
+
+        assertEquals(SortOption.ALBUM, viewModel.uiState.value.sortOption)
+        assertEquals(false, viewModel.uiState.value.isAscending)
+        assertEquals(listOf("1", "2"), viewModel.uiState.value.sortedSongs.map { it.id })
+        coVerify { userPreferencesRepository.setGenreDetailSortOption(SortOption.ALBUM.name) }
+        coVerify { userPreferencesRepository.setGenreDetailSortAscending(false) }
+    }
+
     private fun createViewModel(genreArgument: String) = GenreDetailViewModel(
         musicRepository = musicRepository,
+        userPreferencesRepository = userPreferencesRepository,
         savedStateHandle = SavedStateHandle(
             mapOf("genreId" to URLEncoder.encode(genreArgument, "UTF-8"))
         ),

@@ -28,7 +28,10 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.core.view.WindowCompat
+import com.drliki.MusicLi.data.preferences.AppIconStyle
 import com.drliki.MusicLi.data.preferences.InterfaceAppearance
+import com.drliki.MusicLi.data.preferences.PlayNextMode
+import com.drliki.MusicLi.data.preferences.ScrollingTextConfig
 import com.drliki.MusicLi.data.preferences.ThemePreset
 import com.drliki.MusicLi.presentation.viewmodel.ColorSchemePair
 import androidx.core.graphics.ColorUtils
@@ -36,6 +39,9 @@ import androidx.core.graphics.ColorUtils
 val LocalPixelPlayerDarkTheme = staticCompositionLocalOf { false }
 val LocalPixelPlayerAmoledTheme = staticCompositionLocalOf { false }
 val LocalShowScrollbar = staticCompositionLocalOf { true }
+val LocalAppIconStyle = staticCompositionLocalOf { AppIconStyle.default }
+val LocalScrollingTextConfig = staticCompositionLocalOf { ScrollingTextConfig() }
+val LocalPlayNextMode = staticCompositionLocalOf { PlayNextMode.default }
 internal val LocalUseSystemFont = staticCompositionLocalOf { false }
 
 private tailrec fun Context.findActivity(): Activity? = when (this) {
@@ -166,6 +172,9 @@ fun PixelPlayerTheme(
     colorSchemePairOverride: ColorSchemePair? = null,
     themePreset: String = ThemePreset.DEFAULT,
     interfaceAppearance: InterfaceAppearance = InterfaceAppearance(),
+    appIconStyle: AppIconStyle = AppIconStyle.default,
+    scrollingTextConfig: ScrollingTextConfig = ScrollingTextConfig(),
+    playNextMode: PlayNextMode = PlayNextMode.default,
     content: @Composable () -> Unit
 ) {
     val context = LocalContext.current
@@ -212,7 +221,10 @@ fun PixelPlayerTheme(
         LocalDensity provides interfaceDensity,
         LocalUseSystemFont provides interfaceAppearance.useSystemFont,
         LocalPixelPlayerDarkTheme provides (darkTheme || isAmoled),
-        LocalPixelPlayerAmoledTheme provides isAmoled
+        LocalPixelPlayerAmoledTheme provides isAmoled,
+        LocalAppIconStyle provides appIconStyle,
+        LocalScrollingTextConfig provides scrollingTextConfig,
+        LocalPlayNextMode provides playNextMode
     ) {
         MaterialTheme(
             colorScheme = finalColorScheme,

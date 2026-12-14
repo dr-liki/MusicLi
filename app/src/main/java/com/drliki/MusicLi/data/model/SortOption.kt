@@ -120,6 +120,22 @@ sealed class SortOption(
         methodKey = "song_duration",
         direction = SortDirection.Ascending
     )
+    object SongReleaseYear : SortOption(
+        storageKey = "song_release_year",
+        displayName = "Release Year (Newest)",
+        methodLabel = "Release Year",
+        methodLabelRes = R.string.sort_method_release_year,
+        methodKey = "song_release_year",
+        direction = SortDirection.Descending
+    )
+    object SongReleaseYearAsc : SortOption(
+        storageKey = "song_release_year_asc",
+        displayName = "Release Year (Oldest)",
+        methodLabel = "Release Year",
+        methodLabelRes = R.string.sort_method_release_year,
+        methodKey = "song_release_year",
+        direction = SortDirection.Ascending
+    )
 
     object AlbumTitleAZ : SortOption(
         storageKey = "album_title_az",
@@ -536,6 +552,39 @@ sealed class SortOption(
         direction = SortDirection.Ascending
     )
 
+    object YearNewest : SortOption(
+        storageKey = "year_newest",
+        displayName = "Newest First",
+        methodLabel = "Year",
+        methodLabelRes = R.string.sort_method_year,
+        methodKey = "year_value",
+        direction = SortDirection.Descending
+    )
+    object YearOldest : SortOption(
+        storageKey = "year_oldest",
+        displayName = "Oldest First",
+        methodLabel = "Year",
+        methodLabelRes = R.string.sort_method_year,
+        methodKey = "year_value",
+        direction = SortDirection.Ascending
+    )
+    object YearSongCountDesc : SortOption(
+        storageKey = "year_song_count_desc",
+        displayName = "Most Songs",
+        methodLabel = "Song Count",
+        methodLabelRes = R.string.sort_method_song_count,
+        methodKey = "year_song_count",
+        direction = SortDirection.Descending
+    )
+    object YearSongCountAsc : SortOption(
+        storageKey = "year_song_count_asc",
+        displayName = "Fewest Songs",
+        methodLabel = "Song Count",
+        methodLabelRes = R.string.sort_method_song_count,
+        methodKey = "year_song_count",
+        direction = SortDirection.Ascending
+    )
+
     val canFlipDirection: Boolean
         get() = direction != null && flipDirection().storageKey != storageKey
 
@@ -579,7 +628,9 @@ sealed class SortOption(
                 SongDateModified,
                 SongDateModifiedAsc,
                 SongDuration,
-                SongDurationAsc
+                SongDurationAsc,
+                SongReleaseYear,
+                SongReleaseYearAsc
             )
         }
 
@@ -671,8 +722,17 @@ sealed class SortOption(
             )
         }
 
+        val YEARS: List<SortOption> by lazy {
+            listOf(
+                YearNewest,
+                YearOldest,
+                YearSongCountDesc,
+                YearSongCountAsc
+            )
+        }
+
         private val ALL: List<SortOption> by lazy {
-            SONGS + ALBUMS + ARTISTS + PLAYLISTS + FOLDERS + FOLDER_SONGS + LIKED + GENRES
+            SONGS + ALBUMS + ARTISTS + PLAYLISTS + FOLDERS + FOLDER_SONGS + LIKED + GENRES + YEARS
         }
 
         private val defaultOptionByMethodKey: Map<String, SortOption> by lazy {

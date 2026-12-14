@@ -1052,6 +1052,7 @@ fun QueueToolsBottomSheet(
     onDeduplicate: () -> Unit,
     onClearPlayed: () -> Unit,
     onSplitRemaining: (() -> Unit)? = null,
+    onSelectPlayNextMode: ((com.drliki.MusicLi.data.preferences.PlayNextMode) -> Unit)? = null,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -1118,6 +1119,15 @@ fun QueueToolsBottomSheet(
                         onDismiss()
                     }
                 )
+
+                if (onSelectPlayNextMode != null) {
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+                    com.drliki.MusicLi.presentation.components.PlayNextInlineModeStrip(
+                        selectedMode = com.drliki.MusicLi.ui.theme.LocalPlayNextMode.current,
+                        onSelectMode = onSelectPlayNextMode,
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)
+                    )
+                }
 
                 HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
 

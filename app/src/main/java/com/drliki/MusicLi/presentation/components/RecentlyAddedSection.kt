@@ -170,21 +170,21 @@ private fun RecentlyAddedSongCard(
                     .clip(RoundedCornerShape(12.dp))
             )
             Spacer(modifier = Modifier.height(8.dp))
-            Text(
+            AutoScrollingText(
                 text = song.title,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
-                color = titleColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                style = MaterialTheme.typography.titleSmall.copy(
+                    fontWeight = FontWeight.SemiBold,
+                    color = titleColor
+                ),
+                role = ScrollingTextRole.CARD,
+                gradientWidth = 12.dp
             )
             Spacer(modifier = Modifier.height(2.dp))
-            Text(
+            AutoScrollingText(
                 text = song.displayArtist,
-                style = MaterialTheme.typography.bodySmall,
-                color = artistColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                style = MaterialTheme.typography.bodySmall.copy(color = artistColor),
+                role = ScrollingTextRole.CARD,
+                gradientWidth = 12.dp
             )
         }
     }

@@ -427,7 +427,7 @@
     <string name="setcat_finish_all_songs">Continue with All Songs</string>
     <string name="setcat_finish_all_songs_desc">Resume or start your All Songs library queue when this queue finishes</string>
     <string name="setcat_queues_nav_mode_label">Saved Queues display mode</string>
-    <string name="setcat_queues_nav_mode_desc">Choose how Saved Queues opens from the navigation drawer and rail</string>
+    <string name="setcat_queues_nav_mode_desc">Choose how Saved Queues opens from the navigation rail</string>
     <string name="setcat_queues_nav_dedicated">Dedicated screen (Default)</string>
     <string name="setcat_queues_nav_dedicated_desc">Open a full Saved Queues screen with a two-pane preview on large displays</string>
     <string name="setcat_queues_nav_modal">Modal bottom sheet</string>

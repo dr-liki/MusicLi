@@ -66,6 +66,8 @@ import com.drliki.MusicLi.data.preferences.AlbumArtColorAccuracy
 import com.drliki.MusicLi.data.preferences.AlbumArtPaletteStyle
 import com.drliki.MusicLi.presentation.components.MiniPlayerHeight
 import com.drliki.MusicLi.presentation.components.rememberSyncedSliderState
+import com.drliki.MusicLi.presentation.settings.search.LocalSettingsHighlightTarget
+import com.drliki.MusicLi.presentation.settings.search.settingHighlight
 import com.drliki.MusicLi.presentation.viewmodel.ColorSchemePair
 import com.drliki.MusicLi.presentation.viewmodel.PlayerViewModel
 import com.drliki.MusicLi.presentation.viewmodel.SettingsViewModel
@@ -164,6 +166,7 @@ fun PaletteStyleSettingsScreen(
     } ?: styleSchemes[pendingStyle] ?: albumScheme
     val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val contentBottomPadding = bottomInset + if (isMiniPlayerVisible) MiniPlayerHeight + 12.dp else 16.dp
+    val highlightKey = LocalSettingsHighlightTarget.current?.itemKey
 
     Scaffold(
         containerColor = previewScheme.background,
@@ -199,7 +202,9 @@ fun PaletteStyleSettingsScreen(
             Surface(
                 color = previewScheme.surfaceContainer,
                 shape = RoundedCornerShape(34.dp),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .settingHighlight("item_appearance_palette_style", highlightKey, shape = RoundedCornerShape(34.dp))
+                    .fillMaxWidth()
             ) {
                 Column(
                     modifier = Modifier

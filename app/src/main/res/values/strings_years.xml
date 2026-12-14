@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="library_tab_years">Years</string>
+    <string name="lib_empty_years_title">No years found</string>
+    <string name="lib_empty_years_subtitle">Songs with release year tags will appear here.</string>
+    <string name="year_unknown">Unknown Year</string>
+    <string name="years_decade_other">Undated</string>
+    <string name="years_decade_format">%ds</string>
+    <string name="years_group_by_decade">Group by decade</string>
+    <string name="years_grid_columns">Columns</string>
+    <string name="years_grid_columns_option">%d</string>
+    <string name="cd_year_artwork">Artwork for %s</string>
+    <string name="cd_play_year">Play %s</string>
+    <string name="year_detail_error_invalid">Invalid release year.</string>
+    <string name="year_detail_hero_unknown">Unknown Year</string>
+    <string name="year_detail_subtitle_template">%1$d • %2$s</string>
+</resources>

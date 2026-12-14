@@ -69,7 +69,7 @@ Provides the primary Jetpack Compose UI component library for MusicLi (`com.drli
 - `[WavyArcSlider.kt:WavyArcSlider]`, `[WavyArcSlider.kt:wavyArcHapticStep]` - Public circular wavy arc slider and `internal` haptic step helper.
 - `[SyncedSliderState.kt:rememberSyncedSliderState]` - `@Composable fun rememberSyncedSliderState(value: Float, @IntRange(from = 0) steps: Int = 0, valueRange: ClosedFloatingPointRange<Float> = 0f..1f): SliderState`.
 - `[ExpressiveScrollBar.kt:animatedScrollbarInset]`, `[ExpressiveScrollBar.kt:ExpressiveScrollBar]` - Fast-scrollbar overlay supporting `LazyListState` and `LazyGridState`.
-- `[ExpressiveScrollBarLabelResolvers.kt:songFastScrollLabel]`, `[ExpressiveScrollBarLabelResolvers.kt:albumFastScrollLabel]`, `[ExpressiveScrollBarLabelResolvers.kt:artistFastScrollLabel]`, `[ExpressiveScrollBarLabelResolvers.kt:playlistFastScrollLabel]` - `internal` fast-scroll glyph resolvers.
+- `[ExpressiveScrollBarLabelResolvers.kt:songFastScrollLabel]`, `[ExpressiveScrollBarLabelResolvers.kt:albumFastScrollLabel]`, `[ExpressiveScrollBarLabelResolvers.kt:artistFastScrollLabel]`, `[ExpressiveScrollBarLabelResolvers.kt:playlistFastScrollLabel]`, `[ExpressiveScrollBarLabelResolvers.kt:yearFastScrollLabel]` - `internal` fast-scroll glyph resolvers.
 - `[ExpressiveScrollBarMetrics.kt:AxisObservationTracker]`, `[ExpressiveScrollBarMetrics.kt:resolveDragTargetIndex]`, `[ExpressiveScrollBarMetrics.kt:extractFastScrollGlyph]`, `[ExpressiveScrollBarMetrics.kt:medianOrNull]` - `internal` axis observation tracker (`resetIfNeeded`, `observeRepresentativeSample`, `observeItemSize`, `observeStride`, `representativeStridePx`, `representativeItemSizePx`, `distanceBeforeIndex`, `itemSizePx`) and math utilities.
 - `[ConnectedToggleButtonRow.kt:ConnectedToggleButtonRow]` - `@Composable fun ConnectedToggleButtonRow(labels: ImmutableList<String>, selectedIndex: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier)`.
 - `[ToggleSegmentButton.kt:ToggleSegmentButton]` - Five `@Composable` overloads for animated pill/segment toggle buttons (drawable icon, `ImageVector`, custom content, text, text + icon).
@@ -114,7 +114,9 @@ Provides the primary Jetpack Compose UI component library for MusicLi (`com.drli
 - `[GenreMultiSelectionOptionSheet.kt:GenreMultiSelectionOptionSheet]` - `@Composable fun GenreMultiSelectionOptionSheet(...)`.
 - `[PlaylistMultiSelectionBottomSheet.kt:PlaylistMultiSelectionBottomSheet]` - `@Composable fun PlaylistMultiSelectionBottomSheet(...)`.
 - `[LibrarySortBottomSheet.kt:LibrarySortBottomSheet]`, `[LibrarySortBottomSheet.kt:LibrarySheetToggleCard]` - Multi-target library sort/view options sheet and `internal` toggle card.
-- `[GenreSortBottomSheet.kt:GenreSortBottomSheet]`, `[GenreSortBottomSheet.kt:SortOptionCard]` - Genre sort options sheet and `SortOptionCard`.
+- `[GenreSortBottomSheet.kt:GenreSortBottomSheet]`, `[GenreSortBottomSheet.kt:SortOptionCard]` - Genre sort options sheet with ascending/descending direction toggle and `SortOptionCard`.
+- `[YearComponents.kt:yearDisplayLabel]`, `[YearComponents.kt:yearDecadeLabel]`, `[YearComponents.kt:YearMosaicGridItem]`, `[YearComponents.kt:YearListItem]`, `[YearComponents.kt:YearDecadeHeader]` - Years library grid/list items and decade headers backed by `[HybridMosaicArtwork.kt:HybridMosaicArtwork]`.
+- `[PlayNextModeUi.kt:playNextActionLabel]`, `[PlayNextModeUi.kt:PlayNextActionButton]`, `[PlayNextModeUi.kt:PlayNextInlineModeStrip]` - Shared Play Next action button and inline After-Playing / Sequential switcher strip.
 
 ### Artwork, Image Cropping, Collages & Caching
 - `[SmartImage.kt:SmartImageCompactListTargetSize]`, `[SmartImage.kt:SmartImageListTargetSize]`, `[SmartImage.kt:SmartImage]` - `Size(96, 96)`, `Size(128, 128)`, and `@Composable fun SmartImage(...)` Coil/direct image renderer.
@@ -127,7 +129,8 @@ Provides the primary Jetpack Compose UI component library for MusicLi (`com.drli
 - `[PlaylistArtCollage.kt:PlaylistArtCollage]` - 1:1 adaptive 0/1/2/3/4+ cover art collage.
 - `[PlaylistCover.kt:PlaylistCover]` - `@Composable fun PlaylistCover(playlist: Playlist, playlistSongs: ImmutableList<Song>, modifier: Modifier = Modifier, size: Dp = 48.dp)`.
 - `[BlurEffectCache.kt:BlurEffectCache]` - `class BlurEffectCache` caching API 31+ `RenderEffect` blurs by pixel radius.
-- `[MarqueeText.kt:albumTitleMarquee]`, `[MarqueeText.kt:AutoScrollingTextOnDemand]`, `[MarqueeText.kt:AutoScrollingText]` - `internal` marquee modifier and public auto-scrolling text composables with fade-edge masks.
+- `[HybridMosaicArtwork.kt:HybridMosaicArtwork]` - Reusable `0`/`1`/`2-3`/`4-9` tilted diagonal album-art collage with optional quick-play badge.
+- `[MarqueeText.kt:ScrollingTextRole]`, `[MarqueeText.kt:albumTitleMarquee]`, `[MarqueeText.kt:AutoScrollingTextOnDemand]`, `[MarqueeText.kt:AutoScrollingText]` - Role-gated marquee modifier and public auto-scrolling text composables with fade-edge masks (`BlendMode.DstIn`) and width measurement (`rememberTextMeasurer`).
 - `[ShimmerBox.kt:ShimmerBox]` - `@Composable fun ShimmerBox(modifier: Modifier = Modifier)`.
 
 ### System Dialogs, Backup, Cloud, Equalizer Presets & Tab Reordering

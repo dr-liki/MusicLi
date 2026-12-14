@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Shuffle
@@ -21,6 +23,7 @@ import androidx.compose.material.icons.rounded.SortByAlpha
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -47,7 +50,9 @@ import racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape
 fun GenreSortBottomSheet(
     onDismiss: () -> Unit,
     currentSort: SortOption,
+    isAscending: Boolean = true,
     onSortSelected: (SortOption) -> Unit,
+    onDirectionToggle: () -> Unit = {},
     onShuffle: () -> Unit,
     headerContent: @Composable (() -> Unit)? = null
 ) {
@@ -114,32 +119,66 @@ fun GenreSortBottomSheet(
             
             Spacer(modifier = Modifier.height(32.dp))
             
-            Text(
-                text = stringResource(R.string.presentation_batch_g_genre_sort_by),
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(bottom = 12.dp)
-            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = stringResource(R.string.presentation_batch_g_genre_sort_by),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontWeight = FontWeight.Bold
+                )
+                FilledTonalButton(
+                    onClick = onDirectionToggle,
+                    shape = AbsoluteSmoothCornerShape(12.dp, 60)
+                ) {
+                    Icon(
+                        imageVector = if (isAscending) Icons.Rounded.ArrowUpward else Icons.Rounded.ArrowDownward,
+                        contentDescription = stringResource(R.string.cd_toggle_sort_direction),
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = stringResource(
+                            if (isAscending) R.string.genre_sort_ascending else R.string.genre_sort_descending
+                        ),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
 
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 SortOptionCard(
                     text = stringResource(R.string.presentation_batch_g_genre_sort_artist),
                     icon = Icons.Rounded.Person,
                     isSelected = currentSort == SortOption.ARTIST,
-                    onClick = { onSortSelected(SortOption.ARTIST) }
+                    onClick = {
+                        if (currentSort == SortOption.ARTIST) onDirectionToggle()
+                        else onSortSelected(SortOption.ARTIST)
+                    }
                 )
                 SortOptionCard(
                     text = stringResource(R.string.presentation_batch_g_genre_sort_album),
                     icon = Icons.Rounded.Album,
                     isSelected = currentSort == SortOption.ALBUM,
-                    onClick = { onSortSelected(SortOption.ALBUM) }
+                    onClick = {
+                        if (currentSort == SortOption.ALBUM) onDirectionToggle()
+                        else onSortSelected(SortOption.ALBUM)
+                    }
                 )
                 SortOptionCard(
                     text = stringResource(R.string.presentation_batch_g_genre_sort_title_opt),
                     icon = Icons.Rounded.SortByAlpha,
                     isSelected = currentSort == SortOption.TITLE,
-                    onClick = { onSortSelected(SortOption.TITLE) }
+                    onClick = {
+                        if (currentSort == SortOption.TITLE) onDirectionToggle()
+                        else onSortSelected(SortOption.TITLE)
+                    }
                 )
             }
         }

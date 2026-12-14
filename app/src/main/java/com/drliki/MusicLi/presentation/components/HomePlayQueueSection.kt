@@ -270,21 +270,23 @@ private fun HomePlayQueueCard(
                     .clickable(onClick = onTextClick)
                     .padding(start = 10.dp, end = 10.dp, top = 2.dp, bottom = 10.dp),
             ) {
-                Text(
+                AutoScrollingText(
                     text = song.title,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = if (isCurrentSong) FontWeight.Bold else FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    color = if (isCurrentSong) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                    style = MaterialTheme.typography.titleSmall.copy(
+                        fontWeight = if (isCurrentSong) FontWeight.Bold else FontWeight.SemiBold,
+                        color = if (isCurrentSong) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                    ),
+                    role = ScrollingTextRole.CARD,
+                    gradientWidth = 12.dp
                 )
                 Spacer(Modifier.height(2.dp))
-                Text(
+                AutoScrollingText(
                     text = song.displayArtist,
-                    style = MaterialTheme.typography.bodySmall,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    ),
+                    role = ScrollingTextRole.CARD,
+                    gradientWidth = 12.dp
                 )
             }
         }

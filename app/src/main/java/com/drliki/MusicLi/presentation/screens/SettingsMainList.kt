@@ -45,6 +45,7 @@ internal val SettingsCategory.iconTone: SettingsIconTone
     get() = when (this) {
         SettingsCategory.LIBRARY -> SettingsIconTone.PRIMARY
         SettingsCategory.APPEARANCE -> SettingsIconTone.TERTIARY
+        SettingsCategory.HOME_NAVIGATION -> SettingsIconTone.PRIMARY
         SettingsCategory.PLAYBACK -> SettingsIconTone.SECONDARY
         SettingsCategory.BEHAVIOR -> SettingsIconTone.PRIMARY
         SettingsCategory.BACKUP_RESTORE -> SettingsIconTone.TERTIARY
@@ -69,7 +70,7 @@ internal sealed interface MainSettingsEntry {
             get() = when (category) {
                 SettingsCategory.EQUALIZER -> Screen.Equalizer.createRoute()
                 SettingsCategory.DEVICE_CAPABILITIES -> Screen.DeviceCapabilities.createRoute()
-                SettingsCategory.ABOUT -> Screen.About.route
+                SettingsCategory.ABOUT -> Screen.About.createRoute()
                 else -> Screen.SettingsCategory.createRoute(category.id)
             }
     }
@@ -95,20 +96,20 @@ internal sealed interface MainSettingsEntry {
             subtitleRes = R.string.cloud_downloads_settings_subtitle,
             icon = Icons.Rounded.CloudDownload,
             iconTone = SettingsIconTone.PRIMARY,
-            route = Screen.CloudDownloads.route
+            route = Screen.CloudDownloads.createRoute()
         ),
         STORAGE_SENSE(
             titleRes = R.string.storage_sense_title,
             subtitleRes = R.string.storage_sense_settings_subtitle,
             icon = Icons.Rounded.Storage,
             iconTone = SettingsIconTone.TERTIARY,
-            route = Screen.StorageSense.route
+            route = Screen.StorageSense.createRoute()
         ),
         ACCOUNTS(
             titleRes = R.string.settings_accounts_row_title,
             subtitleRes = R.string.settings_accounts_row_subtitle,
             icon = Icons.Rounded.AccountCircle,
-            iconTone = SettingsIconTone.TERTIARY,
+            iconTone = SettingsIconTone.PRIMARY,
             route = Screen.Accounts.createRoute()
         ),
         UPDATES(
@@ -116,29 +117,68 @@ internal sealed interface MainSettingsEntry {
             subtitleRes = R.string.updates_settings_subtitle,
             icon = Icons.Rounded.SystemUpdate,
             iconTone = SettingsIconTone.PRIMARY,
-            route = Screen.Updates.route
+            route = Screen.Updates.createRoute()
         )
     }
 }
 
+/** A labeled Expressive section of the main Settings screen. */
+internal data class SettingsMenuSection(
+    @StringRes val titleRes: Int,
+    val entries: List<MainSettingsEntry>
+)
+
 /**
- * Every row of the main Settings list, in display order. Row shapes and the gaps between rows
- * are derived from this list, so adding a row here cannot leave the group outline out of step.
+ * The 5 cohesive top-level groups in main Settings. Row corner shapes are scoped per group so
+ * each group forms its own Material 3 Expressive card block.
  */
-internal val mainSettingsEntries: List<MainSettingsEntry> = buildList {
-    SettingsCategory.entries
-        .filter { it != SettingsCategory.DEVICE_CAPABILITIES && it != SettingsCategory.ABOUT }
-        .forEach { category ->
-            add(MainSettingsEntry.Category(category))
-            if (category == SettingsCategory.PLAYBACK) add(MainSettingsEntry.Destination.LYRICS)
-        }
-    add(MainSettingsEntry.Destination.DOWNLOADS)
-    add(MainSettingsEntry.Destination.STORAGE_SENSE)
-    add(MainSettingsEntry.Category(SettingsCategory.DEVICE_CAPABILITIES))
-    add(MainSettingsEntry.Destination.ACCOUNTS)
-    add(MainSettingsEntry.Destination.UPDATES)
-    add(MainSettingsEntry.Category(SettingsCategory.ABOUT))
-}
+internal val mainSettingsSections: List<SettingsMenuSection> = listOf(
+    SettingsMenuSection(
+        titleRes = R.string.settings_group_audio_playback,
+        entries = listOf(
+            MainSettingsEntry.Category(SettingsCategory.PLAYBACK),
+            MainSettingsEntry.Category(SettingsCategory.EQUALIZER),
+            MainSettingsEntry.Destination.LYRICS,
+            MainSettingsEntry.Category(SettingsCategory.CONNECTED_DEVICES)
+        )
+    ),
+    SettingsMenuSection(
+        titleRes = R.string.settings_group_look_navigation,
+        entries = listOf(
+            MainSettingsEntry.Category(SettingsCategory.APPEARANCE),
+            MainSettingsEntry.Category(SettingsCategory.HOME_NAVIGATION),
+            MainSettingsEntry.Category(SettingsCategory.BEHAVIOR)
+        )
+    ),
+    SettingsMenuSection(
+        titleRes = R.string.settings_group_library_cloud_storage,
+        entries = listOf(
+            MainSettingsEntry.Category(SettingsCategory.LIBRARY),
+            MainSettingsEntry.Destination.ACCOUNTS,
+            MainSettingsEntry.Destination.DOWNLOADS,
+            MainSettingsEntry.Destination.STORAGE_SENSE
+        )
+    ),
+    SettingsMenuSection(
+        titleRes = R.string.settings_group_data_system,
+        entries = listOf(
+            MainSettingsEntry.Category(SettingsCategory.BACKUP_RESTORE),
+            MainSettingsEntry.Category(SettingsCategory.DEVICE_CAPABILITIES),
+            MainSettingsEntry.Category(SettingsCategory.DEVELOPER)
+        )
+    ),
+    SettingsMenuSection(
+        titleRes = R.string.settings_group_app_updates,
+        entries = listOf(
+            MainSettingsEntry.Destination.UPDATES,
+            MainSettingsEntry.Category(SettingsCategory.ABOUT)
+        )
+    )
+)
+
+/** Flat list of every row on the main Settings screen in display order. */
+internal val mainSettingsEntries: List<MainSettingsEntry> =
+    mainSettingsSections.flatMap { it.entries }
 
 private val SingleGroupItemShape = RoundedCornerShape(24.dp)
 private val FirstGroupItemShape =

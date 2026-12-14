@@ -12,5 +12,7 @@ data class Genre(
     val darkColorHex: String? = null,
     val onDarkColorHex: String? = null,
     /** Songs tagged with this genre, counting each genre of a multi-genre song. */
-    val songCount: Int = 0
+    val songCount: Int = 0,
+    /** Deduplicated artwork URIs sampled from albums/songs in this genre for card mosaics. */
+    val artworkUris: List<String> = emptyList()
 )

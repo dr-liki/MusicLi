@@ -303,7 +303,6 @@ fun ExploreScreen(
                     currentActiveId == exploreQueueId -> {
                         if (playNext) {
                             playerViewModel.addSongNextToQueue(playerSong)
-                            playerViewModel.sendToast(context.getString(R.string.toast_playing_next))
                         } else {
                             playerViewModel.addSongToQueue(playerSong)
                             playerViewModel.sendToast(context.getString(R.string.toast_added_to_queue))
@@ -1357,20 +1356,20 @@ private fun ExploreSongSquareCard(
                 )
             }
             Column(modifier = Modifier.padding(start = 11.dp, end = 11.dp, top = 2.dp, bottom = 11.dp)) {
-                Text(
+                com.drliki.MusicLi.presentation.components.AutoScrollingText(
                     text = song.title,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                    role = com.drliki.MusicLi.presentation.components.ScrollingTextRole.CARD,
+                    gradientWidth = 12.dp
                 )
                 Spacer(Modifier.height(2.dp))
-                Text(
+                com.drliki.MusicLi.presentation.components.AutoScrollingText(
                     text = song.artist,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    ),
+                    role = com.drliki.MusicLi.presentation.components.ScrollingTextRole.CARD,
+                    gradientWidth = 12.dp
                 )
             }
         }
@@ -1524,20 +1523,20 @@ private fun ExploreCollectionSquareCard(
                 }
             }
             Column(modifier = Modifier.padding(start = 11.dp, end = 11.dp, top = 2.dp, bottom = 11.dp)) {
-                Text(
+                com.drliki.MusicLi.presentation.components.AutoScrollingText(
                     text = title,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                    role = com.drliki.MusicLi.presentation.components.ScrollingTextRole.CARD,
+                    gradientWidth = 12.dp
                 )
                 Spacer(Modifier.height(2.dp))
-                Text(
+                com.drliki.MusicLi.presentation.components.AutoScrollingText(
                     text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    ),
+                    role = com.drliki.MusicLi.presentation.components.ScrollingTextRole.CARD,
+                    gradientWidth = 12.dp
                 )
             }
         }
@@ -1591,12 +1590,11 @@ private fun ExploreArtistCircleCard(
             }
         }
         Spacer(Modifier.height(8.dp))
-        Text(
+        com.drliki.MusicLi.presentation.components.AutoScrollingText(
             text = artist.name,
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+            role = com.drliki.MusicLi.presentation.components.ScrollingTextRole.CARD,
+            gradientWidth = 12.dp
         )
     }
 }

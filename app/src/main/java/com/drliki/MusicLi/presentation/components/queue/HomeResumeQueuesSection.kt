@@ -260,23 +260,25 @@ private fun HomeResumeQueueCard(
                         }
                     }
                     // Line 2: Queue name (Bold)
-                    Text(
+                    com.drliki.MusicLi.presentation.components.AutoScrollingText(
                         text = summary.title.ifBlank { stringResource(R.string.queue_title) },
                         style = MaterialTheme.typography.titleMedium.copy(
                             fontFamily = RoundedSans,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Bold,
+                            color = colors.onSurface
                         ),
-                        color = colors.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        role = com.drliki.MusicLi.presentation.components.ScrollingTextRole.CARD,
+                        gradientWidth = 14.dp
                     )
                     // Line 3: Song name
-                    Text(
+                    com.drliki.MusicLi.presentation.components.AutoScrollingText(
                         text = summary.currentTitle?.takeIf { it.isNotBlank() } ?: formatQueueCursorLine(summary),
-                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                        color = colors.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.bodyMedium.copy(
+                            fontWeight = FontWeight.Medium,
+                            color = colors.onSurface
+                        ),
+                        role = com.drliki.MusicLi.presentation.components.ScrollingTextRole.CARD,
+                        gradientWidth = 14.dp
                     )
                     // Line 4: Track number & duration details
                     val trackLine = stringResource(

@@ -101,6 +101,8 @@ import com.drliki.MusicLi.R
 import com.drliki.MusicLi.data.equalizer.EqualizerPreset
 import com.drliki.MusicLi.presentation.components.CollapsibleCommonTopBar
 import com.drliki.MusicLi.presentation.components.ExpressiveTopBarContent
+import com.drliki.MusicLi.presentation.settings.search.LocalSettingsHighlightTarget
+import com.drliki.MusicLi.presentation.settings.search.settingHighlight
 import com.drliki.MusicLi.presentation.viewmodel.EqualizerViewModel
 import com.drliki.MusicLi.presentation.viewmodel.PlayerViewModel
 import com.drliki.MusicLi.presentation.viewmodel.sharedPlayerViewModel
@@ -301,6 +303,7 @@ fun EqualizerScreen(
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             item(key = "preset_tabs") {
+                val highlightKey = LocalSettingsHighlightTarget.current?.itemKey
                 val visiblePresets = remember(uiState.accessiblePresets) {
                     val defaultPresets = uiState.accessiblePresets.filter { !it.isCustom }
                     (defaultPresets + EqualizerPreset.custom(List(10) { 0 })).toImmutableList()
@@ -312,7 +315,8 @@ fun EqualizerScreen(
                     onPresetSelected = {
                         equalizerViewModel.selectPreset(it) 
                     },
-                    onEditClick = { showReorderSheet = true }
+                    onEditClick = { showReorderSheet = true },
+                    modifier = Modifier.settingHighlight("item_equalizer_main", highlightKey, shape = RoundedCornerShape(20.dp))
                 )
             }
             
@@ -436,7 +440,8 @@ private fun PresetTabsRow(
     presets: ImmutableList<EqualizerPreset>,
     selectedPreset: EqualizerPreset,
     onPresetSelected: (EqualizerPreset) -> Unit,
-    onEditClick: () -> Unit
+    onEditClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val showTabIndicator = false
     val selectedIndex = remember(presets, selectedPreset) {
@@ -464,7 +469,7 @@ private fun PresetTabsRow(
                  )
             }
         },
-        modifier = Modifier.fillMaxWidth().height(56.dp)
+        modifier = modifier.fillMaxWidth().height(56.dp)
     ) {
         presets.forEachIndexed { index, preset ->
             val isPinnedCustom = preset.isCustom

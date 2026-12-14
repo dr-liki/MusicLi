@@ -38,6 +38,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -144,10 +145,6 @@ fun SettingsScreen(
     val maxTopBarHeightPx = with(density) { maxTopBarHeight.toPx() }
 
     val uiState by settingsViewModel.uiState.collectAsStateWithLifecycle()
-    val launchTab = uiState.launchTab
-    val useSmoothCorners by settingsViewModel.useSmoothCorners.collectAsStateWithLifecycle()
-
-    var showCornerRadiusOverlay by remember { mutableStateOf(false) }
 
     val topBarHeight = remember { Animatable(maxTopBarHeightPx) }
     var collapseFraction by remember { mutableStateOf(0f) }
@@ -293,36 +290,50 @@ fun SettingsScreen(
                 Spacer(modifier = Modifier.height(4.dp))
             }
 
-            item {
+            items(
+                items = mainSettingsSections,
+                key = { it.titleRes }
+            ) { section ->
                 val colorScheme = MaterialTheme.colorScheme
-                ExpressiveSettingsGroup {
-                    mainSettingsEntries.forEachIndexed { index, entry ->
-                        val shape = settingsGroupItemShape(index, mainSettingsEntries.size)
-                        val colors = colorScheme.settingsIconColors(entry.iconTone)
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        text = stringResource(section.titleRes),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(start = 12.dp, top = 8.dp, bottom = 6.dp)
+                    )
+                    ExpressiveSettingsGroup {
+                        section.entries.forEachIndexed { index, entry ->
+                            val shape = settingsGroupItemShape(index, section.entries.size)
+                            val colors = colorScheme.settingsIconColors(entry.iconTone)
 
-                        when (entry) {
-                            is MainSettingsEntry.Category -> ExpressiveCategoryItem(
-                                category = entry.category,
-                                customColors = colors,
-                                onClick = { navController.navigateSafely(entry.route) },
-                                shape = shape
-                            )
-                            is MainSettingsEntry.Destination -> ExpressiveNavigationItem(
-                                title = stringResource(entry.titleRes),
-                                subtitle = stringResource(entry.subtitleRes),
-                                icon = entry.icon,
-                                colors = colors,
-                                onClick = { navController.navigateSafely(entry.route) },
-                                shape = shape
-                            )
-                        }
-                        if (index < mainSettingsEntries.lastIndex) {
-                            Spacer(modifier = Modifier.height(2.dp))
+                            when (entry) {
+                                is MainSettingsEntry.Category -> ExpressiveCategoryItem(
+                                    category = entry.category,
+                                    customColors = colors,
+                                    onClick = { navController.navigateSafely(entry.route) },
+                                    shape = shape
+                                )
+                                is MainSettingsEntry.Destination -> ExpressiveNavigationItem(
+                                    title = stringResource(entry.titleRes),
+                                    subtitle = stringResource(entry.subtitleRes),
+                                    icon = entry.icon,
+                                    colors = colors,
+                                    onClick = { navController.navigateSafely(entry.route) },
+                                    shape = shape
+                                )
+                            }
+                            if (index < section.entries.lastIndex) {
+                                Spacer(modifier = Modifier.height(2.dp))
+                            }
                         }
                     }
                 }
+            }
 
-                Spacer(modifier = Modifier.height(32.dp))
+            item {
+                Spacer(modifier = Modifier.height(24.dp))
             }
         }
         CollapsibleCommonTopBar(

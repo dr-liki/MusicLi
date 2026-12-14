@@ -1,5 +1,7 @@
 package com.drliki.MusicLi.presentation.components
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -34,6 +36,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -43,14 +46,17 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
@@ -63,9 +69,15 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.size.Size
 import com.drliki.MusicLi.R
 import com.drliki.MusicLi.data.model.Album
+import com.drliki.MusicLi.data.preferences.DiscoverGradientColorMode
+import com.drliki.MusicLi.data.preferences.DiscoverGradientStrength
+import com.drliki.MusicLi.presentation.viewmodel.PlayNextInsertionStyle
+import com.drliki.MusicLi.presentation.viewmodel.ThemeStateHolder
+import com.drliki.MusicLi.ui.theme.LocalPixelPlayerDarkTheme
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -102,8 +114,12 @@ fun DiscoverCarouselSection(
     showPlayButton: Boolean = true,
     showNextButton: Boolean = true,
     showQueueButton: Boolean = true,
-    showGradient: Boolean = true,
-    onPlayAlbumNext: (Album) -> Unit = {},
+    showBottomGradient: Boolean = true,
+    showTopGradient: Boolean = false,
+    gradientStrength: DiscoverGradientStrength = DiscoverGradientStrength.default,
+    gradientColorMode: DiscoverGradientColorMode = DiscoverGradientColorMode.default,
+    themeStateHolder: ThemeStateHolder? = null,
+    onPlayAlbumNext: (Album, PlayNextInsertionStyle) -> Unit = { _, _ -> },
     onAddAlbumToQueue: (Album) -> Unit = {}
 ) {
     if (albums.isEmpty()) return
@@ -215,23 +231,15 @@ fun DiscoverCarouselSection(
                         allowHardware = true
                     )
 
-                    if (showGradient) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(
-                                    Brush.verticalGradient(
-                                        colors = listOf(
-                                            Color.Transparent,
-                                            Color.Transparent,
-                                            MaterialTheme.colorScheme.surface.copy(alpha = 0.35f),
-                                            MaterialTheme.colorScheme.surface.copy(alpha = 0.75f),
-                                            MaterialTheme.colorScheme.surface.copy(alpha = 0.95f)
-                                        )
-                                    )
-                                )
-                        )
-                    }
+                    DiscoverGradientOverlays(
+                        album = album,
+                        isTablet = true,
+                        showTopGradient = showTopGradient,
+                        showBottomGradient = showBottomGradient,
+                        gradientStrength = gradientStrength,
+                        gradientColorMode = gradientColorMode,
+                        themeStateHolder = themeStateHolder
+                    )
 
                     DiscoverCardOverlayContent(
                         album = album,
@@ -246,9 +254,8 @@ fun DiscoverCarouselSection(
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                             onPlayAlbum(album)
                         },
-                        onPlayNext = {
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            onPlayAlbumNext(album)
+                        onPlayNext = { style ->
+                            onPlayAlbumNext(album, style)
                         },
                         onAddToQueue = {
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -298,25 +305,15 @@ fun DiscoverCarouselSection(
                         allowHardware = true
                     )
 
-                    if (showGradient) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(
-                                    Brush.verticalGradient(
-                                        colors = listOf(
-                                            MaterialTheme.colorScheme.background.copy(alpha = 0.7f),
-                                            MaterialTheme.colorScheme.background.copy(alpha = 0.2f),
-                                            Color.Transparent,
-                                            Color.Transparent,
-                                            MaterialTheme.colorScheme.background.copy(alpha = 0.6f),
-                                            MaterialTheme.colorScheme.background.copy(alpha = 0.95f),
-                                            MaterialTheme.colorScheme.background
-                                        )
-                                    )
-                                )
-                        )
-                    }
+                    DiscoverGradientOverlays(
+                        album = album,
+                        isTablet = false,
+                        showTopGradient = showTopGradient,
+                        showBottomGradient = showBottomGradient,
+                        gradientStrength = gradientStrength,
+                        gradientColorMode = gradientColorMode,
+                        themeStateHolder = themeStateHolder
+                    )
 
                     DiscoverCardOverlayContent(
                         album = album,
@@ -331,9 +328,8 @@ fun DiscoverCarouselSection(
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                             onPlayAlbum(album)
                         },
-                        onPlayNext = {
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            onPlayAlbumNext(album)
+                        onPlayNext = { style ->
+                            onPlayAlbumNext(album, style)
                         },
                         onAddToQueue = {
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -362,7 +358,7 @@ private fun DiscoverCardOverlayContent(
     showNextButton: Boolean,
     showQueueButton: Boolean,
     onPlay: () -> Unit,
-    onPlayNext: () -> Unit,
+    onPlayNext: (PlayNextInsertionStyle) -> Unit,
     onAddToQueue: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -374,24 +370,26 @@ private fun DiscoverCardOverlayContent(
 
     Column(modifier = modifier) {
         if (showAlbumName) {
-            Text(
+            AutoScrollingText(
                 text = album.title,
-                style = if (isTablet) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.Bold,
-                color = if (isTablet) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onBackground,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                style = (if (isTablet) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineMedium).copy(
+                    fontWeight = FontWeight.Bold,
+                    color = if (isTablet) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onBackground
+                ),
+                role = ScrollingTextRole.CARD,
+                gradientWidth = 20.dp
             )
         }
 
         if (showArtistName) {
             Spacer(modifier = Modifier.height(if (isTablet) 2.dp else 4.dp))
-            Text(
+            AutoScrollingText(
                 text = album.artist,
-                style = if (isTablet) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                style = (if (isTablet) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.titleMedium).copy(
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                ),
+                role = ScrollingTextRole.CARD,
+                gradientWidth = 18.dp
             )
         }
 
@@ -432,28 +430,18 @@ private fun DiscoverCardOverlayContent(
                     }
                 }
                 if (showNextButton) {
-                    FilledTonalButton(
-                        onClick = onPlayNext,
+                    PlayNextActionButton(
+                        onPlayNext = onPlayNext,
+                        compactLabel = true,
+                        iconSize = iconSize,
+                        containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.85f),
+                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                         shape = RoundedCornerShape(percent = 50),
-                        colors = ButtonDefaults.filledTonalButtonColors(
-                            containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.85f),
-                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer
-                        ),
                         contentPadding = PaddingValues(horizontal = hPad, vertical = vPad),
+                        labelStyle = labelStyle,
+                        labelWeight = FontWeight.Bold,
                         modifier = Modifier.height(buttonHeight)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.SkipNext,
-                            contentDescription = null,
-                            modifier = Modifier.size(iconSize)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = stringResource(R.string.home_discover_action_next),
-                            style = labelStyle,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
+                    )
                 }
                 if (showQueueButton) {
                     FilledTonalButton(
@@ -523,6 +511,139 @@ private fun DiscoverCardOverlayContent(
             }
         }
     }
+}
+
+internal fun resolveDiscoverGradientColor(
+    baseColor: Color,
+    albumColorScheme: ColorScheme?,
+    colorMode: DiscoverGradientColorMode
+): Color {
+    if (colorMode == DiscoverGradientColorMode.THEME_BACKGROUND || albumColorScheme == null) {
+        return baseColor
+    }
+    return lerp(baseColor, albumColorScheme.primaryContainer, 0.65f)
+}
+
+internal fun buildDiscoverTopStops(
+    scrimColor: Color,
+    strength: DiscoverGradientStrength,
+    intensityAlpha: Float
+): Array<Pair<Float, Color>> {
+    val coverage = strength.topCoverageFraction.coerceIn(0.05f, 0.6f)
+    val a = intensityAlpha.coerceIn(0f, 1f)
+    return arrayOf(
+        0.0f to scrimColor.copy(alpha = strength.topMaxAlpha * a),
+        (coverage * 0.45f) to scrimColor.copy(alpha = strength.topMidAlpha * a),
+        (coverage * 0.85f) to scrimColor.copy(alpha = strength.topSoftAlpha * a),
+        coverage to Color.Transparent
+    )
+}
+
+internal fun buildDiscoverBottomStops(
+    scrimColor: Color,
+    edgeColor: Color,
+    strength: DiscoverGradientStrength,
+    isTablet: Boolean,
+    intensityAlpha: Float
+): Array<Pair<Float, Color>> {
+    val start = (1f - strength.bottomCoverageFraction).coerceIn(0.15f, 0.9f)
+    val span = 1f - start
+    val a = intensityAlpha.coerceIn(0f, 1f)
+    val endAlpha = (if (isTablet) strength.bottomTabletEndAlpha else strength.bottomPhoneEndAlpha) * a
+    val finalEdgeColor = if (isTablet) scrimColor else edgeColor
+    return arrayOf(
+        start to Color.Transparent,
+        (start + span * 0.30f) to scrimColor.copy(alpha = strength.bottomSoftAlpha * a),
+        (start + span * 0.62f) to scrimColor.copy(alpha = strength.bottomMidAlpha * a),
+        (start + span * 0.85f) to scrimColor.copy(alpha = strength.bottomStrongAlpha * a),
+        1.0f to finalEdgeColor.copy(alpha = endAlpha)
+    )
+}
+
+@Composable
+private fun DiscoverGradientOverlays(
+    album: Album,
+    isTablet: Boolean,
+    showTopGradient: Boolean,
+    showBottomGradient: Boolean,
+    gradientStrength: DiscoverGradientStrength,
+    gradientColorMode: DiscoverGradientColorMode,
+    themeStateHolder: ThemeStateHolder?
+) {
+    val topAlpha by animateFloatAsState(
+        targetValue = if (showTopGradient) 1f else 0f,
+        animationSpec = tween(durationMillis = 300),
+        label = "discover_top_gradient"
+    )
+    val bottomAlpha by animateFloatAsState(
+        targetValue = if (showBottomGradient) 1f else 0f,
+        animationSpec = tween(durationMillis = 300),
+        label = "discover_bottom_gradient"
+    )
+    if (topAlpha <= 0.001f && bottomAlpha <= 0.001f) return
+
+    val baseColor = if (isTablet) {
+        MaterialTheme.colorScheme.surface
+    } else {
+        MaterialTheme.colorScheme.background
+    }
+    val isDark = LocalPixelPlayerDarkTheme.current
+    val albumUri = album.albumArtUriString.orEmpty()
+    val albumPairFlow = remember(themeStateHolder, albumUri, gradientColorMode) {
+        if (gradientColorMode == DiscoverGradientColorMode.ALBUM_ART_PALETTE &&
+            themeStateHolder != null &&
+            albumUri.isNotBlank()
+        ) {
+            themeStateHolder.getAlbumColorSchemeFlow(albumUri)
+        } else {
+            null
+        }
+    }
+    val albumPair = albumPairFlow?.collectAsStateWithLifecycle()?.value
+    val albumScheme = remember(albumPair, isDark) {
+        albumPair?.let { if (isDark) it.dark else it.light }
+    }
+    val targetScrimColor = resolveDiscoverGradientColor(
+        baseColor = baseColor,
+        albumColorScheme = albumScheme,
+        colorMode = gradientColorMode
+    )
+    val scrimColor by animateColorAsState(
+        targetValue = targetScrimColor,
+        animationSpec = tween(durationMillis = 320),
+        label = "discover_scrim_color"
+    )
+
+    Spacer(
+        modifier = Modifier
+            .fillMaxSize()
+            .drawBehind {
+                if (topAlpha > 0.001f) {
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            colorStops = buildDiscoverTopStops(
+                                scrimColor = scrimColor,
+                                strength = gradientStrength,
+                                intensityAlpha = topAlpha
+                            )
+                        )
+                    )
+                }
+                if (bottomAlpha > 0.001f) {
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            colorStops = buildDiscoverBottomStops(
+                                scrimColor = scrimColor,
+                                edgeColor = baseColor,
+                                strength = gradientStrength,
+                                isTablet = isTablet,
+                                intensityAlpha = bottomAlpha
+                            )
+                        )
+                    )
+                }
+            }
+    )
 }
 
 @Composable

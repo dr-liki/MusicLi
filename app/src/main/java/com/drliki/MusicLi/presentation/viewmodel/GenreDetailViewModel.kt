@@ -5,9 +5,11 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.drliki.MusicLi.data.model.Genre
 import com.drliki.MusicLi.data.model.Song
+import com.drliki.MusicLi.data.preferences.UserPreferencesRepository
 import com.drliki.MusicLi.data.repository.MusicRepository
 import com.drliki.MusicLi.utils.GenreParser
 import dagger.hilt.android.lifecycle.HiltViewModel
+import java.util.Locale
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -75,7 +77,8 @@ sealed class GenreDetailListItem {
         val isFirstInAlbum: Boolean,
         val isLastInAlbum: Boolean,
         val isLastAlbumInSection: Boolean,
-        val useArtistStyle: Boolean
+        val useArtistStyle: Boolean,
+        val showAlbumArt: Boolean = false
     ) : GenreDetailListItem()
 
     data class Spacer(
@@ -96,6 +99,7 @@ data class GenreDetailUiState(
     val displaySections: List<SectionData> = emptyList(),
     val flattenedItems: List<GenreDetailListItem> = emptyList(),
     val sortOption: SortOption = SortOption.ARTIST,
+    val isAscending: Boolean = true,
     val isLoadingGenreName: Boolean = false,
     val isLoadingSongs: Boolean = false,
     val error: String? = null
@@ -104,6 +108,7 @@ data class GenreDetailUiState(
 @HiltViewModel
 class GenreDetailViewModel @Inject constructor(
     private val musicRepository: MusicRepository,
+    private val userPreferencesRepository: UserPreferencesRepository,
     private val savedStateHandle: SavedStateHandle,
     private val dispatchers: DispatcherProvider
 ) : ViewModel() {
@@ -135,12 +140,23 @@ class GenreDetailViewModel @Inject constructor(
             _uiState.update { it.copy(isLoadingGenreName = true, isLoadingSongs = true, error = null) }
 
             try {
+                val persistedSortKey = userPreferencesRepository.genreDetailSortOptionFlow.first()
+                val persistedSort = SortOption.entries.firstOrNull { it.name == persistedSortKey } ?: SortOption.ARTIST
+                val persistedAscending = userPreferencesRepository.genreDetailSortAscendingFlow.first()
+
                 val initialGenre = withContext(dispatchers.default) {
                     findGenre(musicRepository.getGenres().first(), genreId)
                 }
-                
+
                 if (initialGenre != null) {
-                    _uiState.update { it.copy(genre = initialGenre, isLoadingGenreName = false) }
+                    _uiState.update {
+                        it.copy(
+                            genre = initialGenre,
+                            sortOption = persistedSort,
+                            isAscending = persistedAscending,
+                            isLoadingGenreName = false
+                        )
+                    }
                 }
 
                 val result = withContext(dispatchers.default) {
@@ -151,10 +167,10 @@ class GenreDetailViewModel @Inject constructor(
                     val artists = musicRepository.getArtists().first()
                     artistMap = artists.associate { it.name.trim().lowercase() to it.imageUrl }
 
-                    val sections = buildDisplaySections(songs, SortOption.ARTIST)
+                    val sections = buildDisplaySections(songs, persistedSort, persistedAscending)
                     val flattened = flattenSections(sections, artistMap)
-                    val sorted = songs.sortedBy { it.artist }
-                    
+                    val sorted = sortSongsForPlayback(songs, persistedSort, persistedAscending)
+
                     ProcessingResult(genre, songs, sorted, sections, flattened)
                 }
 
@@ -165,6 +181,8 @@ class GenreDetailViewModel @Inject constructor(
                         sortedSongs = result.sortedSongs,
                         displaySections = result.sections,
                         flattenedItems = result.flattened,
+                        sortOption = persistedSort,
+                        isAscending = persistedAscending,
                         isLoadingGenreName = false,
                         isLoadingSongs = false
                     )
@@ -215,27 +233,46 @@ class GenreDetailViewModel @Inject constructor(
     }
 
     /**
-     * Updates the sort option and re-groups the songs.
+     * Updates the sort option, persists it, and re-groups the songs.
      */
     fun updateSortOption(newSort: SortOption) {
         val currentState = _uiState.value
         if (currentState.sortOption == newSort) return
+        applySortAndDirection(newSort = newSort, newAscending = currentState.isAscending)
+    }
 
+    /**
+     * Toggles between ascending and descending order for the active sort option and persists it.
+     */
+    fun toggleSortDirection() {
+        val currentState = _uiState.value
+        applySortAndDirection(newSort = currentState.sortOption, newAscending = !currentState.isAscending)
+    }
+
+    private fun applySortAndDirection(newSort: SortOption, newAscending: Boolean) {
+        val currentState = _uiState.value
         viewModelScope.launch {
-            _uiState.update { it.copy(isLoadingSongs = true) }
+            _uiState.update {
+                it.copy(
+                    sortOption = newSort,
+                    isAscending = newAscending,
+                    isLoadingSongs = true
+                )
+            }
+            withContext(dispatchers.io) {
+                userPreferencesRepository.setGenreDetailSortOption(newSort.name)
+                userPreferencesRepository.setGenreDetailSortAscending(newAscending)
+            }
             val (updatedSections, updatedFlattened, updatedSorted) = withContext(dispatchers.default) {
-                val sections = buildDisplaySections(currentState.songs, newSort)
+                val sections = buildDisplaySections(currentState.songs, newSort, newAscending)
                 val flattened = flattenSections(sections, artistMap)
-                val sorted = when (newSort) {
-                    SortOption.ARTIST -> currentState.songs.sortedBy { it.artist }
-                    SortOption.ALBUM -> currentState.songs.sortedBy { it.album }
-                    SortOption.TITLE -> currentState.songs.sortedBy { it.title }
-                }
+                val sorted = sortSongsForPlayback(currentState.songs, newSort, newAscending)
                 Triple(sections, flattened, sorted)
             }
             _uiState.update {
                 it.copy(
                     sortOption = newSort,
+                    isAscending = newAscending,
                     displaySections = updatedSections,
                     flattenedItems = updatedFlattened,
                     sortedSongs = updatedSorted,
@@ -292,14 +329,15 @@ class GenreDetailViewModel @Inject constructor(
                     }
                 }
                 is SectionData.FlatList -> {
-                    section.songs.forEach { song ->
+                    section.songs.forEachIndexed { songIndex, song ->
                         items.add(GenreDetailListItem.SongItem(
                             key = "flat_${song.id}",
                             song = song,
-                            isFirstInAlbum = false,
-                            isLastInAlbum = false,
-                            isLastAlbumInSection = false,
-                            useArtistStyle = false
+                            isFirstInAlbum = songIndex == 0,
+                            isLastInAlbum = songIndex == section.songs.lastIndex,
+                            isLastAlbumInSection = true,
+                            useArtistStyle = false,
+                            showAlbumArt = true
                         ))
                     }
                 }
@@ -309,32 +347,70 @@ class GenreDetailViewModel @Inject constructor(
         return items
     }
 
-    private fun buildDisplaySections(songs: List<Song>, sort: SortOption): List<SectionData> {
+    private fun sortSongsForPlayback(
+        songs: List<Song>,
+        sort: SortOption,
+        isAscending: Boolean
+    ): List<Song> {
+        val trackTieBreaker = compareBy<Song> { it.discNumber ?: 1 }
+            .thenBy { if (it.trackNumber > 0) it.trackNumber else Int.MAX_VALUE }
+            .thenBy { it.title.lowercase(Locale.ROOT) }
         return when (sort) {
             SortOption.ARTIST -> {
-                val sorted = songs.sortedBy { it.artist }
-                val grouped = sorted.groupBy { it.artist }
-                grouped.map { (artist, artistSongs) ->
-                    val albums = artistSongs.groupBy { it.album }.map { (albumName, albumSongs) ->
-                        val sortedAlbumSongs = albumSongs.sortedWith(
-                            compareBy<Song> { it.discNumber ?: 1 }
-                                .thenBy { if (it.trackNumber > 0) it.trackNumber else Int.MAX_VALUE }
-                                .thenBy { it.title.lowercase() }
-                        )
-                        AlbumData(albumName, sortedAlbumSongs.firstOrNull()?.albumArtUriString, sortedAlbumSongs)
-                    }
+                val base = compareBy<Song> { it.artist.lowercase(Locale.ROOT) }
+                val primary = if (isAscending) base else base.reversed()
+                songs.sortedWith(primary.thenBy { it.album.lowercase(Locale.ROOT) }.then(trackTieBreaker))
+            }
+            SortOption.ALBUM -> {
+                val base = compareBy<Song> { it.album.lowercase(Locale.ROOT) }
+                val primary = if (isAscending) base else base.reversed()
+                songs.sortedWith(primary.then(trackTieBreaker))
+            }
+            SortOption.TITLE -> {
+                val base = compareBy<Song> { it.title.lowercase(Locale.ROOT) }
+                    .thenBy { it.artist.lowercase(Locale.ROOT) }
+                val primary = if (isAscending) base else base.reversed()
+                songs.sortedWith(primary)
+            }
+        }
+    }
+
+    private fun buildDisplaySections(
+        songs: List<Song>,
+        sort: SortOption,
+        isAscending: Boolean
+    ): List<SectionData> {
+        val albumSongComparator = compareBy<Song> { it.discNumber ?: 1 }
+            .thenBy { if (it.trackNumber > 0) it.trackNumber else Int.MAX_VALUE }
+            .thenBy { it.title.lowercase(Locale.ROOT) }
+        return when (sort) {
+            SortOption.ARTIST -> {
+                val grouped = songs.groupBy { it.artist }
+                val orderedArtists = if (isAscending) {
+                    grouped.entries.sortedBy { it.key.lowercase(Locale.ROOT) }
+                } else {
+                    grouped.entries.sortedByDescending { it.key.lowercase(Locale.ROOT) }
+                }
+                orderedArtists.map { (artist, artistSongs) ->
+                    val albums = artistSongs.groupBy { it.album }
+                        .entries
+                        .sortedBy { it.key.lowercase(Locale.ROOT) }
+                        .map { (albumName, albumSongs) ->
+                            val sortedAlbumSongs = albumSongs.sortedWith(albumSongComparator)
+                            AlbumData(albumName, sortedAlbumSongs.firstOrNull()?.albumArtUriString, sortedAlbumSongs)
+                        }
                     SectionData.ArtistSection("artist_$artist", artist, albums)
                 }
             }
             SortOption.ALBUM -> {
-                val sorted = songs.sortedBy { it.album }
-                val grouped = sorted.groupBy { it.album }
-                grouped.map { (album, albumSongs) ->
-                    val sortedAlbumSongs = albumSongs.sortedWith(
-                        compareBy<Song> { it.discNumber ?: 1 }
-                            .thenBy { if (it.trackNumber > 0) it.trackNumber else Int.MAX_VALUE }
-                            .thenBy { it.title.lowercase() }
-                    )
+                val grouped = songs.groupBy { it.album }
+                val orderedAlbums = if (isAscending) {
+                    grouped.entries.sortedBy { it.key.lowercase(Locale.ROOT) }
+                } else {
+                    grouped.entries.sortedByDescending { it.key.lowercase(Locale.ROOT) }
+                }
+                orderedAlbums.map { (album, albumSongs) ->
+                    val sortedAlbumSongs = albumSongs.sortedWith(albumSongComparator)
                     SectionData.AlbumSection(
                         "album_$album",
                         AlbumData(album, sortedAlbumSongs.firstOrNull()?.albumArtUriString, sortedAlbumSongs)
@@ -342,7 +418,10 @@ class GenreDetailViewModel @Inject constructor(
                 }
             }
             SortOption.TITLE -> {
-                listOf(SectionData.FlatList(songs.sortedBy { it.title }))
+                val base = compareBy<Song> { it.title.lowercase(Locale.ROOT) }
+                    .thenBy { it.artist.lowercase(Locale.ROOT) }
+                val sorted = songs.sortedWith(if (isAscending) base else base.reversed())
+                listOf(SectionData.FlatList(sorted))
             }
         }
     }

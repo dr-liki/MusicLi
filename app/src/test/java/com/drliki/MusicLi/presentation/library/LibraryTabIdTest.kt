@@ -32,13 +32,23 @@ class LibraryTabIdTest {
     }
 
     @Test
-    fun `decodeLibraryTabOrder restores Genres at the end of an order saved before it existed`() {
+    fun `decodeLibraryTabOrder restores Genres and Years at the end of an order saved before they existed`() {
         val legacyKeys = listOf("SONGS", "ALBUMS", "ARTIST", "PLAYLISTS", "FOLDERS", "LIKED")
 
         val order = decodeLibraryTabOrder(Json.encodeToString(legacyKeys))
 
-        assertEquals(legacyKeys, order.dropLast(1).map { it.stableKey })
-        assertEquals(LibraryTabId.Genres, order.last())
+        assertEquals(legacyKeys, order.dropLast(2).map { it.stableKey })
+        assertEquals(listOf(LibraryTabId.Genres, LibraryTabId.Years), order.takeLast(2))
+    }
+
+    @Test
+    fun `Years tab offers year sorts and keeps a stable key`() {
+        assertEquals("YEARS", LibraryTabId.Years.stableKey)
+        assertEquals(SortOption.YEARS, LibraryTabId.Years.sortOptions)
+        assertEquals(
+            LibraryTabId.Years.stableKey,
+            com.drliki.MusicLi.data.model.LibraryTabId.YEARS.storageKey
+        )
     }
 
     @Test

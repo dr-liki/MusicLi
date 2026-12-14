@@ -83,6 +83,8 @@ import com.drliki.MusicLi.data.lyrics.bulk.BulkLyricsLogEntry
 import com.drliki.MusicLi.data.lyrics.bulk.BulkLyricsLogOutcome
 import com.drliki.MusicLi.presentation.components.CollapsibleCommonTopBar
 import com.drliki.MusicLi.presentation.navigation.Screen
+import com.drliki.MusicLi.presentation.settings.search.LocalSettingsHighlightTarget
+import com.drliki.MusicLi.presentation.settings.search.settingHighlight
 import com.drliki.MusicLi.presentation.viewmodel.BulkLyricsEmbedViewModel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -97,6 +99,7 @@ fun BulkLyricsEmbedScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val eligibleLibraryCount by viewModel.eligibleLibraryCount.collectAsStateWithLifecycle()
     val pendingPermissionBatch by viewModel.pendingPermissionBatch.collectAsStateWithLifecycle()
+    val highlightKey = LocalSettingsHighlightTarget.current?.itemKey
 
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartIntentSenderForResult(),
@@ -205,17 +208,19 @@ fun BulkLyricsEmbedScreen(
             }
 
             item(key = "progress_and_controls_card") {
-                ProgressAndControlsCard(
-                    uiState = uiState,
-                    eligibleLibraryCount = eligibleLibraryCount,
-                    nowMs = nowMs,
-                    onStart = viewModel::requestStart,
-                    onPause = viewModel::pause,
-                    onResume = viewModel::resume,
-                    onStopReset = viewModel::stopAndReset,
-                    onGrantPermission = viewModel::requestGrantPermissionsAndResume,
-                    onRetryFailed = viewModel::retryFailed,
-                )
+                Box(modifier = Modifier.settingHighlight("item_bulk_lyrics_embed", highlightKey, shape = RoundedCornerShape(24.dp))) {
+                    ProgressAndControlsCard(
+                        uiState = uiState,
+                        eligibleLibraryCount = eligibleLibraryCount,
+                        nowMs = nowMs,
+                        onStart = viewModel::requestStart,
+                        onPause = viewModel::pause,
+                        onResume = viewModel::resume,
+                        onStopReset = viewModel::stopAndReset,
+                        onGrantPermission = viewModel::requestGrantPermissionsAndResume,
+                        onRetryFailed = viewModel::retryFailed,
+                    )
+                }
             }
 
             item(key = "options_section") {

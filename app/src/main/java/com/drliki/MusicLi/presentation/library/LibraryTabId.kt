@@ -30,7 +30,9 @@ enum class LibraryTabId(
             SortOption.SongDateModified,
             SortOption.SongDateModifiedAsc,
             SortOption.SongDuration,
-            SortOption.SongDurationAsc
+            SortOption.SongDurationAsc,
+            SortOption.SongReleaseYear,
+            SortOption.SongReleaseYearAsc
         )
     ),
     Albums(
@@ -96,6 +98,11 @@ enum class LibraryTabId(
         stableKey = "GENRES",
         labelRes = R.string.library_tab_genres,
         sortOptions = SortOption.GENRES
+    ),
+    Years(
+        stableKey = "YEARS",
+        labelRes = R.string.library_tab_years,
+        sortOptions = SortOption.YEARS
     );
 
     companion object {

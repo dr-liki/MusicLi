@@ -79,7 +79,8 @@ import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 import androidx.compose.ui.res.stringResource
 import com.drliki.MusicLi.R
-import com.drliki.MusicLi.data.preferences.AlbumArtQuality
+import com.drliki.MusicLi.presentation.settings.search.LocalSettingsHighlightTarget
+import com.drliki.MusicLi.presentation.settings.search.settingHighlight
 
 @OptIn(UnstableApi::class)
 @Composable
@@ -90,6 +91,7 @@ fun ExperimentalSettingsScreen(
     settingsViewModel: SettingsViewModel = hiltViewModel()
 ) {
     val uiState by settingsViewModel.uiState.collectAsStateWithLifecycle()
+    val highlightKey = LocalSettingsHighlightTarget.current?.itemKey
 
     val transitionState = remember { MutableTransitionState(false) }
     LaunchedEffect(true) { transitionState.targetState = true }
@@ -212,20 +214,6 @@ fun ExperimentalSettingsScreen(
                             }
                             val canUseTriggerMode = isAnyDelayEnabled && placeholdersEnabled
 
-                            SwitchSettingItem(
-                                title = stringResource(R.string.presentation_batch_f_exp_animated_lyrics_title),
-                                subtitle = stringResource(R.string.presentation_batch_f_exp_animated_lyrics_subtitle),
-                                checked = uiState.useAnimatedLyrics,
-                                onCheckedChange = settingsViewModel::setUseAnimatedLyrics,
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = Icons.Rounded.MusicNote,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.secondary
-                                    )
-                                }
-                            )
-
                             Surface(
                                 color = MaterialTheme.colorScheme.surfaceContainer,
                                 modifier = Modifier
@@ -251,7 +239,8 @@ fun ExperimentalSettingsScreen(
                                         contentDescription = null,
                                         tint = MaterialTheme.colorScheme.secondary
                                     )
-                                }
+                                },
+                                modifier = Modifier.settingHighlight("item_experimental_delay_all", highlightKey)
                             )
 
                             AnimatedVisibility(
@@ -271,7 +260,8 @@ fun ExperimentalSettingsScreen(
                                                 contentDescription = null,
                                                 tint = MaterialTheme.colorScheme.secondary
                                             )
-                                        }
+                                        },
+                                        modifier = Modifier.settingHighlight("item_experimental_delay_album", highlightKey)
                                     )
 
                                     SwitchSettingItem(
@@ -285,7 +275,8 @@ fun ExperimentalSettingsScreen(
                                                 contentDescription = null,
                                                 tint = MaterialTheme.colorScheme.secondary
                                             )
-                                        }
+                                        },
+                                        modifier = Modifier.settingHighlight("item_experimental_delay_metadata", highlightKey)
                                     )
 
                                     SwitchSettingItem(
@@ -299,7 +290,8 @@ fun ExperimentalSettingsScreen(
                                                 contentDescription = null,
                                                 tint = MaterialTheme.colorScheme.secondary
                                             )
-                                        }
+                                        },
+                                        modifier = Modifier.settingHighlight("item_experimental_delay_progress", highlightKey)
                                     )
 
                                     SwitchSettingItem(
@@ -313,7 +305,8 @@ fun ExperimentalSettingsScreen(
                                                 contentDescription = null,
                                                 tint = MaterialTheme.colorScheme.secondary
                                             )
-                                        }
+                                        },
+                                        modifier = Modifier.settingHighlight("item_experimental_delay_controls", highlightKey)
                                     )
                                 }
                             }
@@ -363,7 +356,8 @@ fun ExperimentalSettingsScreen(
                                         contentDescription = null,
                                         tint = MaterialTheme.colorScheme.secondary
                                     )
-                                }
+                                },
+                                modifier = Modifier.settingHighlight("item_experimental_placeholders", highlightKey)
                             )
 
                             AnimatedVisibility(
@@ -375,6 +369,7 @@ fun ExperimentalSettingsScreen(
                                     Surface(
                                         color = MaterialTheme.colorScheme.surfaceContainer,
                                         modifier = Modifier
+                                            .settingHighlight("item_experimental_trigger_mode", highlightKey)
                                             .fillMaxWidth()
                                             .clip(RoundedCornerShape(10.dp))
                                     ) {
@@ -432,6 +427,7 @@ fun ExperimentalSettingsScreen(
                                             Surface(
                                                 color = MaterialTheme.colorScheme.surfaceContainer,
                                                 modifier = Modifier
+                                                    .settingHighlight("item_experimental_appear_threshold", highlightKey)
                                                     .fillMaxWidth()
                                                     .clip(RoundedCornerShape(10.dp))
                                             ) {
@@ -498,7 +494,8 @@ fun ExperimentalSettingsScreen(
                                                         contentDescription = null,
                                                         tint = MaterialTheme.colorScheme.secondary
                                                     )
-                                                }
+                                                },
+                                                modifier = Modifier.settingHighlight("item_experimental_apply_on_close", highlightKey)
                                             )
 
                                             AnimatedVisibility(
@@ -509,6 +506,7 @@ fun ExperimentalSettingsScreen(
                                                 Surface(
                                                     color = MaterialTheme.colorScheme.surfaceContainer,
                                                     modifier = Modifier
+                                                        .settingHighlight("item_experimental_close_threshold", highlightKey)
                                                         .fillMaxWidth()
                                                         .clip(RoundedCornerShape(10.dp))
                                                 ) {
@@ -597,102 +595,11 @@ fun ExperimentalSettingsScreen(
                                                 contentDescription = null,
                                                 tint = MaterialTheme.colorScheme.secondary
                                             )
-                                        }
+                                        },
+                                        modifier = Modifier.settingHighlight("item_experimental_transparent_placeholders", highlightKey)
                                     )
                                 }
                             }
-                        }
-                    }
-                }
-            }
-            
-            item(key = "divider_visuals") { 
-                Spacer(modifier = Modifier.height(8.dp))
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp)
-                ) {
-                     Text(
-                        text = stringResource(R.string.presentation_batch_f_exp_visual_quality),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.weight(1f)
-                    )
-                     androidx.compose.material3.HorizontalDivider(
-                        modifier = Modifier
-                            .weight(3f)
-                            .padding(start = 8.dp),
-                        color = MaterialTheme.colorScheme.outlineVariant
-                    )
-                }
-            }
-
-            item(key = "visual_tweaks_section") {
-                val albumArtQuality = uiState.albumArtQuality
-                
-                 SettingsSection(
-                    title = stringResource(R.string.presentation_batch_f_exp_album_art_resolution),
-                    icon = {
-                        Icon(
-                            imageVector = Icons.Rounded.MusicNote,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(24.dp),
-                        color = Color.Transparent,
-                        modifier = Modifier.padding(horizontal = 0.dp)
-                    ) {
-                        Column(
-                            modifier = Modifier.fillMaxSize(),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                           
-                           AlbumArtQuality.entries.forEach { quality ->
-                               val isSelected = quality == albumArtQuality
-                               val qualityLine = albumArtQualityLine(quality)
-                               
-                               Surface(
-                                   color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
-                                   shape = RoundedCornerShape(12.dp),
-                                   modifier = Modifier.fillMaxWidth(),
-                                   onClick = { settingsViewModel.setAlbumArtQuality(quality) }
-                               ) {
-                                   Row(
-                                       modifier = Modifier
-                                           .padding(horizontal = 16.dp, vertical = 12.dp)
-                                           .fillMaxWidth(),
-                                       verticalAlignment = Alignment.CenterVertically,
-                                       horizontalArrangement = Arrangement.SpaceBetween
-                                   ) {
-                                       Column(modifier = Modifier.weight(1f)) {
-                                           Text(
-                                               text = qualityLine.substringBefore(" - "),
-                                               style = MaterialTheme.typography.bodyLarge,
-                                               color = MaterialTheme.colorScheme.onSurface,
-                                               fontWeight = if (isSelected) androidx.compose.ui.text.font.FontWeight.Bold else androidx.compose.ui.text.font.FontWeight.Normal
-                                           )
-                                           qualityLine.substringAfter(" - ", "").takeIf { it.isNotEmpty() }?.let { desc ->
-                                                Text(
-                                                   text = desc,
-                                                   style = MaterialTheme.typography.bodySmall,
-                                                   color = MaterialTheme.colorScheme.onSurfaceVariant
-                                               )
-                                           }
-                                       }
-                                       
-                                       if (isSelected) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.LinearScale,
-                                                contentDescription = stringResource(R.string.presentation_batch_f_cd_selected),
-                                                tint = MaterialTheme.colorScheme.primary
-                                            )
-                                       }
-                                   }
-                               }
-                           }
                         }
                     }
                 }
@@ -711,17 +618,6 @@ fun ExperimentalSettingsScreen(
         )
     }
 }
-
-@Composable
-private fun albumArtQualityLine(quality: AlbumArtQuality): String =
-    stringResource(
-        when (quality) {
-            AlbumArtQuality.LOW -> R.string.presentation_batch_f_album_art_quality_low_line
-            AlbumArtQuality.MEDIUM -> R.string.presentation_batch_f_album_art_quality_medium_line
-            AlbumArtQuality.HIGH -> R.string.presentation_batch_f_album_art_quality_high_line
-            AlbumArtQuality.ORIGINAL -> R.string.presentation_batch_f_album_art_quality_original_line
-        }
-    )
 
 @Composable
 private fun TriggerModeOptionCard(

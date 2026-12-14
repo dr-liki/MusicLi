@@ -233,7 +233,6 @@ internal fun UnifiedPlayerSongInfoLayer(
                 onAddNextToQueue = {
                     playerViewModel.addSongNextToQueue(liveSong)
                     onDismissSongInfo()
-                    Toast.makeText(context, context.getString(R.string.toast_playing_next), Toast.LENGTH_SHORT).show()
                 },
                 onAddToPlayList = {
                     showPlaylistBottomSheet = true

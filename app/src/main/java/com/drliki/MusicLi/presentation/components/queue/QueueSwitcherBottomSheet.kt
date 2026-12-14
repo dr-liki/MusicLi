@@ -708,15 +708,15 @@ private fun QueueSwitcherCard(
                             tint = if (isActive) colors.primary else colors.onSurfaceVariant,
                             modifier = Modifier.size(15.dp)
                         )
-                        Text(
+                        com.drliki.MusicLi.presentation.components.AutoScrollingText(
                             text = queue.title,
                             style = MaterialTheme.typography.titleMedium.copy(
                                 fontFamily = RoundedSans,
-                                fontWeight = FontWeight.SemiBold
+                                fontWeight = FontWeight.SemiBold,
+                                color = colors.onSurface
                             ),
-                            color = colors.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                            role = com.drliki.MusicLi.presentation.components.ScrollingTextRole.CARD,
+                            gradientWidth = 14.dp,
                             modifier = Modifier.weight(1f, fill = false)
                         )
                     }
@@ -725,12 +725,11 @@ private fun QueueSwitcherCard(
                         val artistPart = queue.currentArtist?.takeIf { it.isNotBlank() }?.let { " • $it" }.orEmpty()
                         "$songTitle$artistPart"
                     } ?: queue.sourceType.displayLabel
-                    Text(
+                    com.drliki.MusicLi.presentation.components.AutoScrollingText(
                         text = currentSongLine,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        style = MaterialTheme.typography.bodySmall.copy(color = colors.onSurfaceVariant),
+                        role = com.drliki.MusicLi.presentation.components.ScrollingTextRole.CARD,
+                        gradientWidth = 14.dp
                     )
 
                     val relative = formatRelativeQueueTime(queue.lastPlayedAtMs)

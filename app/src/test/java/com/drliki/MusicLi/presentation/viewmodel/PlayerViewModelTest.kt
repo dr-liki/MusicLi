@@ -164,6 +164,7 @@ class PlayerViewModelTest {
         every { mockLibraryStateHolder.isLoadingLibrary } returns MutableStateFlow(false)
         every { mockLibraryStateHolder.isLoadingCategories } returns MutableStateFlow(false)
         every { mockLibraryStateHolder.genres } returns MutableStateFlow(persistentListOf())
+        every { mockLibraryStateHolder.years } returns MutableStateFlow(persistentListOf())
         every { mockLibraryStateHolder.albums } returns MutableStateFlow(persistentListOf())
         every { mockLibraryStateHolder.artists } returns MutableStateFlow(persistentListOf())
         every { mockLibraryStateHolder.musicFolders } returns MutableStateFlow(persistentListOf())
@@ -173,6 +174,7 @@ class PlayerViewModelTest {
         every { mockLibraryStateHolder.currentFolderSortOption } returns MutableStateFlow<SortOption>(SortOption.FolderNameAZ)
         every { mockLibraryStateHolder.currentFolderSongSortOption } returns folderSongSortFlow
         every { mockLibraryStateHolder.currentFavoriteSortOption } returns MutableStateFlow<SortOption>(SortOption.LikedSongTitleAZ)
+        every { mockLibraryStateHolder.currentYearSortOption } returns MutableStateFlow<SortOption>(SortOption.YearNewest)
         every { mockLibraryStateHolder.currentStorageFilter } returns MutableStateFlow(StorageFilter.ALL)
 
         every { mockSearchStateHolder.searchHistory } returns _searchHistoryFlow
@@ -205,6 +207,8 @@ class PlayerViewModelTest {
         every { mockMusicRepository.getCloudSongCountFlow() } returns flowOf(0)
         every { mockMusicRepository.searchSongs(any()) } returns flowOf(emptyList())
         every { mockMusicRepository.getMusicByGenre(any()) } returns flowOf(emptyList())
+        every { mockMusicRepository.getYearsFlow(any()) } returns flowOf(emptyList())
+        every { mockMusicRepository.getSongsForYear(any(), any()) } returns flowOf(emptyList())
         coEvery { mockMusicRepository.getFavoriteSongIdsOnce() } returns emptySet()
         every { mockMusicRepository.getFavoriteSongIdsFlow() } returns _favoriteIdsFlow
         every { mockMusicRepository.getSong(any()) } returns flowOf(null)

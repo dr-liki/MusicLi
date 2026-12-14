@@ -197,6 +197,7 @@ import com.drliki.MusicLi.data.model.LibraryTabId
 import com.drliki.MusicLi.data.model.toLibraryTabIdOrNull
 import com.drliki.MusicLi.data.preferences.LibraryNavigationMode
 import com.drliki.MusicLi.data.worker.SyncProgress
+import com.drliki.MusicLi.presentation.screens.search.components.GenreCardStyleSelectorRow
 import com.drliki.MusicLi.presentation.screens.search.components.GenreTypography
 import com.drliki.MusicLi.presentation.utils.SegmentedItemShapeDefaults
 import com.drliki.MusicLi.presentation.utils.clipCardCornersFallback
@@ -292,7 +293,7 @@ private const val ENABLE_FOLDERS_STORAGE_FILTER = false
 
 /** Tabs whose header shows the quick source filter (all / cloud / on-device). */
 private fun LibraryTabId.hasStorageFilterButton(): Boolean = when (this) {
-    LibraryTabId.SONGS, LibraryTabId.ALBUMS, LibraryTabId.ARTISTS, LibraryTabId.LIKED -> true
+    LibraryTabId.SONGS, LibraryTabId.ALBUMS, LibraryTabId.ARTISTS, LibraryTabId.LIKED, LibraryTabId.YEARS -> true
     LibraryTabId.FOLDERS -> ENABLE_FOLDERS_STORAGE_FILTER
     LibraryTabId.PLAYLISTS, LibraryTabId.GENRES -> false
 }
@@ -704,6 +705,7 @@ fun LibraryScreen(
         LibraryTabId.FOLDERS -> isSelectionMode
         LibraryTabId.ARTISTS -> isArtistSelectionMode
         LibraryTabId.GENRES -> isGenreSelectionMode
+        LibraryTabId.YEARS -> false
     }
     val canHandleFolderBack = visibleCurrentTabId == LibraryTabId.FOLDERS &&
             canNavigateBackInFolders &&
@@ -750,6 +752,8 @@ fun LibraryScreen(
                         selectedGenres = persistentListOf()
                         showGenreMultiSelectionSheet = false
                     }
+
+                    LibraryTabId.YEARS -> Unit
 
                 }
             }
@@ -1068,6 +1072,7 @@ fun LibraryScreen(
                         }.collectAsStateWithLifecycle(initialValue = false)
 
                         val currentGenreSortOption by playerViewModel.currentGenreSortOption.collectAsStateWithLifecycle()
+                        val currentYearSortOption by playerViewModel.currentYearSortOption.collectAsStateWithLifecycle()
                         val currentSelectedSortOption: SortOption? = when (currentTabId) {
                             LibraryTabId.SONGS -> playerUiState.currentSongSortOption
                             LibraryTabId.ALBUMS -> playerUiState.currentAlbumSortOption
@@ -1076,6 +1081,7 @@ fun LibraryScreen(
                             LibraryTabId.LIKED -> playerUiState.currentFavoriteSortOption
                             LibraryTabId.FOLDERS -> playerUiState.currentFolderSortOption
                             LibraryTabId.GENRES -> currentGenreSortOption
+                            LibraryTabId.YEARS -> currentYearSortOption
                         }
 
                         val locateAction = when (visibleCurrentTabId) {
@@ -1102,6 +1108,7 @@ fun LibraryScreen(
                                     LibraryTabId.LIKED -> playerViewModel.sortFavoriteSongs(option)
                                     LibraryTabId.FOLDERS -> playerViewModel.sortFolders(option)
                                     LibraryTabId.GENRES -> playerViewModel.sortGenres(option)
+                                    LibraryTabId.YEARS -> playerViewModel.sortYears(option)
                                 }
                             }
                         }
@@ -1243,6 +1250,7 @@ fun LibraryScreen(
                                             LibraryTabId.ALBUMS -> playerViewModel.playRandomAlbum()
                                             LibraryTabId.ARTISTS -> playerViewModel.shuffleRandomArtist()
                                             LibraryTabId.GENRES -> playerViewModel.shuffleRandomGenre()
+                                            LibraryTabId.YEARS -> playerViewModel.shuffleRandomYear()
                                             else -> playerViewModel.shuffleAllSongs()
                                         }
                                     },
@@ -1297,6 +1305,7 @@ fun LibraryScreen(
                             val showsFolderSongs = isFoldersTab &&
                                 (!playerUiState.isFoldersPlaylistView || playerUiState.currentFolder != null)
                             val isGenresTab = currentTabId == LibraryTabId.GENRES
+                            val isYearsTab = currentTabId == LibraryTabId.YEARS
 
                             LibrarySortBottomSheet(
                                 title = stringResource(R.string.presentation_batch_d_sort_by),
@@ -1388,34 +1397,95 @@ fun LibraryScreen(
                                 } else if (isGenresTab) {
                                     {
                                         val isGenreGridView by playerViewModel.isGenreGridView.collectAsStateWithLifecycle()
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth().height(48.dp),
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        val genreCardStyle by playerViewModel.genreCardStyle.collectAsStateWithLifecycle()
+                                        Column(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalArrangement = Arrangement.spacedBy(10.dp)
                                         ) {
-                                            ToggleSegmentButton(
-                                                modifier = Modifier.weight(1f),
-                                                active = isGenreGridView,
-                                                activeColor = MaterialTheme.colorScheme.primary,
-                                                inactiveColor = MaterialTheme.colorScheme.surfaceVariant,
-                                                activeContentColor = MaterialTheme.colorScheme.onPrimary,
-                                                inactiveContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                activeCornerRadius = 32.dp,
-                                                onClick = { playerViewModel.setGenreGridView(true) },
-                                                text = stringResource(R.string.presentation_batch_d_view_grid),
-                                                imageVector = Icons.Rounded.ViewModule
-                                            )
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth().height(48.dp),
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                ToggleSegmentButton(
+                                                    modifier = Modifier.weight(1f),
+                                                    active = isGenreGridView,
+                                                    activeColor = MaterialTheme.colorScheme.primary,
+                                                    inactiveColor = MaterialTheme.colorScheme.surfaceVariant,
+                                                    activeContentColor = MaterialTheme.colorScheme.onPrimary,
+                                                    inactiveContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    activeCornerRadius = 32.dp,
+                                                    onClick = { playerViewModel.setGenreGridView(true) },
+                                                    text = stringResource(R.string.presentation_batch_d_view_grid),
+                                                    imageVector = Icons.Rounded.ViewModule
+                                                )
 
-                                            ToggleSegmentButton(
-                                                modifier = Modifier.weight(1f),
-                                                active = !isGenreGridView,
-                                                activeColor = MaterialTheme.colorScheme.primary,
-                                                inactiveColor = MaterialTheme.colorScheme.surfaceVariant,
-                                                activeContentColor = MaterialTheme.colorScheme.onPrimary,
-                                                inactiveContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                activeCornerRadius = 32.dp,
-                                                onClick = { playerViewModel.setGenreGridView(false) },
-                                                text = stringResource(R.string.presentation_batch_d_view_list),
-                                                imageVector = Icons.AutoMirrored.Rounded.ViewList
+                                                ToggleSegmentButton(
+                                                    modifier = Modifier.weight(1f),
+                                                    active = !isGenreGridView,
+                                                    activeColor = MaterialTheme.colorScheme.primary,
+                                                    inactiveColor = MaterialTheme.colorScheme.surfaceVariant,
+                                                    activeContentColor = MaterialTheme.colorScheme.onPrimary,
+                                                    inactiveContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    activeCornerRadius = 32.dp,
+                                                    onClick = { playerViewModel.setGenreGridView(false) },
+                                                    text = stringResource(R.string.presentation_batch_d_view_list),
+                                                    imageVector = Icons.AutoMirrored.Rounded.ViewList
+                                                )
+                                            }
+                                            GenreCardStyleSelectorRow(
+                                                selectedStyle = genreCardStyle,
+                                                onStyleSelected = playerViewModel::setGenreCardStyle,
+                                                modifier = Modifier.fillMaxWidth()
+                                            )
+                                        }
+                                    }
+                                } else if (isYearsTab) {
+                                    {
+                                        val isYearsListView by playerViewModel.isYearsListView.collectAsStateWithLifecycle()
+                                        val isYearsDecadeGrouped by playerViewModel.isYearsDecadeGrouped.collectAsStateWithLifecycle()
+                                        Column(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth().height(48.dp),
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                ToggleSegmentButton(
+                                                    modifier = Modifier.weight(1f),
+                                                    active = !isYearsListView,
+                                                    activeColor = MaterialTheme.colorScheme.primary,
+                                                    inactiveColor = MaterialTheme.colorScheme.surfaceVariant,
+                                                    activeContentColor = MaterialTheme.colorScheme.onPrimary,
+                                                    inactiveContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    activeCornerRadius = 32.dp,
+                                                    onClick = { playerViewModel.setYearsListView(false) },
+                                                    text = stringResource(R.string.presentation_batch_d_view_grid),
+                                                    imageVector = Icons.Rounded.ViewModule
+                                                )
+
+                                                ToggleSegmentButton(
+                                                    modifier = Modifier.weight(1f),
+                                                    active = isYearsListView,
+                                                    activeColor = MaterialTheme.colorScheme.primary,
+                                                    inactiveColor = MaterialTheme.colorScheme.surfaceVariant,
+                                                    activeContentColor = MaterialTheme.colorScheme.onPrimary,
+                                                    inactiveContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    activeCornerRadius = 32.dp,
+                                                    onClick = { playerViewModel.setYearsListView(true) },
+                                                    text = stringResource(R.string.presentation_batch_d_view_list),
+                                                    imageVector = Icons.AutoMirrored.Rounded.ViewList
+                                                )
+                                            }
+                                            com.drliki.MusicLi.presentation.components.LibrarySheetToggleCard(
+                                                label = stringResource(R.string.years_group_by_decade),
+                                                checked = isYearsDecadeGrouped,
+                                                boxBackgroundColor = if (isYearsDecadeGrouped)
+                                                    MaterialTheme.colorScheme.tertiary
+                                                else
+                                                    MaterialTheme.colorScheme.surfaceContainerLow,
+                                                boxCornerRadius = if (isYearsDecadeGrouped) 18.dp else 50.dp,
+                                                onCheckedChange = { playerViewModel.setYearsDecadeGrouped(it) }
                                             )
                                         }
                                     }
@@ -1774,6 +1844,27 @@ fun LibraryScreen(
                                         )
                                     }
 
+                                    LibraryTabId.YEARS -> {
+                                        val libraryYears by playerViewModel.libraryYears.collectAsStateWithLifecycle()
+                                        val stableOnYearClick: (Int) -> Unit = remember(navController) {
+                                            { year: Int ->
+                                                navController.navigateSafelyReplacing(
+                                                    route = Screen.YearDetail.createRoute(year),
+                                                    patternToPop = Screen.YearDetail.route
+                                                )
+                                            }
+                                        }
+                                        LibraryYearsTab(
+                                            state = libraryYears,
+                                            playerViewModel = playerViewModel,
+                                            bottomBarHeight = bottomBarHeightDp,
+                                            onYearClick = stableOnYearClick,
+                                            isRefreshing = isRefreshing,
+                                            onRefresh = onRefresh,
+                                            storageFilter = playerUiState.currentStorageFilter
+                                        )
+                                    }
+
                                     null -> Unit
                                 }
                             }
@@ -1786,6 +1877,7 @@ fun LibraryScreen(
                                 LibraryTabId.LIKED,
                                 LibraryTabId.FOLDERS -> selectedSongs.size
                                 LibraryTabId.GENRES -> selectedGenres.size
+                                LibraryTabId.YEARS -> 0
                             }
                             SelectionCountPill(
                                 selectedCount = selectionCount,
@@ -1937,7 +2029,6 @@ fun LibraryScreen(
                 onAddNextToQueue = {
                     playerViewModel.addSongNextToQueue(currentSong)
                     showSongInfoBottomSheet = false
-                    playerViewModel.sendToast(context.getString(R.string.toast_playing_next))
                 },
                 onAddToPlayList = {
                     playlistSheetSongs = persistentListOf(currentSong)
@@ -2033,6 +2124,11 @@ fun LibraryScreen(
                 playerViewModel.addSelectedGenresAsNext(selectedGenres)
                 clearGenreSelection()
             },
+            onPlayNextWithStyle = { style ->
+                playerViewModel.addSelectedGenresAsNext(selectedGenres, overrideStyle = style)
+                clearGenreSelection()
+            },
+            onSelectPlayNextMode = playerViewModel::setPlayNextMode,
             onAddToQueue = {
                 playerViewModel.addSelectedGenresToQueue(selectedGenres)
                 clearGenreSelection()
@@ -2073,6 +2169,12 @@ fun LibraryScreen(
                 clearResolvedCategorySelection()
                 showMultiSelectionSheet = false
             },
+            onPlayNextWithStyle = { style ->
+                playerViewModel.addSelectedAsNext(selectedSongs, overrideStyle = style)
+                clearResolvedCategorySelection()
+                showMultiSelectionSheet = false
+            },
+            onSelectPlayNextMode = playerViewModel::setPlayNextMode,
             onAddToPlaylist = {
                 playlistSheetSongs = selectedSongs
                 clearResolvedCategorySelection()
@@ -2891,6 +2993,7 @@ private fun LibraryTabId.iconRes(): Int = when (this) {
     LibraryTabId.FOLDERS -> R.drawable.rounded_folder_24
     LibraryTabId.LIKED -> R.drawable.round_favorite_24
     LibraryTabId.GENRES -> R.drawable.rounded_category_24
+    LibraryTabId.YEARS -> R.drawable.rounded_calendar_today_24
 }
 
 @Composable
@@ -3697,12 +3800,20 @@ fun AlbumGridItemRedesigned(
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = onGradientColor,
-                            modifier = Modifier.albumTitleMarquee(animateTitle),
+                            modifier = Modifier.albumTitleMarquee(
+                                enabled = animateTitle,
+                                role = com.drliki.MusicLi.presentation.components.ScrollingTextRole.CARD
+                            ),
                             maxLines = 1,
                             softWrap = false,
                             overflow = TextOverflow.Ellipsis
                         )
-                        Text(album.artist, style = MaterialTheme.typography.bodySmall, color = onGradientColor.copy(alpha = 0.85f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        com.drliki.MusicLi.presentation.components.AutoScrollingText(
+                            text = album.artist,
+                            style = MaterialTheme.typography.bodySmall.copy(color = onGradientColor.copy(alpha = 0.85f)),
+                            role = com.drliki.MusicLi.presentation.components.ScrollingTextRole.CARD,
+                            gradientWidth = 12.dp
+                        )
                         Text(formatSongCount(album.songCount), style = MaterialTheme.typography.bodySmall, color = onGradientColor.copy(alpha = 0.7f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
@@ -4040,7 +4151,10 @@ fun AlbumListItem(
                                 album.title,
                                 style = variableTextStyle.copy(fontSize = 22.sp).withInterfaceFont(),
                                 color = onGradientColor,
-                                modifier = Modifier.albumTitleMarquee(animateTitle),
+                                modifier = Modifier.albumTitleMarquee(
+                                    enabled = animateTitle,
+                                    role = com.drliki.MusicLi.presentation.components.ScrollingTextRole.CARD
+                                ),
                                 maxLines = 1,
                                 softWrap = false,
                                 overflow = TextOverflow.Ellipsis
@@ -4048,12 +4162,11 @@ fun AlbumListItem(
                             Spacer(
                                 modifier = Modifier.height(4.dp)
                             )
-                            Text(
-                                album.artist,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = onGradientColor.copy(alpha = 0.85f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                            com.drliki.MusicLi.presentation.components.AutoScrollingText(
+                                text = album.artist,
+                                style = MaterialTheme.typography.bodySmall.copy(color = onGradientColor.copy(alpha = 0.85f)),
+                                role = com.drliki.MusicLi.presentation.components.ScrollingTextRole.CARD,
+                                gradientWidth = 12.dp
                             )
                             Text(
                                 formatSongCount(album.songCount),

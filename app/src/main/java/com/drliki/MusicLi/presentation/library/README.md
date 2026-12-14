@@ -6,7 +6,7 @@ Provides Compose and sorting helpers for library song lists and tab ordering und
 ## Interface
 - `[FolderSongSort.kt:sortFolderSongs]`: `internal fun sortFolderSongs(songs: List<Song>, option: SortOption): List<Song>`.
 - `[KeepUnscrolledListAtTop.kt:KeepUnscrolledListAtTop]`: `@Composable internal fun KeepUnscrolledListAtTop(listState: LazyListState, rows: List<*>)`.
-- `[LibraryTabId.kt:LibraryTabId]`: `enum class` with `(stableKey: String, @StringRes labelRes: Int, sortOptions: List<SortOption>)` and entries `Songs`, `Albums`, `Artists`, `Playlists`, `Folders`, `Liked`, `Genres`; `Companion.defaultOrder: List<LibraryTabId>` and `Companion.fromStableKey(key: String): LibraryTabId?`.
+- `[LibraryTabId.kt:LibraryTabId]`: `enum class` with `(stableKey: String, @StringRes labelRes: Int, sortOptions: List<SortOption>)` and entries `Songs`, `Albums`, `Artists`, `Playlists`, `Folders`, `Liked`, `Genres`, `Years`; `Companion.defaultOrder: List<LibraryTabId>` and `Companion.fromStableKey(key: String): LibraryTabId?`.
 - `[LibraryTabId.kt:decodeLibraryTabOrder]`: `internal fun decodeLibraryTabOrder(orderJson: String?): List<LibraryTabId>`.
 
 ## Invariants
