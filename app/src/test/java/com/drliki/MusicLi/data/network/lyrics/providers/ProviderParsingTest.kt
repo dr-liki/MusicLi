@@ -10,21 +10,53 @@ import org.junit.jupiter.api.Test
 class ProviderParsingTest {
 
     @Test
-    fun `paxsenix parser supports ttml and timestamped json arrays`() {
-        val ttmlRes = PaxsenixLyricsProvider.parsePaxsenixPayload(
-            """{"ttml":"<tt><body><div><p begin=\"00:05.00\"><span>Hello</span></p></div></body></tt>"}"""
-        )
-        assertNotNull(ttmlRes)
-        assertTrue(ttmlRes!!.second)
-        assertTrue(ttmlRes.third)
+    fun `lastwave parser maps word timings romanization and backing vocals losslessly`() {
+        val sampleJson = """
+            {
+              "durationMs": 210000,
+              "lines": [
+                {
+                  "start": 5000,
+                  "end": 8500,
+                  "text": "Hello world",
+                  "vocalist": "v1",
+                  "words": [
+                    { "text": "Hello", "start": 5000, "end": 6200 },
+                    { "text": "world", "start": 6300, "end": 8500 }
+                  ]
+                },
+                {
+                  "start": 5100,
+                  "end": 8200,
+                  "text": "oh yeah",
+                  "isBg": true
+                },
+                {
+                  "start": 9000,
+                  "end": 12000,
+                  "text": "안녕",
+                  "romanized": "Annyeong",
+                  "vocalist": "v2"
+                }
+              ]
+            }
+        """.trimIndent()
 
-        val jsonArrRes = PaxsenixLyricsProvider.parsePaxsenixPayload(
-            """[{"timestamp":12500,"text":"Line one"},{"timestamp":18000,"text":"Line two"}]"""
-        )
-        assertNotNull(jsonArrRes)
-        assertTrue(jsonArrRes!!.second)
-        assertFalse(jsonArrRes.third)
-        assertTrue(jsonArrRes.first.contains("[00:12.50]Line one"))
+        val parsed = LastWaveLyricsProvider.parseResponsePayload(sampleJson)
+        assertNotNull(parsed)
+        assertTrue(parsed!!.hasWordSync)
+        assertEquals(2, parsed.lyrics.synced?.size)
+        val first = parsed.lyrics.synced!![0]
+        assertEquals("Hello world", first.line)
+        assertEquals(2, first.words?.size)
+        assertTrue(first.words!![1].startsNewWord)
+        assertEquals("oh yeah", first.background?.text)
+        val second = parsed.lyrics.synced!![1]
+        assertEquals(2, second.voice)
+        assertEquals("Annyeong", second.romanization)
+        assertEquals("Lastwave Lyrics", parsed.lyrics.providerLabel)
+        assertEquals("https://clashgram.org", parsed.lyrics.attributionUrl)
+        assertTrue(parsed.rawEnhancedLrc.contains("<00:05.00>Hello"))
     }
 
     @Test

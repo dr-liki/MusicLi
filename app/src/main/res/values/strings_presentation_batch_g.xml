@@ -502,6 +502,16 @@ Backslash (\) can be used to escape character delimiters.</string>
         <item>Backup, restore, and setup events can no longer be lost during screen rotation.</item>
         <item>Spring cleaning: dead code removed, deprecated APIs migrated, and dependencies updated.</item>
     </string-array>
+    <string-array name="presentation_batch_g_changelog_v170_whats_new">
+        <item>Now Playing Mini Lyrics: live 1–2 line synced lyrics with word-level glow directly above the song title; tap anytime to open the full Lyrics sheet, or toggle in Lyrics Settings.</item>
+        <item>9:16 Blurred Video Backdrop: tap the 9:16 pill on synced music videos to fill the Now Playing screen with soft bottom blur, white controls, and upper double-tap ±10s seek.</item>
+        <item>Picture-in-Picture Mode: minimize synced videos or album art (with optional bottom synced lyrics) and control Prev / Play-Pause / Next directly from the floating PiP window.</item>
+        <item>Lastwave Lyrics &amp; Vivo Origin Support: replaced Paxsenix with Lastwave Lyrics, plus dedicated Vivo Origin APK packaging and OriginOS lock-screen / Origin Island music card lyrics, loop mode, heart rating, and lists.</item>
+    </string-array>
+    <string-array name="presentation_batch_g_changelog_v170_improvements">
+        <item>Fixed TTML millisecond timestamps, compressed multi-timestamp LRC lines, plain-line brackets, word-sweep clamping, dynamic provider attribution, cloud track reset cleanup, and RTL/nav-bar edge layout.</item>
+        <item>Fixed launcher icon switcher alias resolution under debug and Vivo Origin package IDs and hardened single-surface YouTube video sync handoff across inline, 9:16, fullscreen, and PiP views.</item>
+    </string-array>
     <string-array name="presentation_batch_g_changelog_v166_fixed">
         <item>Fixed Song Info and multi-selection bottom sheet crashes caused by intrinsic measurements on scrolling marquee labels.</item>
         <item>Fixed Sequential Play Next to keep stacking tracks one after another across song transitions, queue edits, and drag-reordering rather than inserting immediately after the current track.</item>

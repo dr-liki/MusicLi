@@ -62,6 +62,7 @@ fun VideoCandidatePickerDialog(
     val state by viewModel.videoPickerState.collectAsStateWithLifecycle()
     val defaultSearchQuery by viewModel.currentSearchQuery.collectAsStateWithLifecycle()
     var videoLink by remember(trackTitle, trackArtist) { mutableStateOf("") }
+    var invalidLinkError by remember(trackTitle, trackArtist) { mutableStateOf(false) }
     var searchQuery by remember(defaultSearchQuery) { mutableStateOf(defaultSearchQuery) }
 
     if (state == VideoPickerUiState.Hidden) return
@@ -94,8 +95,14 @@ fun VideoCandidatePickerDialog(
                         Spacer(Modifier.height(12.dp))
                         VideoLinkInput(
                             videoLink = videoLink,
-                            onVideoLinkChange = { videoLink = it },
-                            onUseLink = { viewModel.selectVideoUrl(videoLink) },
+                            onVideoLinkChange = {
+                                videoLink = it
+                                invalidLinkError = false
+                            },
+                            onUseLink = {
+                                invalidLinkError = !viewModel.selectVideoUrl(videoLink)
+                            },
+                            isInvalidLink = invalidLinkError,
                         )
                         Spacer(Modifier.height(8.dp))
                         VideoSearchInput(
@@ -126,8 +133,14 @@ fun VideoCandidatePickerDialog(
                         Spacer(Modifier.height(12.dp))
                         VideoLinkInput(
                             videoLink = videoLink,
-                            onVideoLinkChange = { videoLink = it },
-                            onUseLink = { viewModel.selectVideoUrl(videoLink) },
+                            onVideoLinkChange = {
+                                videoLink = it
+                                invalidLinkError = false
+                            },
+                            onUseLink = {
+                                invalidLinkError = !viewModel.selectVideoUrl(videoLink)
+                            },
+                            isInvalidLink = invalidLinkError,
                         )
                         Spacer(Modifier.height(8.dp))
                         VideoSearchInput(
@@ -153,15 +166,21 @@ fun VideoCandidatePickerDialog(
                         )
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            text = "Pick the correct video for $trackTitle. Your selection will be remembered for this song.",
+                            text = stringResource(R.string.video_pick_subtitle, trackTitle),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         Spacer(Modifier.height(10.dp))
                         VideoLinkInput(
                             videoLink = videoLink,
-                            onVideoLinkChange = { videoLink = it },
-                            onUseLink = { viewModel.selectVideoUrl(videoLink) },
+                            onVideoLinkChange = {
+                                videoLink = it
+                                invalidLinkError = false
+                            },
+                            onUseLink = {
+                                invalidLinkError = !viewModel.selectVideoUrl(videoLink)
+                            },
+                            isInvalidLink = invalidLinkError,
                         )
                         Spacer(Modifier.height(8.dp))
                         VideoSearchInput(
@@ -218,10 +237,13 @@ fun VideoCandidatePickerDialog(
                                                             append(" • ")
                                                         }
                                                         candidate.durationSeconds?.let {
-                                                            append(formatSeconds(it)).append(" • ")
+                                                            append(formatSeconds(it))
+                                                            if (candidate.channel.isNotBlank()) append(" • ")
                                                         }
                                                         append(candidate.channel)
-                                                        append(" • ").append(stringResource(R.string.video_candidate_likely_match))
+                                                        if (candidate.matchScore in 120 until Int.MAX_VALUE) {
+                                                            append(" • ").append(stringResource(R.string.video_candidate_likely_match))
+                                                        }
                                                     },
                                                     style = MaterialTheme.typography.bodySmall,
                                                     color = if (isSelected) {
@@ -245,7 +267,7 @@ fun VideoCandidatePickerDialog(
                         ) {
                             if (picker.savedVideoId != null) {
                                 TextButton(onClick = viewModel::clearVideoOverride) {
-                                    Text("Reset")
+                                    Text(stringResource(R.string.video_reset_selection))
                                 }
                             } else {
                                 Spacer(Modifier.width(1.dp))
@@ -266,30 +288,42 @@ internal fun VideoLinkInput(
     videoLink: String,
     onVideoLinkChange: (String) -> Unit,
     onUseLink: () -> Unit,
+    isInvalidLink: Boolean = false,
 ) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        OutlinedTextField(
-            value = videoLink,
-            onValueChange = onVideoLinkChange,
-            placeholder = { Text(stringResource(R.string.video_link_placeholder), maxLines = 1) },
-            singleLine = true,
-            modifier = Modifier.weight(1f),
-            shape = RoundedCornerShape(12.dp),
-        )
-        Spacer(Modifier.width(8.dp))
-        FilledTonalButton(
-            onClick = onUseLink,
-            enabled = videoLink.isNotBlank(),
-            shape = RoundedCornerShape(12.dp),
-            colors = ButtonDefaults.filledTonalButtonColors(
-                containerColor = MaterialTheme.colorScheme.primaryContainer,
-                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-            ),
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(stringResource(R.string.video_use_link))
+            OutlinedTextField(
+                value = videoLink,
+                onValueChange = onVideoLinkChange,
+                isError = isInvalidLink,
+                placeholder = { Text(stringResource(R.string.video_link_placeholder), maxLines = 1) },
+                singleLine = true,
+                modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(12.dp),
+            )
+            Spacer(Modifier.width(8.dp))
+            FilledTonalButton(
+                onClick = onUseLink,
+                enabled = videoLink.isNotBlank(),
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.filledTonalButtonColors(
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                ),
+            ) {
+                Text(stringResource(R.string.video_use_link))
+            }
+        }
+        if (isInvalidLink) {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = stringResource(R.string.video_invalid_link),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.error,
+            )
         }
     }
 }

@@ -1,12 +1,39 @@
 package com.drliki.MusicLi.presentation.video
 
+import com.drliki.MusicLi.data.video.SyncedVideoStreamBundle
 import com.drliki.MusicLi.data.video.YouTubeRateLimitedException
+import com.drliki.MusicLi.data.video.YouTubeVideoStream
 import com.google.common.truth.Truth.assertThat
 import java.io.IOException
 import java.net.SocketTimeoutException
 import org.junit.jupiter.api.Test
 
 class SyncedVideoViewModelTest {
+
+    @Test
+    fun `auto fallback skips when default stream url matches failing active stream`() {
+        val stream720 = YouTubeVideoStream(videoId = "abc12345678", url = "https://example.com/720.mp4", height = 720)
+        val stream1080 = YouTubeVideoStream(videoId = "abc12345678", url = "https://example.com/1080.mp4", height = 1080)
+        val bundle = SyncedVideoStreamBundle(
+            videoId = "abc12345678",
+            defaultStream = stream720,
+            availableStreams = listOf(stream1080, stream720),
+        )
+
+        val sameUrlState = SyncedVideoUiState.Ready(
+            bundle = bundle,
+            activeStream = stream720,
+            selectedHeight = 720,
+        )
+        val distinctUrlState = SyncedVideoUiState.Ready(
+            bundle = bundle,
+            activeStream = stream1080,
+            selectedHeight = 1080,
+        )
+
+        assertThat(SyncedVideoViewModel.shouldFallbackToAutoStreamOnError(sameUrlState)).isFalse()
+        assertThat(SyncedVideoViewModel.shouldFallbackToAutoStreamOnError(distinctUrlState)).isTrue()
+    }
 
     @Test
     fun `offline state maps any fetch error to mobile data or wifi prompt`() {

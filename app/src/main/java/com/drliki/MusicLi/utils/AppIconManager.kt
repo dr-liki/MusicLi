@@ -13,20 +13,28 @@ import timber.log.Timber
  */
 object AppIconManager {
 
+    private const val ALIAS_CLASS_PREFIX = "com.drliki.MusicLi"
+
     internal data class AliasTransition(
         val toEnable: String,
         val toDisable: String
     )
 
-    internal fun transitionFor(packageName: String, targetStyle: AppIconStyle): AliasTransition {
+    internal fun transitionFor(
+        @Suppress("UNUSED_PARAMETER") packageName: String,
+        targetStyle: AppIconStyle
+    ): AliasTransition {
         val otherStyle = if (targetStyle == AppIconStyle.EDITORIAL) {
             AppIconStyle.CLASSIC
         } else {
             AppIconStyle.EDITORIAL
         }
+        // AGP resolves relative `<activity-alias android:name=".MainActivity*">` against the code
+        // namespace (`com.drliki.MusicLi`) even when `applicationId` is overridden (e.g. `.debug`
+        // or `-PvivoOrigin=true` -> `com.tencent.qqmusic`).
         return AliasTransition(
-            toEnable = packageName + targetStyle.aliasName,
-            toDisable = packageName + otherStyle.aliasName
+            toEnable = ALIAS_CLASS_PREFIX + targetStyle.aliasName,
+            toDisable = ALIAS_CLASS_PREFIX + otherStyle.aliasName
         )
     }
 
@@ -41,7 +49,7 @@ object AppIconManager {
         val pm = context.packageManager
         val pkg = context.packageName
         val classicState = pm.getComponentEnabledSetting(
-            ComponentName(pkg, pkg + AppIconStyle.CLASSIC.aliasName)
+            ComponentName(pkg, ALIAS_CLASS_PREFIX + AppIconStyle.CLASSIC.aliasName)
         )
         return if (classicState == PackageManager.COMPONENT_ENABLED_STATE_ENABLED) {
             AppIconStyle.CLASSIC

@@ -4,6 +4,7 @@ import android.content.Context
 import com.google.common.truth.Truth.assertThat
 import com.drliki.MusicLi.data.database.LyricsEntity
 import com.drliki.MusicLi.data.database.LyricsDao
+import com.drliki.MusicLi.data.database.MusicDao
 import com.drliki.MusicLi.data.model.Lyrics
 import com.drliki.MusicLi.data.model.LyricsSourcePreference
 import com.drliki.MusicLi.data.model.Song
@@ -638,6 +639,30 @@ class LyricsRepositoryImplTest {
         ).getLyrics(song, LyricsSourcePreference.LOCAL_FIRST)
 
         assertThat(loaded!!.synced!!.map { it.line }).containsExactly("Replaced manual line")
+    }
+
+    @Test
+    fun resetLyrics_andResetAllLyrics_clearLyricsDaoAndMusicDao() = runTest {
+        val lyricsDao = mockk<LyricsDao>(relaxed = true)
+        val musicDao = mockk<MusicDao>(relaxed = true)
+        val repository = LyricsRepositoryImpl(
+            context = testContext(),
+            lrcLibApiService = mockk<LrcLibApiService>(relaxed = true),
+            lyricsDao = lyricsDao,
+            okHttpClient = mockk<OkHttpClient>(relaxed = true),
+            userPreferencesRepository = userPreferencesRepository(),
+            musicDao = musicDao,
+        )
+
+        repository.resetLyrics(42L)
+        repository.resetLyrics("saavn_99")
+        repository.resetAllLyrics()
+
+        coVerify(exactly = 1) { lyricsDao.deleteLyrics(42L) }
+        coVerify(exactly = 1) { musicDao.resetLyrics(42L) }
+        coVerify(exactly = 1) { lyricsDao.deleteLyrics(any()) }
+        coVerify(exactly = 1) { lyricsDao.deleteAll() }
+        coVerify(exactly = 1) { musicDao.resetAllLyrics() }
     }
 
     private fun testContext(filesDir: File = Files.createTempDirectory("pixelplayer-lyrics-test").toFile()): Context {

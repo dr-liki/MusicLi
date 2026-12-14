@@ -274,6 +274,7 @@ constructor(
             longPreferencesKey("advanced_performance_diagnostics_expires_at_epoch_ms")
         val IMMERSIVE_LYRICS_ENABLED = booleanPreferencesKey("immersive_lyrics_enabled")
         val IMMERSIVE_LYRICS_TIMEOUT = longPreferencesKey("immersive_lyrics_timeout")
+        val NOW_PLAYING_MINI_LYRICS_ENABLED = booleanPreferencesKey("now_playing_mini_lyrics_enabled")
         val USE_ANIMATED_LYRICS = booleanPreferencesKey("use_animated_lyrics")
         val ANIMATED_LYRICS_BLUR_ENABLED = booleanPreferencesKey("animated_lyrics_blur_enabled")
         val ANIMATED_LYRICS_BLUR_STRENGTH = androidx.datastore.preferences.core.floatPreferencesKey("animated_lyrics_blur_strength")
@@ -326,6 +327,8 @@ constructor(
         val REPLAYGAIN_USE_ALBUM_GAIN = booleanPreferencesKey("replaygain_use_album_gain")
         val SYNCED_VIDEO_ENABLED = booleanPreferencesKey("enable_synced_video")
         val PREFERRED_VIDEO_QUALITY = intPreferencesKey("preferred_video_quality")
+        val PIP_AUTO_ENTER_MODE = stringPreferencesKey("pip_auto_enter_mode")
+        val PIP_SHOW_LYRICS = booleanPreferencesKey("pip_show_lyrics")
 
         val UPDATE_CHANNEL = stringPreferencesKey("update_channel")
         val UPDATE_AUTO_CHECK = booleanPreferencesKey("update_auto_check")
@@ -1087,6 +1090,26 @@ constructor(
     suspend fun setSyncedVideoEnabled(enabled: Boolean) {
         dataStore.edit { preferences ->
             preferences[PreferencesKeys.SYNCED_VIDEO_ENABLED] = enabled
+        }
+    }
+
+    val pipAutoEnterModeFlow: Flow<PipAutoEnterMode> = dataStore.data.map { preferences ->
+        PipAutoEnterMode.fromStorageKey(preferences[PreferencesKeys.PIP_AUTO_ENTER_MODE])
+    }
+
+    suspend fun setPipAutoEnterMode(mode: PipAutoEnterMode) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.PIP_AUTO_ENTER_MODE] = mode.storageKey
+        }
+    }
+
+    val pipShowLyricsFlow: Flow<Boolean> = dataStore.data.map { preferences ->
+        preferences[PreferencesKeys.PIP_SHOW_LYRICS] ?: true
+    }
+
+    suspend fun setPipShowLyrics(enabled: Boolean) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.PIP_SHOW_LYRICS] = enabled
         }
     }
 
@@ -2220,6 +2243,17 @@ constructor(
         }
     }
 
+    val nowPlayingMiniLyricsEnabledFlow: Flow<Boolean> = dataStore.data
+        .map { preferences ->
+            preferences[PreferencesKeys.NOW_PLAYING_MINI_LYRICS_ENABLED] ?: true
+        }
+
+    suspend fun setNowPlayingMiniLyricsEnabled(enabled: Boolean) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.NOW_PLAYING_MINI_LYRICS_ENABLED] = enabled
+        }
+    }
+
     val animatedLyricsBlurEnabledFlow: Flow<Boolean> = dataStore.data
         .map { preferences ->
             preferences[PreferencesKeys.ANIMATED_LYRICS_BLUR_ENABLED] ?: true
@@ -2233,7 +2267,7 @@ constructor(
 
     val animatedLyricsBlurStrengthFlow: Flow<Float> = dataStore.data
         .map { preferences ->
-            preferences[PreferencesKeys.ANIMATED_LYRICS_BLUR_STRENGTH] ?: 2.5f
+            (preferences[PreferencesKeys.ANIMATED_LYRICS_BLUR_STRENGTH] ?: 2.0f).coerceIn(0.1f, 2.0f)
         }
 
     suspend fun setAnimatedLyricsBlurStrength(strength: Float) {

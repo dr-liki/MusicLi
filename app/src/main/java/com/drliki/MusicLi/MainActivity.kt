@@ -4,12 +4,17 @@ import com.drliki.MusicLi.presentation.navigation.navigateSafely
 
 import android.Manifest
 import android.animation.ValueAnimator
+import android.app.PictureInPictureParams
+import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
+import androidx.core.content.ContextCompat
 import com.drliki.MusicLi.utils.traceSection
 import android.provider.Settings
 import android.view.WindowManager
@@ -143,7 +148,12 @@ import com.drliki.MusicLi.presentation.components.resolveNavBarSurfaceHeight
 import com.drliki.MusicLi.presentation.components.sanitizeNavigationBarBottomInset
 import com.drliki.MusicLi.presentation.navigation.AppNavigation
 import com.drliki.MusicLi.presentation.navigation.Screen
+import com.drliki.MusicLi.presentation.pip.LocalEnterPictureInPicture
+import com.drliki.MusicLi.presentation.pip.LocalIsInPictureInPictureMode
+import com.drliki.MusicLi.presentation.pip.PipParamsHelper
+import com.drliki.MusicLi.presentation.pip.PipPlayerOverlay
 import com.drliki.MusicLi.presentation.screens.SetupScreen
+import com.drliki.MusicLi.presentation.video.SyncedVideoViewModel
 import com.drliki.MusicLi.presentation.viewmodel.MainViewModel
 import com.drliki.MusicLi.presentation.viewmodel.PlayerViewModel
 import com.drliki.MusicLi.presentation.splash.PixelPlayerSplash
@@ -206,7 +216,12 @@ class MainActivity : ComponentActivity() {
 
     private val playerViewModel: PlayerViewModel by viewModels()
     private val mainViewModel: MainViewModel by viewModels()
+    private val syncedVideoViewModel: SyncedVideoViewModel by viewModels()
     private var isUIVisiblyReady = false
+    private var isInPictureInPictureModeState by mutableStateOf(false)
+    private var latestPipParams: PictureInPictureParams? = null
+    private var latestCanAutoEnterPip: Boolean = false
+    private var pipActionReceiver: BroadcastReceiver? = null
     private var mediaControllerFuture: ListenableFuture<MediaController>? = null
     @Inject
     lateinit var userPreferencesRepository: UserPreferencesRepository
@@ -325,6 +340,31 @@ class MainActivity : ComponentActivity() {
         }
 
         val initialIconStyle = AppIconManager.getActiveIconStyle(this)
+        val pipSupported = packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
+        isInPictureInPictureModeState = isInPictureInPictureMode
+        if (pipSupported && pipActionReceiver == null) {
+            val receiver = object : BroadcastReceiver() {
+                override fun onReceive(context: Context?, intent: Intent?) {
+                    when (intent?.action) {
+                        PipParamsHelper.ACTION_PIP_PREVIOUS -> playerViewModel.previousSong()
+                        PipParamsHelper.ACTION_PIP_PLAY_PAUSE -> playerViewModel.playPause()
+                        PipParamsHelper.ACTION_PIP_NEXT -> playerViewModel.nextSong()
+                    }
+                }
+            }
+            pipActionReceiver = receiver
+            val filter = IntentFilter().apply {
+                addAction(PipParamsHelper.ACTION_PIP_PREVIOUS)
+                addAction(PipParamsHelper.ACTION_PIP_PLAY_PAUSE)
+                addAction(PipParamsHelper.ACTION_PIP_NEXT)
+            }
+            ContextCompat.registerReceiver(
+                this,
+                receiver,
+                filter,
+                ContextCompat.RECEIVER_NOT_EXPORTED,
+            )
+        }
 
         setContent {
             val systemDarkTheme = isSystemInDarkTheme()
@@ -366,6 +406,53 @@ class MainActivity : ComponentActivity() {
             val stablePlayerState by playerViewModel
                 .stablePlayerState
                 .collectAsStateWithLifecycle()
+            val pipAutoEnterMode by playerViewModel.pipAutoEnterMode.collectAsStateWithLifecycle()
+            val pipShowLyrics by playerViewModel.pipShowLyrics.collectAsStateWithLifecycle()
+            val syncedVideoEnabled by playerViewModel.syncedVideoEnabled.collectAsStateWithLifecycle()
+            val isSyncedVideoActive by syncedVideoViewModel.isVideoActive.collectAsStateWithLifecycle()
+            val isVideoFullscreen by syncedVideoViewModel.isFullscreen.collectAsStateWithLifecycle()
+            val videoAspectRatio by syncedVideoViewModel.videoAspectRatio.collectAsStateWithLifecycle()
+            val currentPlaybackPositionState = playerViewModel.currentPlaybackPosition.collectAsStateWithLifecycle()
+            val effectivePlaybackSpeed by playerViewModel.effectivePlaybackSpeed.collectAsStateWithLifecycle()
+            val isRemotePlaybackActive by playerViewModel.isRemotePlaybackActive.collectAsStateWithLifecycle()
+            val lyricsSyncOffset by playerViewModel.currentSongLyricsSyncOffset.collectAsStateWithLifecycle()
+
+            val hasCurrentSong = stablePlayerState.currentSong != null
+            val isVideoPipMode = syncedVideoEnabled && (isSyncedVideoActive || isVideoFullscreen)
+            val autoEnterPip = PipParamsHelper.shouldAutoEnterPip(
+                mode = pipAutoEnterMode,
+                hasCurrentSong = hasCurrentSong,
+                isPlaying = stablePlayerState.isPlaying,
+                isSyncedVideoActive = syncedVideoEnabled && isSyncedVideoActive,
+                isVideoFullscreen = isVideoFullscreen,
+            )
+            val canManualEnterPip = pipSupported && hasCurrentSong
+
+            LaunchedEffect(
+                pipSupported,
+                hasCurrentSong,
+                stablePlayerState.isPlaying,
+                isVideoPipMode,
+                videoAspectRatio,
+                autoEnterPip,
+            ) {
+                latestCanAutoEnterPip = pipSupported && autoEnterPip
+                if (!pipSupported) {
+                    latestPipParams = null
+                    return@LaunchedEffect
+                }
+                val params = PipParamsHelper.buildPipParams(
+                    context = this@MainActivity,
+                    isPlaying = stablePlayerState.isPlaying,
+                    isVideoMode = isVideoPipMode,
+                    videoAspectRatio = videoAspectRatio,
+                    autoEnterEnabled = autoEnterPip,
+                )
+                latestPipParams = params
+                if (hasCurrentSong) {
+                    runCatching { setPictureInPictureParams(params) }
+                }
+            }
             val currentSongId = stablePlayerState.currentSong?.id
             val currentSongScheme = activePlayerColorSchemePair.takeIf {
                 val artworkUri = stablePlayerState.currentSong?.albumArtUriString
@@ -457,6 +544,10 @@ class MainActivity : ComponentActivity() {
 
                 var showAnimatedSplash by remember { mutableStateOf(playAnimatedSplash) }
 
+                CompositionLocalProvider(
+                    LocalIsInPictureInPictureMode provides isInPictureInPictureModeState,
+                    LocalEnterPictureInPicture provides (if (canManualEnterPip) ::enterPipFromApp else null),
+                ) {
                 Box(modifier = Modifier.fillMaxSize()) {
                     Surface(
                         modifier = Modifier.fillMaxSize().graphicsLayer { alpha = contentAlpha },
@@ -498,12 +589,29 @@ class MainActivity : ComponentActivity() {
                         }
                     }
 
+                    if (isInPictureInPictureModeState && stablePlayerState.currentSong != null) {
+                        PipPlayerOverlay(
+                            song = stablePlayerState.currentSong!!,
+                            syncedVideoViewModel = syncedVideoViewModel,
+                            isVideoMode = isVideoPipMode,
+                            showLyrics = pipShowLyrics,
+                            lyrics = stablePlayerState.lyrics,
+                            lyricsSyncOffsetMs = lyricsSyncOffset,
+                            currentPositionProvider = { currentPlaybackPositionState.value },
+                            isPlayingProvider = { stablePlayerState.isPlaying },
+                            effectivePlaybackSpeed = effectivePlaybackSpeed,
+                            isRemotePlaybackActive = isRemotePlaybackActive,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+
                     if (showAnimatedSplash) {
                         PixelPlayerSplash(
                             systemSplashGone = systemSplashGone.value,
                             onFinished = { showAnimatedSplash = false }
                         )
                     }
+                }
                 }
             }
         }
@@ -571,7 +679,7 @@ class MainActivity : ComponentActivity() {
                 clearExternalIntentPayload(intent)
             }
             
-            intent.action == "com.drliki.MusicLi.ACTION_PLAY_SONG" -> {
+            intent.action == "${BuildConfig.APPLICATION_ID}.ACTION_PLAY_SONG" -> {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                      intent.getParcelableExtra("song", com.drliki.MusicLi.data.model.Song::class.java)?.let { song ->
                          playerViewModel.playSong(song)
@@ -1371,9 +1479,49 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         super.onStop()
         LogUtils.d(this, "onStop")
+        if (!isInPictureInPictureMode) {
+            syncedVideoViewModel.setHostVisibility(false)
+        }
         mediaControllerFuture?.let {
             MediaController.releaseFuture(it)
         }
+    }
+
+    override fun onDestroy() {
+        pipActionReceiver?.let { receiver ->
+            runCatching { unregisterReceiver(receiver) }
+        }
+        pipActionReceiver = null
+        super.onDestroy()
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S && latestCanAutoEnterPip) {
+            enterPipFromApp()
+        }
+    }
+
+    override fun onPictureInPictureModeChanged(
+        isInPictureInPictureMode: Boolean,
+        newConfig: Configuration,
+    ) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        isInPictureInPictureModeState = isInPictureInPictureMode
+    }
+
+    private fun enterPipFromApp() {
+        if (!packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) return
+        if (isInPictureInPictureMode || isFinishing || isDestroyed) return
+        val params = latestPipParams ?: PipParamsHelper.buildPipParams(
+            context = this,
+            isPlaying = playerViewModel.stablePlayerState.value.isPlaying,
+            isVideoMode = false,
+            videoAspectRatio = 1f,
+            autoEnterEnabled = false,
+        )
+        runCatching { enterPictureInPictureMode(params) }
+            .onFailure { e -> Timber.tag("MainActivity").w(e, "Failed to enter PiP mode") }
     }
 
     override fun onResume() {

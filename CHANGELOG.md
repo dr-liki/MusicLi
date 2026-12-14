@@ -4,6 +4,27 @@ All notable changes to PixelPlayerOSS will be documented in this file.
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-14
+
+### Summary
+MusicLi `1.7.0` delivers major upgrades across Now Playing visuals, Picture-in-Picture, lyrics providers, and Vivo OriginOS system integration:
+- **Now Playing Mini Lyrics**: Live 1–2 line synced lyrics right above the song title on Now Playing—with word-level highlight sweep, automatic collapse on instrumental breaks or unsynced tracks, tap-to-open full Lyrics, and a dedicated toggle in **Settings → Lyrics**.
+- **9:16 Blurred Background Video**: Tap the `9:16` toggle pill on the inline synced music video to expand it into a full-bleed Now Playing backdrop with API 31+ progressive bottom-half blur, dark contrast scrim, high-contrast white controls, top-right collapse button, and upper double-tap ±10s seek.
+- **Picture-in-Picture (PiP) Mode**: Minimize playing music videos or square album artwork into a floating PiP window with dynamic **Previous / Play-Pause / Next** media actions, optional bottom synced lyric subtitles, API 31+ gesture auto-enter & seamless resize (plus API 30 Home auto-enter), and configurable **Picture-in-Picture mode** (`Video only`, `Video & Album Art`, `Manual only`) in Settings.
+- **Lastwave Lyrics & Lyrics/YouTube Fixes**: Replaced `Paxsenix` with **Lastwave Lyrics** (`clashgram.org`), fixed synced lyrics attribution, cloud track reset/save (`String` song IDs + `MusicDao` cache cleanup), TTML `ms` timestamps, compressed LRC multi-timestamps, single-digit minutes, word-sweep clamping, and reliable single-surface YouTube video sync handoff.
+- **Vivo Origin Package Build & OriginOS Music Card**: Added a dedicated **`MusicLi-1.7.0-vivo-origin.apk`** release flavor (`com.tencent.qqmusic`, `-PvivoOrigin=true`) with isolated GitHub in-app updates, fixed `AppIconManager` namespace component resolution, and runtime `com.vivo.musicwidgetmix` integration on vivo / iQOO devices for lock-screen / Origin Island LRC lyrics, loop mode, heart favorites, and queue/favorites/local browsing.
+
+### Added
+- **Synced Mini Lyrics on Now Playing (`NowPlayingMiniLyrics`)**: 60 fps interpolated frame clock, auto-sizing 1–2 line typography, RTL direction handling, shared `SyncedWordFlow` sweep highlighting, sequential fade transitions, smooth height collapse on instrumental gaps, and `NOW_PLAYING_MINI_LYRICS_ENABLED` (default ON) with `.pxpl` backup support.
+- **9:16 Blurred Video Backdrop (`SyncedBackgroundVideoLayer`)**: Shared `SyncedVideoClockEffect` (50 ms PLL sync), automatic letterbox bar detection/cropping, Android 12+ (`API 31+`) `RenderEffect` progressive bottom blur (`48%`–bottom), vertical dark gradient scrim, automatic reset on track switch or tablet two-pane mode, and scoped white-on-dark Now Playing typography.
+- **Picture-in-Picture Mode (`PipParamsHelper`, `PipPlayerOverlay`)**: Manifest `supportsPictureInPicture="true"`, `PictureInPictureAlt` launch buttons on inline, fullscreen dialog, and 9:16 top controls, `PipAutoEnterMode` (`VIDEO_ONLY`, `VIDEO_AND_ART`, `MANUAL_ONLY`) + `PIP_SHOW_LYRICS` (default ON) in Settings, Settings Search, and `.pxpl` backup, plus single-`TextureView` handoff between player views and PiP overlay.
+- **Vivo / iQOO OriginOS Support (`OriginOsMusicCard`, `-PvivoOrigin=true`)**: Parameterized application ID/intents/shortcuts/widget actions via `BuildConfig.APPLICATION_ID` and Gradle `resValues`, isolated `AppReleaseSource` / `AppUpdateManager` APK filtering (`-vivo-origin.apk` vs. standard ABI/universal APKs), CI workflow verification & staging, and `MusicService` + `MappingPlayer` + `AutoMediaBrowseTree` support for Vivo Music Card LRC push, loop mode switching, `HeartRating`, and Current/Favorites/Local lists.
+- **Lastwave Lyrics Provider (`LastWaveLyricsProvider`)**: Integrated lookup against `clashgram.org` synced/word-level lyrics and removed `PaxsenixLyricsProvider`.
+
+### Fixed
+- **Lyrics Parsing, UI & Persistence (`LyricsRepositoryImpl`, `LyricsUtils`, `TtmlLyricsParser`, `LyricsSheet`, `EmbeddedLyricsPane`)**: Fixed `ms` vs `s` unit detection in TTML timing attributes, preserved `[...]` text in plain lyrics, expanded multi-timestamp LRC lines (`[mm:ss.xx][mm:ss.yy]`), supported single-digit minutes (`[m:ss.xx]`), clamped trailing syllable sweep highlights, prevented bold width jitter when Romanized lines appear first, kept synced provider attribution accurate across storage & display, cleared `songs.lyrics` cache and translator state on reset/import, raised TTML import cap (`MAX_TTML_TEXT_CHARS`), paused immersive auto-hide while paused or sheets are open, and fixed RTL swipe direction & navigation-bar padding.
+- **Icon Switcher Under Overridden Package IDs (`AppIconManager`)**: Resolved `.MainActivityEditorial` and `.MainActivityClassic` aliases against the code namespace (`com.drliki.MusicLi`) instead of runtime `context.packageName`, fixing runtime launcher icon switching on Vivo Origin (`com.tencent.qqmusic`) and debug (`.debug`) builds.
+
 ## [1.6.6] - 2026-12-14
 
 ### Summary

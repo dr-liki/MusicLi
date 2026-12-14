@@ -1,0 +1,328 @@
+package com.drliki.MusicLi.presentation.video
+
+import android.graphics.BlendMode
+import android.graphics.LinearGradient
+import android.graphics.RenderEffect as AndroidRenderEffect
+import android.graphics.Shader
+import android.os.Build
+import android.os.SystemClock
+import android.view.TextureView
+import androidx.annotation.RequiresApi
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RenderEffect
+import androidx.compose.ui.graphics.asComposeRenderEffect
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.media3.common.C
+import androidx.media3.common.PlaybackParameters
+import androidx.media3.common.Player
+import com.drliki.MusicLi.presentation.pip.LocalIsInPictureInPictureMode
+import kotlin.math.abs
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+
+/**
+ * Fraction of the video height occupied by baked top/bottom cinema black bars (per side).
+ * Returns `0f` when no symmetric bars exist or the frame is too dark to distinguish bars.
+ */
+internal fun letterboxBarFraction(pixels: IntArray, width: Int, height: Int): Float {
+    if (width <= 0 || height < 8 || pixels.size < width * height) return 0f
+    fun rowIsBlack(y: Int): Boolean {
+        var sum = 0
+        for (x in 0 until width) {
+            val c = pixels[y * width + x]
+            val luma = (((c shr 16) and 0xFF) * 3 + ((c shr 8) and 0xFF) * 6 + (c and 0xFF)) / 10
+            if (luma > 40) return false
+            sum += luma
+        }
+        return sum / width <= 16
+    }
+
+    var top = 0
+    while (top < height / 2 && rowIsBlack(top)) top++
+    var bottom = 0
+    while (bottom < height / 2 && rowIsBlack(height - 1 - bottom)) bottom++
+    if (top >= height / 2 || bottom >= height / 2) return 0f
+
+    val bar = minOf(top, bottom).toFloat() / height
+    return if (bar < 0.03f) 0f else bar.coerceAtMost(0.25f)
+}
+
+@Composable
+internal fun rememberLetterboxBar(textureView: TextureView?, key: Any?): Float {
+    var bar by remember(key) { mutableFloatStateOf(0f) }
+    LaunchedEffect(textureView, key) {
+        val tv = textureView ?: return@LaunchedEffect
+        var seen = Float.MAX_VALUE
+        for ((index, waitMs) in listOf(1_500L, 2_500L, 4_000L).withIndex()) {
+            delay(waitMs)
+            if (!tv.isAvailable) continue
+            val bmp = runCatching { tv.getBitmap(32, 90) }.getOrNull() ?: continue
+            val sample = try {
+                val px = IntArray(bmp.width * bmp.height)
+                bmp.getPixels(px, 0, bmp.width, 0, 0, bmp.width, bmp.height)
+                letterboxBarFraction(px, bmp.width, bmp.height)
+            } finally {
+                bmp.recycle()
+            }
+            seen = minOf(seen, sample)
+            if (index >= 1) bar = seen
+        }
+    }
+    return animateFloatAsState(targetValue = bar, label = "letterboxBar").value
+}
+
+@RequiresApi(Build.VERSION_CODES.S)
+internal fun buildProgressiveBottomVideoBlur(
+    radiusPx: Float,
+    top: Float,
+    bottom: Float,
+    feather: Float
+): RenderEffect {
+    val span = (bottom - top).coerceAtLeast(1f)
+    val edge = (feather / span).coerceIn(0.01f, 0.49f)
+    val mask = LinearGradient(
+        0f,
+        top,
+        0f,
+        bottom,
+        intArrayOf(0, android.graphics.Color.BLACK, android.graphics.Color.BLACK, 0),
+        floatArrayOf(0f, edge, 1f - edge, 1f),
+        Shader.TileMode.CLAMP
+    )
+    val bandEffect = AndroidRenderEffect.createShaderEffect(mask)
+    val blurEffect = AndroidRenderEffect.createBlurEffect(radiusPx, radiusPx, Shader.TileMode.CLAMP)
+    val maskedBlur = AndroidRenderEffect.createBlendModeEffect(blurEffect, bandEffect, BlendMode.DST_IN)
+    val sharp = AndroidRenderEffect.createOffsetEffect(0f, 0f)
+    return AndroidRenderEffect.createBlendModeEffect(sharp, maskedBlur, BlendMode.SRC_OVER)
+        .asComposeRenderEffect()
+}
+
+@Composable
+internal fun SyncedVideoClockEffect(
+    viewModel: SyncedVideoViewModel,
+    state: SyncedVideoUiState.Ready,
+    currentPositionProvider: () -> Long,
+    isPlayingProvider: () -> Boolean,
+    effectivePlaybackSpeed: Float,
+    isRemotePlaybackActive: Boolean
+) {
+    val latestSpeed by rememberUpdatedState(effectivePlaybackSpeed.coerceIn(0.25f, 3.0f))
+    val latestIsRemote by rememberUpdatedState(isRemotePlaybackActive)
+    var lastSeekTimeMs by remember { mutableLongStateOf(0L) }
+
+    LaunchedEffect(state.bundle.videoId) {
+        val player = viewModel.player
+        var anchorAudioMs = currentPositionProvider()
+        var anchorElapsedMs = SystemClock.elapsedRealtime()
+        var lastRawAudioMs = anchorAudioMs
+
+        while (isActive) {
+            val currentReady = viewModel.uiState.value as? SyncedVideoUiState.Ready
+            val introOffset = state.bundle.introOffsetMs
+            val rawAudioMs = currentPositionProvider()
+            val now = SystemClock.elapsedRealtime()
+            val isPlaying = isPlayingProvider()
+            val speed = latestSpeed
+
+            if (rawAudioMs != lastRawAudioMs ||
+                !isPlaying ||
+                abs((anchorAudioMs + ((now - anchorElapsedMs) * speed).toLong()) - rawAudioMs) > 350L
+            ) {
+                anchorAudioMs = rawAudioMs
+                anchorElapsedMs = now
+                lastRawAudioMs = rawAudioMs
+            }
+
+            val interpolatedAudioMs = if (isPlaying) {
+                anchorAudioMs + ((now - anchorElapsedMs) * speed).toLong()
+            } else {
+                rawAudioMs
+            }
+
+            val targetVideoPos = (interpolatedAudioMs + introOffset).coerceAtLeast(0L)
+            val videoDurationMs = player.duration.takeIf { it > 0L && it != C.TIME_UNSET }
+                ?: state.activeStream.durationMs
+                ?: 0L
+
+            if (currentReady?.isStreamEnded == true) {
+                if (videoDurationMs > 0L && targetVideoPos < videoDurationMs - 1_500L && isPlaying) {
+                    viewModel.resumeFromBackwardSeek(targetVideoPos)
+                }
+                delay(50)
+                continue
+            }
+
+            if (viewModel.isFreeRunAfterEnd) {
+                if (videoDurationMs > 0L && targetVideoPos < videoDurationMs - 1_500L) {
+                    viewModel.clearFreeRunAfterEnd()
+                } else {
+                    if (isPlaying && !player.playWhenReady) {
+                        player.play()
+                    } else if (!isPlaying && player.playWhenReady) {
+                        player.pause()
+                    }
+                    delay(50)
+                    continue
+                }
+            }
+
+            val currentVideoPos = player.currentPosition
+            val driftMs = currentVideoPos - targetVideoPos
+            val absDrift = abs(driftMs)
+
+            if (isPlaying) {
+                if (!player.playWhenReady) {
+                    player.play()
+                }
+                if (player.playbackState == Player.STATE_IDLE) {
+                    player.prepare()
+                }
+            } else {
+                if (player.playWhenReady) {
+                    player.pause()
+                }
+            }
+
+            val isBuffering = player.playbackState == Player.STATE_BUFFERING
+            val hardSeekThresholdMs = if (latestIsRemote) 1_500L else 600L
+            val seekCooldownMs = if (latestIsRemote) 2_500L else 1_000L
+            if (!isBuffering && absDrift > hardSeekThresholdMs && now - lastSeekTimeMs > seekCooldownMs) {
+                lastSeekTimeMs = now
+                player.seekTo(targetVideoPos)
+                player.playbackParameters = PlaybackParameters(speed)
+            } else if (!isBuffering && absDrift <= hardSeekThresholdMs) {
+                val targetMultiplier = when {
+                    driftMs > 200L -> 0.88f
+                    driftMs < -200L -> 1.12f
+                    driftMs > 60L -> 0.95f
+                    driftMs < -60L -> 1.05f
+                    else -> 1.0f
+                }
+                val tunedSpeed = (speed * targetMultiplier).coerceIn(0.25f, 3.0f)
+                if (abs(player.playbackParameters.speed - tunedSpeed) > 0.01f) {
+                    player.playbackParameters = PlaybackParameters(tunedSpeed)
+                }
+            }
+            delay(50)
+        }
+    }
+}
+
+@Composable
+fun SyncedBackgroundVideoLayer(
+    viewModel: SyncedVideoViewModel,
+    currentPositionProvider: () -> Long,
+    isPlayingProvider: () -> Boolean,
+    effectivePlaybackSpeed: Float,
+    isRemotePlaybackActive: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val isFullscreen by viewModel.isFullscreen.collectAsStateWithLifecycle()
+    val isInPip = LocalIsInPictureInPictureMode.current
+    val readyState = uiState as? SyncedVideoUiState.Ready
+    val videoAspectRatio by viewModel.videoAspectRatio.collectAsStateWithLifecycle()
+
+    if (readyState == null || isFullscreen || isInPip) {
+        Box(modifier = modifier.fillMaxSize().background(Color.Black))
+        return
+    }
+
+    SyncedVideoClockEffect(
+        viewModel = viewModel,
+        state = readyState,
+        currentPositionProvider = currentPositionProvider,
+        isPlayingProvider = isPlayingProvider,
+        effectivePlaybackSpeed = effectivePlaybackSpeed,
+        isRemotePlaybackActive = isRemotePlaybackActive
+    )
+
+    val player = viewModel.player
+    var fullBleedTexture by remember { mutableStateOf<TextureView?>(null) }
+    val letterboxBar = rememberLetterboxBar(fullBleedTexture, readyState.bundle.videoId)
+    val safeAspect = videoAspectRatio.coerceIn(0.4f, 3.0f)
+
+    DisposableEffect(player) {
+        onDispose {
+            fullBleedTexture?.let { tv ->
+                player.clearVideoTextureView(tv)
+            }
+            fullBleedTexture = null
+        }
+    }
+
+    Box(modifier = modifier.fillMaxSize().background(Color.Black)) {
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxSize()
+                .clipToBounds()
+                .graphicsLayer {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        renderEffect = buildProgressiveBottomVideoBlur(
+                            radiusPx = 28.dp.toPx(),
+                            top = size.height * 0.48f,
+                            bottom = size.height * 1.5f,
+                            feather = size.height * 0.20f
+                        )
+                    }
+                },
+            contentAlignment = Alignment.Center
+        ) {
+            val contentAspect = safeAspect / (1f - 2f * letterboxBar).coerceAtLeast(0.4f)
+            val cropWidth = maxOf(maxWidth, maxHeight * contentAspect)
+            val cropHeight = cropWidth / safeAspect
+            AndroidView(
+                modifier = Modifier.requiredSize(cropWidth, cropHeight),
+                factory = { ctx ->
+                    TextureView(ctx).also { tv ->
+                        fullBleedTexture = tv
+                        player.setVideoTextureView(tv)
+                    }
+                },
+                update = { tv ->
+                    fullBleedTexture = tv
+                    player.setVideoTextureView(tv)
+                }
+            )
+        }
+
+        // Vertical contrast scrim: keeps TopAppBar and lower Mini Lyrics / Controls legible
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        0.00f to Color.Black.copy(alpha = 0.34f),
+                        0.30f to Color.Transparent,
+                        0.45f to Color.Transparent,
+                        0.62f to Color.Black.copy(alpha = 0.42f),
+                        0.80f to Color.Black.copy(alpha = 0.72f),
+                        1.00f to Color.Black.copy(alpha = 0.92f)
+                    )
+                )
+        )
+    }
+}

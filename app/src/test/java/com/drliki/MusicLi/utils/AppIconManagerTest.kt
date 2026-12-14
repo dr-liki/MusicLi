@@ -18,6 +18,14 @@ class AppIconManagerTest {
         val toEditorial = AppIconManager.transitionFor("com.drliki.MusicLi", AppIconStyle.EDITORIAL)
         assertEquals("com.drliki.MusicLi.MainActivityEditorial", toEditorial.toEnable)
         assertEquals("com.drliki.MusicLi.MainActivityClassic", toEditorial.toDisable)
+
+        val vivoToClassic = AppIconManager.transitionFor("com.tencent.qqmusic", AppIconStyle.CLASSIC)
+        assertEquals("com.drliki.MusicLi.MainActivityClassic", vivoToClassic.toEnable)
+        assertEquals("com.drliki.MusicLi.MainActivityEditorial", vivoToClassic.toDisable)
+
+        val debugToEditorial = AppIconManager.transitionFor("com.drliki.MusicLi.debug", AppIconStyle.EDITORIAL)
+        assertEquals("com.drliki.MusicLi.MainActivityEditorial", debugToEditorial.toEnable)
+        assertEquals("com.drliki.MusicLi.MainActivityClassic", debugToEditorial.toDisable)
     }
 
     @Test

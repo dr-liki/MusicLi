@@ -270,6 +270,23 @@ class TtmlLyricsParserTest {
         assertNull(TtmlLyricsParser.parseToEnhancedLrc(withInternalEntity))
     }
 
+    @Test
+    fun millisecondTimingAttributes_parseAsMillisecondsNotSeconds() {
+        val lrc = TtmlLyricsParser.parseToEnhancedLrc(
+            ttml(
+                body = """
+                    <p begin="1500ms" end="2500ms"><span begin="1500ms" end="2000ms">Half</span> <span begin="2000ms" end="2500ms">past</span></p>
+                    <p begin="3s" end="4500ms">Three seconds</p>
+                """.trimIndent()
+            )
+        )
+
+        assertEquals(
+            "[00:01.50]<00:01.50>Half <00:02.00>past<00:02.50>\n[00:03.00]Three seconds",
+            lrc,
+        )
+    }
+
     /** Behaves like Android's factory: only namespace awareness, no hardening settings. */
     class FeaturelessDocumentBuilderFactory : DocumentBuilderFactory() {
         override fun newDocumentBuilder(): DocumentBuilder =

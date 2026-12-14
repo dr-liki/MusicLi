@@ -327,9 +327,16 @@ interface MusicRepository {
      */
     suspend fun searchRemoteLyricsByQuery(title: String, artist: String? = null): Result<Pair<String, List<LyricsSearchResult>>>
 
-    suspend fun updateLyrics(songId: Long, lyrics: String)
+    suspend fun updateLyrics(songId: String, lyrics: String)
 
-    suspend fun resetLyrics(songId: Long)
+    suspend fun updateLyrics(songId: Long, lyrics: String) = updateLyrics(songId.toString(), lyrics)
+
+    suspend fun saveRemoteLyricsSelection(songId: String, result: LyricsSearchResult) =
+        updateLyrics(songId, result.rawLyrics)
+
+    suspend fun resetLyrics(songId: String)
+
+    suspend fun resetLyrics(songId: Long) = resetLyrics(songId.toString())
 
     suspend fun resetAllLyrics()
 

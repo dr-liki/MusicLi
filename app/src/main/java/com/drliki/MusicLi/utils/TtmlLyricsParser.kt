@@ -290,8 +290,13 @@ internal object TtmlLyricsParser {
         val normalized = value?.trim().orEmpty()
         if (normalized.isEmpty()) return null
 
+        if (normalized.endsWith("ms", ignoreCase = true)) {
+            val ms = normalized.dropLast(2).toDoubleOrNull() ?: return null
+            return ms.roundToInt()
+        }
+
         if (normalized.endsWith("s", ignoreCase = true)) {
-            val seconds = normalized.removeSuffix("s").toDoubleOrNull() ?: return null
+            val seconds = normalized.dropLast(1).toDoubleOrNull() ?: return null
             return (seconds * 1000).roundToInt()
         }
 

@@ -938,9 +938,15 @@ class BulkLyricsEmbedManager internal constructor(
     private fun canonicalLrcText(result: LyricsSearchResult): String {
         val rawTrimmed = result.rawLyrics.trim()
         val parsed = result.lyrics
-        val formattedFromParsed = LyricsUtils.toLrcString(parsed, preferSynced = true).trim()
-        // If raw text is already standard/enhanced LRC and not KuGou raw tags, keep canonical raw;
-        // otherwise use LyricsUtils.toLrcString() so KuGou/TTML always embed as standard LRC.
+        val hasWordTimings = parsed.synced?.any {
+            !it.words.isNullOrEmpty() || !it.background?.words.isNullOrEmpty()
+        } == true
+        val formattedFromParsed = if (!parsed.synced.isNullOrEmpty()) {
+            LyricsUtils.toEnhancedLrc(parsed.synced, includeWordTimings = hasWordTimings).trim()
+        } else {
+            LyricsUtils.toLrcString(parsed, preferSynced = false).trim()
+        }
+        // Keep canonical non-XML LRC except raw KuGou [startMs,dur]<...> syntax which converts to Enhanced LRC.
         val isKugouRaw = rawTrimmed.startsWith("[") && Regex("^\\[\\d+,\\d+]").containsMatchIn(rawTrimmed)
         return when {
             isKugouRaw && formattedFromParsed.isNotBlank() -> formattedFromParsed

@@ -154,7 +154,7 @@ class AppUpdateManager @Inject constructor(
             release.isNewerThan(installedVersionName, installedVersionCode()) -> UpdateStatus.Available(
                 release,
                 // Debug builds carry an applicationId suffix; the published APK installs beside them.
-                requiresReinstall = context.packageName != AppReleaseSource.PUBLISHED_PACKAGE,
+                requiresReinstall = context.packageName != AppReleaseSource.expectedPublishedPackage(),
             )
             else -> UpdateStatus.UpToDate(channel)
         }

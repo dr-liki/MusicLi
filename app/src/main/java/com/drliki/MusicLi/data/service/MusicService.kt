@@ -25,10 +25,12 @@ import androidx.core.graphics.drawable.toBitmap
 import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.state.updateAppWidgetState
 import androidx.media3.common.C
+import androidx.media3.common.HeartRating
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.Rating
 import androidx.media3.common.Timeline
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
@@ -58,7 +60,9 @@ import com.drliki.MusicLi.data.model.Song
 import com.drliki.MusicLi.data.preferences.PreviousButtonBehavior
 import com.drliki.MusicLi.data.preferences.ThemePreferencesRepository
 import com.drliki.MusicLi.data.preferences.UserPreferencesRepository
+import com.drliki.MusicLi.data.repository.LyricsRepository
 import com.drliki.MusicLi.data.repository.MusicRepository
+import com.drliki.MusicLi.data.service.origin.OriginOsMusicCard
 import com.drliki.MusicLi.data.service.player.AudioDecoderPolicy
 import com.drliki.MusicLi.data.service.player.DualPlayerEngine
 import com.drliki.MusicLi.data.service.player.FadingPlayer
@@ -78,7 +82,10 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import timber.log.Timber
@@ -223,6 +230,8 @@ class MusicService : MediaLibraryService() {
     @Inject
     lateinit var dailyMixManager: com.drliki.MusicLi.data.DailyMixManager
     @Inject
+    lateinit var lyricsRepository: LyricsRepository
+    @Inject
     lateinit var appShortcutManager: com.drliki.MusicLi.utils.AppShortcutManager
     @Inject
     @AppScope
@@ -262,6 +271,9 @@ class MusicService : MediaLibraryService() {
         )
     }
     private val controllerLastBrowsedParent = mutableMapOf<String, String>()
+    private var originOsLyricsMediaId: String? = null
+    private var originOsLyricsJob: Job? = null
+    private val isSessionPlayingFlow = MutableStateFlow(false)
     private var isManualShuffleEnabled = false
     private var persistentShuffleEnabled = false
     private var previousButtonBehavior = PreviousButtonBehavior.DEFAULT
@@ -308,12 +320,16 @@ class MusicService : MediaLibraryService() {
     companion object {
         private const val TAG = "MusicService_PixelPlayer"
         const val NOTIFICATION_ID = 101
-        const val ACTION_SLEEP_TIMER_EXPIRED = "com.drliki.MusicLi.ACTION_SLEEP_TIMER_EXPIRED"
-        const val ACTION_TILE_RESUME_QUEUE = "com.drliki.MusicLi.ACTION_TILE_RESUME_QUEUE"
-        const val ACTION_TILE_TOGGLE_PLAY_PAUSE = "com.drliki.MusicLi.ACTION_TILE_TOGGLE_PLAY_PAUSE"
-        const val ACTION_CLEAR_ACTIVE_QUEUE_SESSION = "com.drliki.MusicLi.ACTION_CLEAR_ACTIVE_QUEUE_SESSION"
-        const val EXTRA_FORCE_FOREGROUND_ON_START =
-            "com.drliki.MusicLi.extra.FORCE_FOREGROUND_ON_START"
+        val ACTION_SLEEP_TIMER_EXPIRED =
+            "${com.drliki.MusicLi.BuildConfig.APPLICATION_ID}.ACTION_SLEEP_TIMER_EXPIRED"
+        val ACTION_TILE_RESUME_QUEUE =
+            "${com.drliki.MusicLi.BuildConfig.APPLICATION_ID}.ACTION_TILE_RESUME_QUEUE"
+        val ACTION_TILE_TOGGLE_PLAY_PAUSE =
+            "${com.drliki.MusicLi.BuildConfig.APPLICATION_ID}.ACTION_TILE_TOGGLE_PLAY_PAUSE"
+        val ACTION_CLEAR_ACTIVE_QUEUE_SESSION =
+            "${com.drliki.MusicLi.BuildConfig.APPLICATION_ID}.ACTION_CLEAR_ACTIVE_QUEUE_SESSION"
+        val EXTRA_FORCE_FOREGROUND_ON_START =
+            "${com.drliki.MusicLi.BuildConfig.APPLICATION_ID}.extra.FORCE_FOREGROUND_ON_START"
         private const val PLAYBACK_SNAPSHOT_DEBOUNCE_MS = 1500L
         private const val FORCED_WIDGET_STATE_DEBOUNCE_MS = 250L
         private const val MEDIA_SESSION_BUTTON_DEBOUNCE_MS = 250L
@@ -321,7 +337,7 @@ class MusicService : MediaLibraryService() {
         private const val PAUSED_RESTORE_PREPARE_QUEUE_LIMIT = 50
         private val pendingTemporaryForegroundStarts = AtomicInteger(0)
 
-        private const val APP_PACKAGE_PREFIX = "com.drliki.MusicLi"
+        private val APP_PACKAGE_PREFIX = com.drliki.MusicLi.BuildConfig.APPLICATION_ID
         private const val DEFAULT_STREAM_BUFFER_SIZE = 8 * 1024
         private const val WIDGET_ART_FAILURE_RETRY_MS = 30_000L
         private const val WIDGET_QUEUE_PREVIEW_LIMIT = 4
@@ -391,7 +407,15 @@ class MusicService : MediaLibraryService() {
         )
         val mappingPlayer = MappingPlayer(
             innerPlayer = fadingPlayer,
-            context = this
+            context = this,
+            isOriginOsEnabled = { OriginOsMusicCard.isSupportedDevice() },
+            originOsLoopModeProvider = {
+                OriginOsMusicCard.loopModeOf(
+                    shuffleEnabled = isManualShuffleEnabled,
+                    repeatMode = fadingPlayer.repeatMode,
+                )
+            },
+            isFavoriteSongProvider = { songId -> favoriteSongIds.contains(songId) },
         )
         return PreviousButtonPlayer(
             innerPlayer = mappingPlayer,
@@ -401,6 +425,63 @@ class MusicService : MediaLibraryService() {
 
     private fun Player.unwrapSessionPlayer(): Player =
         unwrapPreviousButtonPlayer().unwrapMappingPlayer().unwrapFadingPlayer()
+
+    private fun notifyOriginOsPlaybackMetadata() {
+        if (!OriginOsMusicCard.isSupportedDevice()) return
+        (mediaSession?.player?.unwrapPreviousButtonPlayer() as? MappingPlayer)
+            ?.notifyOriginOsMetadataChanged()
+    }
+
+    private fun notifyOriginOsListChanged(parentId: String) {
+        if (!OriginOsMusicCard.isSupportedDevice()) return
+        runCatching {
+            mediaSession?.notifyChildrenChanged(parentId, Int.MAX_VALUE, null)
+        }
+    }
+
+    private fun publishOriginOsLyricsForCurrentItem(mediaItem: MediaItem?) {
+        if (!OriginOsMusicCard.isSupportedDevice()) return
+        val mediaId = mediaItem?.mediaId?.takeIf { it.isNotBlank() }
+        if (mediaId == originOsLyricsMediaId && originOsLyricsJob?.isActive == true) return
+        originOsLyricsMediaId = mediaId
+        originOsLyricsJob?.cancel()
+        if (mediaId == null) return
+
+        originOsLyricsJob = serviceScope.launch {
+            val lrc = MutableStateFlow<String?>(null)
+            launch {
+                val fetchedLrc = fetchOriginOsLrc(mediaId) ?: return@launch
+                lrc.compareAndSet(null, fetchedLrc)
+            }
+            launch {
+                OriginOsMusicCard.playerLyrics.collectLatest { playerLyrics ->
+                    if (playerLyrics?.songId != mediaId) return@collectLatest
+                    delay(OriginOsMusicCard.PLAYER_LYRICS_SETTLE_MS)
+                    OriginOsMusicCard.lrcOf(playerLyrics.lines)?.let { lrc.value = it }
+                }
+            }
+            lrc.collectLatest { formattedLrc ->
+                if (formattedLrc.isNullOrBlank()) return@collectLatest
+                val extras = OriginOsMusicCard.lyricsExtras(mediaId, formattedLrc)
+                runCatching { mediaSession?.setSessionExtras(extras) }
+                while (isActive) {
+                    delay(OriginOsMusicCard.LYRICS_RESEND_INTERVAL_MS)
+                    isSessionPlayingFlow.first { it }
+                    runCatching { mediaSession?.setSessionExtras(extras) }
+                }
+            }
+        }
+    }
+
+    private suspend fun fetchOriginOsLrc(songId: String): String? {
+        val song = runCatching { musicRepository.getSong(songId).first() }.getOrNull() ?: return null
+        val preference = runCatching { userPreferencesRepository.lyricsSourcePreferenceFlow.first() }
+            .getOrDefault(com.drliki.MusicLi.data.model.LyricsSourcePreference.EMBEDDED_FIRST)
+        val lyrics = runCatching {
+            lyricsRepository.getLyrics(song = song, sourcePreference = preference)
+        }.getOrNull() ?: return null
+        return lyrics.synced?.let(OriginOsMusicCard::lrcOf)
+    }
 
     private fun publishMediaSessionPlayer(player: Player, logMessage: String) {
         val session = mediaSession ?: return
@@ -415,9 +496,13 @@ class MusicService : MediaLibraryService() {
         }
 
         Timber.tag("MusicService").d(logMessage)
+        isSessionPlayingFlow.value = player.isPlaying
         syncLocalListeningStatsFromPlayer(player)
         requestWidgetFullUpdate(force = true)
         refreshMediaSessionUi(session)
+        notifyOriginOsPlaybackMetadata()
+        notifyOriginOsListChanged(OriginOsMusicCard.LIST_CURRENT)
+        publishOriginOsLyricsForCurrentItem(player.currentMediaItem)
     }
 
     private fun syncLocalListeningStatsFromPlayer(
@@ -690,23 +775,26 @@ class MusicService : MediaLibraryService() {
                 val sessionCommandsBuilder = SessionCommands.Builder()
                     .addSessionCommands(defaultResult.availableSessionCommands.commands)
                 if (isPrivilegedController(controller)) {
-                    val customCommands = listOf(
-                        MusicNotificationProvider.CUSTOM_COMMAND_CLOSE_PLAYER,
-                        MusicNotificationProvider.CUSTOM_COMMAND_LIKE,
-                        MusicNotificationProvider.CUSTOM_COMMAND_SET_FAVORITE_STATE,
-                        MusicNotificationProvider.CUSTOM_COMMAND_TOGGLE_SHUFFLE,
-                        MusicNotificationProvider.CUSTOM_COMMAND_SHUFFLE_ON,
-                        MusicNotificationProvider.CUSTOM_COMMAND_SHUFFLE_OFF,
-                        MusicNotificationProvider.CUSTOM_COMMAND_SET_SHUFFLE_STATE,
-                        MusicNotificationProvider.CUSTOM_COMMAND_CYCLE_REPEAT_MODE,
-                        MusicNotificationProvider.CUSTOM_COMMAND_COUNTED_PLAY,
-                        MusicNotificationProvider.CUSTOM_COMMAND_CANCEL_COUNTED_PLAY,
-                        MusicNotificationProvider.CUSTOM_COMMAND_SET_SLEEP_TIMER_DURATION,
-                        MusicNotificationProvider.CUSTOM_COMMAND_SET_SLEEP_TIMER_END_OF_TRACK,
-                        MusicNotificationProvider.CUSTOM_COMMAND_CANCEL_SLEEP_TIMER,
-                        MusicNotificationProvider.CUSTOM_COMMAND_RESUME_QUEUE_BY_ID,
-                        MusicNotificationProvider.CUSTOM_COMMAND_CLEAR_ACTIVE_QUEUE,
-                    ).map { SessionCommand(it, Bundle.EMPTY) }
+                    val customCommands = buildList {
+                        add(MusicNotificationProvider.CUSTOM_COMMAND_CLOSE_PLAYER)
+                        add(MusicNotificationProvider.CUSTOM_COMMAND_LIKE)
+                        add(MusicNotificationProvider.CUSTOM_COMMAND_SET_FAVORITE_STATE)
+                        add(MusicNotificationProvider.CUSTOM_COMMAND_TOGGLE_SHUFFLE)
+                        add(MusicNotificationProvider.CUSTOM_COMMAND_SHUFFLE_ON)
+                        add(MusicNotificationProvider.CUSTOM_COMMAND_SHUFFLE_OFF)
+                        add(MusicNotificationProvider.CUSTOM_COMMAND_SET_SHUFFLE_STATE)
+                        add(MusicNotificationProvider.CUSTOM_COMMAND_CYCLE_REPEAT_MODE)
+                        add(MusicNotificationProvider.CUSTOM_COMMAND_COUNTED_PLAY)
+                        add(MusicNotificationProvider.CUSTOM_COMMAND_CANCEL_COUNTED_PLAY)
+                        add(MusicNotificationProvider.CUSTOM_COMMAND_SET_SLEEP_TIMER_DURATION)
+                        add(MusicNotificationProvider.CUSTOM_COMMAND_SET_SLEEP_TIMER_END_OF_TRACK)
+                        add(MusicNotificationProvider.CUSTOM_COMMAND_CANCEL_SLEEP_TIMER)
+                        add(MusicNotificationProvider.CUSTOM_COMMAND_RESUME_QUEUE_BY_ID)
+                        add(MusicNotificationProvider.CUSTOM_COMMAND_CLEAR_ACTIVE_QUEUE)
+                        if (OriginOsMusicCard.isSupportedDevice()) {
+                            add(OriginOsMusicCard.ACTION_PLAY_MODE)
+                        }
+                    }.map { SessionCommand(it, Bundle.EMPTY) }
                     customCommands.forEach { sessionCommandsBuilder.add(it) }
                 }
                 val currentItem = session.player.currentMediaItem
@@ -861,6 +949,50 @@ class MusicService : MediaLibraryService() {
                         applyPlaybackSpeed(session.player)
                         requestWidgetFullUpdate(force = true)
                     }
+                    OriginOsMusicCard.ACTION_PLAY_MODE -> {
+                        if (!OriginOsMusicCard.isSupportedDevice()) {
+                            return@onCustomCommand Futures.immediateFuture(
+                                SessionResult(SessionError.ERROR_NOT_SUPPORTED)
+                            )
+                        }
+                        val loopMode = args.getInt(OriginOsMusicCard.KEY_LOOP_MODE, -1)
+                        val (shuffleEnabled, repeatMode) = OriginOsMusicCard.playModesOf(loopMode)
+                            ?: return@onCustomCommand Futures.immediateFuture(
+                                SessionResult(SessionError.ERROR_BAD_VALUE)
+                            )
+                        session.player.repeatMode = repeatMode
+                        updateManualShuffleState(session, enabled = shuffleEnabled, broadcast = true)
+                        notifyOriginOsPlaybackMetadata()
+                    }
+                }
+                return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+            }
+
+            override fun onSetRating(
+                session: MediaSession,
+                controller: MediaSession.ControllerInfo,
+                mediaId: String,
+                rating: Rating
+            ): ListenableFuture<SessionResult> {
+                if (!isPrivilegedController(controller)) {
+                    return Futures.immediateFuture(SessionResult(SessionError.ERROR_PERMISSION_DENIED))
+                }
+                if (rating is HeartRating) {
+                    return setCurrentSongFavoriteState(session, targetFavoriteState = rating.isHeart)
+                }
+                return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+            }
+
+            override fun onSetRating(
+                session: MediaSession,
+                controller: MediaSession.ControllerInfo,
+                rating: Rating
+            ): ListenableFuture<SessionResult> {
+                if (!isPrivilegedController(controller)) {
+                    return Futures.immediateFuture(SessionResult(SessionError.ERROR_PERMISSION_DENIED))
+                }
+                if (rating is HeartRating) {
+                    return setCurrentSongFavoriteState(session, targetFavoriteState = rating.isHeart)
                 }
                 return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
             }
@@ -874,7 +1006,20 @@ class MusicService : MediaLibraryService() {
                     if (isAndroidAutoController(controller) && !isAndroidAutoEnabled) {
                         return@future mutableListOf()
                     }
-                    val expandedItems = expandContainerMediaItems(mediaItems, controller)
+                    val sanitizedItems = mediaItems
+                        .filterNot { it.mediaId == OriginOsMusicCard.EMPTY_LIST_MEDIA_ID }
+                        .map { item ->
+                            val queueTarget = OriginOsMusicCard.parseQueueBrowseMediaId(item.mediaId)
+                            if (queueTarget != null) {
+                                item.buildUpon().setMediaId(queueTarget.second).build()
+                            } else {
+                                item
+                            }
+                        }
+                    if (sanitizedItems.isEmpty()) {
+                        return@future mutableListOf()
+                    }
+                    val expandedItems = expandContainerMediaItems(sanitizedItems, controller)
                     resolveMediaItemsByIds(
                         requestedItems = expandedItems,
                         exposeInternalArtwork = controller.packageName == packageName,
@@ -898,6 +1043,77 @@ class MusicService : MediaLibraryService() {
                 return serviceScope.future {
                     if (isAndroidAutoController(controller) && !isAndroidAutoEnabled) {
                         return@future MediaSession.MediaItemsWithStartPosition(emptyList(), 0, 0L)
+                    }
+                    if (mediaItems.size == 1 && mediaItems[0].mediaId == OriginOsMusicCard.EMPTY_LIST_MEDIA_ID) {
+                        throw IllegalArgumentException("Empty OriginOS list placeholder")
+                    }
+                    val originQueueTarget = if (mediaItems.size == 1) {
+                        OriginOsMusicCard.parseQueueBrowseMediaId(mediaItems[0].mediaId)
+                    } else {
+                        null
+                    }
+                    if (originQueueTarget != null) {
+                        val (preferredIndex, targetSongId) = originQueueTarget
+                        val queueItems = withContext(Dispatchers.Main.immediate) {
+                            val activePlayer = mediaSession.player.unwrapSessionPlayer()
+                            val count = activePlayer.mediaItemCount
+                            (0 until count).map { idx -> activePlayer.getMediaItemAt(idx) }
+                        }
+                        if (queueItems.isNotEmpty()) {
+                            val targetIndex = if (
+                                preferredIndex in queueItems.indices &&
+                                queueItems[preferredIndex].mediaId == targetSongId
+                            ) {
+                                preferredIndex
+                            } else {
+                                queueItems.indexOfFirst { it.mediaId == targetSongId }
+                            }
+                            if (targetIndex >= 0) {
+                                val exposedItems = if (controller.packageName == packageName) {
+                                    queueItems
+                                } else {
+                                    queueItems.map { item ->
+                                        val rawArt = item.mediaMetadata.artworkUri?.toString()
+                                        val mappedArt = MediaItemBuilder.externalControllerArtworkUri(
+                                            this@MusicService,
+                                            rawArt
+                                        )
+                                        if (mappedArt != null) {
+                                            item.buildUpon()
+                                                .setMediaMetadata(
+                                                    item.mediaMetadata.buildUpon()
+                                                        .setArtworkUri(mappedArt)
+                                                        .setArtworkData(null, null)
+                                                        .build()
+                                                )
+                                                .build()
+                                        } else {
+                                            item
+                                        }
+                                    }
+                                }
+                                grantArtworkUriPermissions(controller.packageName, exposedItems)
+                                return@future MediaSession.MediaItemsWithStartPosition(
+                                    exposedItems,
+                                    targetIndex,
+                                    0L
+                                )
+                            }
+                        }
+                        val fallbackResolved = resolveMediaItemsByIds(
+                            requestedItems = listOf(MediaItem.Builder().setMediaId(targetSongId).build()),
+                            exposeInternalArtwork = controller.packageName == packageName,
+                            refreshStreamAtIndex = if (controller.packageName != packageName) 0 else null
+                        )
+                        grantArtworkUriPermissions(
+                            controller.packageName,
+                            fallbackResolved.trustedArtworkGrantItems
+                        )
+                        return@future MediaSession.MediaItemsWithStartPosition(
+                            fallbackResolved.mediaItems,
+                            0,
+                            startPositionMs
+                        )
                     }
                     if (mediaItems.size == 1 && mediaItems[0].mediaId.startsWith(AutoMediaBrowseTree.SAVED_QUEUE_PREFIX)) {
                         val queueId = mediaItems[0].mediaId.removePrefix(AutoMediaBrowseTree.SAVED_QUEUE_PREFIX)
@@ -1033,6 +1249,63 @@ class MusicService : MediaLibraryService() {
                         return@future LibraryResult.ofError(SessionError.ERROR_PERMISSION_DENIED)
                     }
                     try {
+                        if (OriginOsMusicCard.isSupportedDevice() && OriginOsMusicCard.isList(parentId)) {
+                            if (page > 0) {
+                                return@future LibraryResult.ofItemList(
+                                    com.google.common.collect.ImmutableList.of(),
+                                    params
+                                )
+                            }
+                            val rawItems = when (parentId) {
+                                OriginOsMusicCard.LIST_CURRENT -> withContext(Dispatchers.Main.immediate) {
+                                    val activePlayer = (mediaSession?.player ?: engine.masterPlayer).unwrapSessionPlayer()
+                                    val count = activePlayer.mediaItemCount.coerceAtMost(500)
+                                    (0 until count).map { idx ->
+                                        val item = activePlayer.getMediaItemAt(idx)
+                                        val meta = item.mediaMetadata
+                                        val artUri = MediaItemBuilder.externalControllerArtworkUri(
+                                            this@MusicService,
+                                            meta.artworkUri?.toString()
+                                        )
+                                        val rebuiltMeta = meta.buildUpon()
+                                            .apply {
+                                                if (artUri != null) {
+                                                    setArtworkUri(artUri)
+                                                    setArtworkData(null, null)
+                                                }
+                                            }
+                                            .build()
+                                        item.buildUpon()
+                                            .setMediaId(OriginOsMusicCard.queueBrowseMediaId(idx, item.mediaId))
+                                            .setMediaMetadata(rebuiltMeta)
+                                            .build()
+                                    }
+                                }
+                                OriginOsMusicCard.LIST_FAVORITE -> autoMediaBrowseTree.getOriginOsFavoriteSongs()
+                                else -> autoMediaBrowseTree.getOriginOsLocalSongs()
+                            }
+                            val pageItems = when (parentId) {
+                                OriginOsMusicCard.LIST_CURRENT -> OriginOsMusicCard.singlePageMedia3(
+                                    items = rawItems,
+                                    emptyTitle = "Nothing playing",
+                                    emptySubtitle = "Play something in MusicLi",
+                                )
+                                OriginOsMusicCard.LIST_FAVORITE -> OriginOsMusicCard.singlePageMedia3(
+                                    items = rawItems,
+                                    emptyTitle = "No liked songs",
+                                    emptySubtitle = "Tap the heart icon on any song",
+                                )
+                                else -> OriginOsMusicCard.singlePageMedia3(
+                                    items = rawItems,
+                                    emptyTitle = "No local songs",
+                                    emptySubtitle = "Songs on this device appear here",
+                                )
+                            }
+                            if (browser.packageName != packageName) {
+                                grantArtworkUriPermissions(browser.packageName, pageItems)
+                            }
+                            return@future LibraryResult.ofItemList(pageItems, params)
+                        }
                         rememberLastBrowsedParent(browser, parentId)
                         val result = autoMediaBrowseTree.getChildren(parentId, page, pageSize)
                         if (browser.packageName != packageName) {
@@ -1155,6 +1428,11 @@ class MusicService : MediaLibraryService() {
             restorePlaybackQueueSnapshotIfNeeded()
             mediaSession?.let { refreshMediaSessionUi(it) }
             requestWidgetFullUpdate(force = true)
+            val restoredPlayer = mediaSession?.player ?: engine.masterPlayer
+            isSessionPlayingFlow.value = restoredPlayer.isPlaying
+            notifyOriginOsPlaybackMetadata()
+            notifyOriginOsListChanged(OriginOsMusicCard.LIST_CURRENT)
+            publishOriginOsLyricsForCurrentItem(restoredPlayer.currentMediaItem)
         }
 
         serviceScope.launch {
@@ -1163,6 +1441,7 @@ class MusicService : MediaLibraryService() {
                     .d("favoriteSongIdsFlow(Room) collected. New ids size: ${ids.size}")
                 val oldIds = favoriteSongIds
                 favoriteSongIds = ids
+                notifyOriginOsListChanged(OriginOsMusicCard.LIST_FAVORITE)
                 val currentSongId = mediaSession?.player?.currentMediaItem?.mediaId
                 if (currentSongId != null) {
                     val wasFavorite = oldIds.contains(currentSongId)
@@ -1171,6 +1450,7 @@ class MusicService : MediaLibraryService() {
                         Timber.tag("MusicService")
                             .d("Favorite status changed for current song. Updating notification.")
                         mediaSession?.let { refreshMediaSessionUi(it) }
+                        notifyOriginOsPlaybackMetadata()
                         requestWidgetFullUpdate(force = true)
                     }
                 }
@@ -1447,6 +1727,7 @@ class MusicService : MediaLibraryService() {
         stopNavidromePlaybackReporting()
         flushPendingPlaybackSnapshotOnDestroy()
         playbackSnapshotPersistJob?.cancel()
+        originOsLyricsJob?.cancel()
         mediaSessionButtonRefreshJob?.cancel()
         followUpMediaSessionUiRefreshJob?.cancel()
         debouncedWidgetUpdateJob?.cancel()
@@ -1596,6 +1877,7 @@ class MusicService : MediaLibraryService() {
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
+            isSessionPlayingFlow.value = isPlaying
             val player = mediaSession?.player ?: engine.masterPlayer
             Timber.tag(TAG).d("onIsPlayingChanged: $isPlaying. Duration: ${player.duration}, Seekable: ${player.isCurrentMediaItemSeekable}")
             PlaybackActivityTracker.setPlaybackActive(isPlaying)
@@ -1693,6 +1975,7 @@ class MusicService : MediaLibraryService() {
             // puts the same work back on the next/previous transition hot path.
             if (reason == Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) {
                 playbackSnapshotItemCache.invalidate()
+                notifyOriginOsListChanged(OriginOsMusicCard.LIST_CURRENT)
             }
             requestWidgetFullUpdate(force = true)
             schedulePlaybackSnapshotPersist(immediate = timeline.isEmpty)
@@ -1774,6 +2057,8 @@ class MusicService : MediaLibraryService() {
             }
             requestWidgetFullUpdate(force = false)
             mediaSession?.let { refreshMediaSessionUi(it) }
+            notifyOriginOsPlaybackMetadata()
+            publishOriginOsLyricsForCurrentItem(mediaItem)
             schedulePlaybackSnapshotPersist()
         }
 
@@ -1793,6 +2078,7 @@ class MusicService : MediaLibraryService() {
                 .d("playerListener.onShuffleModeEnabledChanged: $shuffleModeEnabled")
             requestWidgetFullUpdate(force = true)
             mediaSession?.let { refreshMediaSessionUi(it) }
+            notifyOriginOsPlaybackMetadata()
             schedulePlaybackSnapshotPersist()
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
                 runCatching {
@@ -1811,6 +2097,7 @@ class MusicService : MediaLibraryService() {
             sleepTimerController.onRepeatModeChanged(repeatMode)
             requestWidgetFullUpdate(force = true)
             mediaSession?.let { refreshMediaSessionUi(it) }
+            notifyOriginOsPlaybackMetadata()
             schedulePlaybackSnapshotPersist()
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
                 runCatching {
@@ -2517,7 +2804,7 @@ class MusicService : MediaLibraryService() {
     private fun getOpenAppPendingIntent(): PendingIntent {
         val intent = Intent(this, MainActivity::class.java).apply {
             setPackage(packageName)
-            action = "com.drliki.MusicLi.action.OPEN_PLAYER"
+            action = "${com.drliki.MusicLi.BuildConfig.APPLICATION_ID}.action.OPEN_PLAYER"
             addCategory(Intent.CATEGORY_DEFAULT)
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
             putExtra("ACTION_SHOW_PLAYER", true)
@@ -3182,6 +3469,8 @@ class MusicService : MediaLibraryService() {
             reason
         )
         isPlaybackUnloadInProgress = true
+        originOsLyricsJob?.cancel()
+        originOsLyricsMediaId = null
         followUpMediaSessionUiRefreshJob?.cancel()
         mediaSessionButtonRefreshJob?.cancel()
         debouncedWidgetUpdateJob?.cancel()
@@ -3289,6 +3578,7 @@ class MusicService : MediaLibraryService() {
             )
         }
         refreshMediaSessionUi(session)
+        notifyOriginOsPlaybackMetadata()
         requestWidgetFullUpdate(force = true)
     }
 
@@ -3313,6 +3603,7 @@ class MusicService : MediaLibraryService() {
         }
 
         refreshMediaSessionUi(session)
+        notifyOriginOsPlaybackMetadata()
         requestWidgetFullUpdate(force = true)
 
         serviceScope.launch {
@@ -3320,6 +3611,8 @@ class MusicService : MediaLibraryService() {
                 .d("Applying favorite=$targetFavoriteState for songId: $songId")
             musicRepository.setFavoriteStatus(songId, targetFavoriteState)
             refreshMediaSessionUi(session)
+            notifyOriginOsPlaybackMetadata()
+            notifyOriginOsListChanged(OriginOsMusicCard.LIST_FAVORITE)
             requestWidgetFullUpdate(force = true)
         }
 
@@ -3620,7 +3913,9 @@ class MusicService : MediaLibraryService() {
      * (System UI and trusted notification listeners).
      */
     private fun isPrivilegedController(controller: MediaSession.ControllerInfo): Boolean {
-        return controller.packageName == packageName || controller.isTrusted
+        return controller.packageName == packageName ||
+            controller.isTrusted ||
+            (OriginOsMusicCard.isSupportedDevice() && controller.packageName == OriginOsMusicCard.PACKAGE)
     }
 
     private fun isAndroidAutoController(controller: MediaSession.ControllerInfo): Boolean {

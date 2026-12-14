@@ -98,6 +98,76 @@ class AppReleaseSourceTest {
         assertThat(stableRelease("1.4.1").isNewerThan("1.4.1-alpha.26", installedVersionCode = 800026)).isTrue()
     }
 
+    @Test
+    fun `vivo origin builds only match vivo APK assets and vivo package name`() {
+        val mixedReleases = JSONArray(
+            listOf(
+                release("v1.7.0", prerelease = false, includeVivoOrigin = true),
+                release("v1.8.0", prerelease = false, includeVivoOrigin = false),
+            ).joinToString(prefix = "[", postfix = "]")
+        )
+        val alphaMixed = JSONArray(
+            listOf(
+                release("v1.7.0-alpha.2", prerelease = true, includeVivoOrigin = true),
+                release("v1.8.0-alpha.1", prerelease = true, includeVivoOrigin = false),
+            ).joinToString(prefix = "[", postfix = "]")
+        )
+
+        val vivoStable = AppReleaseSource.parseLatestStable(
+            releases = mixedReleases,
+            supportedAbis = listOf("arm64-v8a"),
+            isVivoOrigin = true,
+        )!!
+        assertThat(vivoStable.versionName).isEqualTo("1.7.0")
+        assertThat(vivoStable.apkUrl).endsWith("/MusicLi-1.7.0-vivo-origin.apk")
+
+        val standardStable = AppReleaseSource.parseLatestStable(
+            releases = mixedReleases,
+            supportedAbis = listOf("arm64-v8a"),
+            isVivoOrigin = false,
+        )!!
+        assertThat(standardStable.versionName).isEqualTo("1.8.0")
+        assertThat(standardStable.apkUrl).endsWith("/MusicLi-1.8.0-arm64-v8a.apk")
+
+        val vivoAlpha = AppReleaseSource.parseLatestAlpha(
+            releases = alphaMixed,
+            supportedAbis = listOf("arm64-v8a"),
+            isVivoOrigin = true,
+        )!!
+        assertThat(vivoAlpha.versionName).isEqualTo("1.7.0-alpha.2")
+        assertThat(vivoAlpha.apkUrl).endsWith("/MusicLi-1.7.0-alpha.2-vivo-origin.apk")
+
+        val standardAlpha = AppReleaseSource.parseLatestAlpha(
+            releases = alphaMixed,
+            supportedAbis = listOf("arm64-v8a"),
+            isVivoOrigin = false,
+        )!!
+        assertThat(standardAlpha.versionName).isEqualTo("1.8.0-alpha.1")
+        assertThat(standardAlpha.apkUrl).endsWith("/MusicLi-1.8.0-alpha.1-arm64-v8a.apk")
+
+        assertThat(AppReleaseSource.expectedPublishedPackage(isVivoOrigin = true))
+            .isEqualTo(AppReleaseSource.VIVO_ORIGIN_PACKAGE)
+        assertThat(AppReleaseSource.expectedPublishedPackage(isVivoOrigin = false))
+            .isEqualTo(AppReleaseSource.PUBLISHED_PACKAGE)
+    }
+
+    @Test
+    fun `standard build skips release whose only asset is vivo-origin`() {
+        val vivoOnly = JSONArray(
+            listOf(
+                release("v1.7.0", prerelease = false, abis = emptyList(), includeVivoOrigin = true),
+            ).joinToString(prefix = "[", postfix = "]")
+        )
+
+        assertThat(
+            AppReleaseSource.parseLatestStable(
+                releases = vivoOnly,
+                supportedAbis = listOf("arm64-v8a"),
+                isVivoOrigin = false,
+            )
+        ).isNull()
+    }
+
     private fun stableRelease(versionName: String) = AppRelease(
         channel = UpdateChannel.STABLE,
         versionName = versionName,
@@ -121,11 +191,16 @@ class AppReleaseSourceTest {
         prerelease: Boolean = true,
         draft: Boolean = false,
         abis: List<String> = listOf("arm64-v8a", "armeabi-v7a"),
+        includeVivoOrigin: Boolean = false,
     ): String {
         val name = tag.removePrefix("v")
-        val assets = abis.joinToString(prefix = "[", postfix = "]") { abi ->
-            """{"name":"MusicLi-$name-$abi.apk","size":37082259,
-               "browser_download_url":"https://github.com/dr-liki/MusicLi/releases/download/$tag/MusicLi-$name-$abi.apk"}"""
+        val names = buildList {
+            abis.forEach { abi -> add("MusicLi-$name-$abi.apk") }
+            if (includeVivoOrigin) add("MusicLi-$name-vivo-origin.apk")
+        }
+        val assets = names.joinToString(prefix = "[", postfix = "]") { assetName ->
+            """{"name":"$assetName","size":37082259,
+               "browser_download_url":"https://github.com/dr-liki/MusicLi/releases/download/$tag/$assetName"}"""
         }
         return """{"tag_name":"$tag","prerelease":$prerelease,"draft":$draft,
                    "html_url":"https://github.com/dr-liki/MusicLi/releases/tag/$tag","assets":$assets}"""

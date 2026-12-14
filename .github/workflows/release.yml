@@ -113,6 +113,24 @@ jobs:
             gzip -9 -c "$mapping" > "release-mapping/MusicLi-${{ steps.version.outputs.name }}-mapping.txt.gz"
           fi
 
+      - name: Build Vivo Origin release APK
+        run: >
+          ./gradlew :app:assembleRelease
+          -Ppixelplayer.enableAbiSplits=false
+          -PvivoOrigin=true
+          -PAPP_VERSION_NAME=${{ steps.version.outputs.name }}
+          -PAPP_VERSION_CODE=${{ steps.version.outputs.code }}
+
+      - name: Verify and stage Vivo Origin APK
+        run: |
+          BUILD_TOOLS_VERSION="$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -n 1)"
+          vivo="app/build/outputs/apk/release/app-release.apk"
+          badging="$("$ANDROID_HOME/build-tools/$BUILD_TOOLS_VERSION/aapt2" dump badging "$vivo")"
+          echo "$badging" | head -n 1
+          echo "$badging" | grep -q "package: name='com.tencent.qqmusic'"
+          "$ANDROID_HOME/build-tools/$BUILD_TOOLS_VERSION/apksigner" verify --verbose "$vivo"
+          cp "$vivo" "release-apks/MusicLi-${{ steps.version.outputs.name }}-vivo-origin.apk"
+
       - name: Extract changelog notes
         id: notes
         run: |

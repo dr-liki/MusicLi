@@ -199,9 +199,42 @@ class ModuleSchemaValidator @Inject constructor(
 
     private fun validateSyncedVideos(array: com.google.gson.JsonArray, errors: MutableList<ValidationError>) {
         array.forEachIndexed { i, element ->
-            if (!element.isJsonObject) return@forEachIndexed
+            if (!element.isJsonObject) {
+                errors.add(
+                    ValidationError(
+                        "INVALID_SYNCED_VIDEO_ENTRY",
+                        "SyncedVideos[$i]: entry is not a JSON object",
+                        module = BackupSection.SYNCED_VIDEOS.key,
+                        severity = Severity.WARNING,
+                    )
+                )
+                return@forEachIndexed
+            }
             val obj = element.asJsonObject
+            val songKey = readStringField(obj, "songKey", "song_key")
+            val title = readStringField(obj, "title")
+            val artist = readStringField(obj, "artist")
             val videoId = readStringField(obj, "videoId", "video_id")
+            if (songKey.isNullOrBlank()) {
+                errors.add(
+                    ValidationError(
+                        "MISSING_VIDEO_SONG_KEY",
+                        "SyncedVideos[$i]: missing or blank songKey",
+                        module = BackupSection.SYNCED_VIDEOS.key,
+                        severity = Severity.WARNING,
+                    )
+                )
+            }
+            if (title.isNullOrBlank() || artist == null) {
+                errors.add(
+                    ValidationError(
+                        "MISSING_VIDEO_METADATA",
+                        "SyncedVideos[$i]: missing title or artist",
+                        module = BackupSection.SYNCED_VIDEOS.key,
+                        severity = Severity.WARNING,
+                    )
+                )
+            }
             if (videoId.isNullOrBlank()) {
                 errors.add(
                     ValidationError(

@@ -77,6 +77,8 @@ import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
@@ -384,9 +386,9 @@ fun LyricsSheet(
     val animatedLyricsBlurEnabled by animatedLyricsBlurEnabledFlow.collectAsStateWithLifecycle(initialValue = true)
 
     val animatedLyricsBlurStrengthFlow = remember(context) {
-        context.dataStore.data.map { it[androidx.datastore.preferences.core.floatPreferencesKey("animated_lyrics_blur_strength")] ?: 2.5f }
+        context.dataStore.data.map { (it[androidx.datastore.preferences.core.floatPreferencesKey("animated_lyrics_blur_strength")] ?: 2.0f).coerceIn(0.1f, 2f) }
     }
-    val animatedLyricsBlurStrength by animatedLyricsBlurStrengthFlow.collectAsStateWithLifecycle(initialValue = 2.5f)
+    val animatedLyricsBlurStrength by animatedLyricsBlurStrengthFlow.collectAsStateWithLifecycle(initialValue = 2.0f)
 
     val lyricsSheetBackdropBlurEnabledFlow = remember(context) {
         context.dataStore.data.map { it[booleanPreferencesKey("lyrics_sheet_backdrop_blur_enabled")] ?: true }
@@ -598,8 +600,19 @@ fun LyricsSheet(
         onDispose { context.unregisterReceiver(receiver) }
     }
 
-    LaunchedEffect(immersiveLyricsEnabled, lastInteractionTime, showSyncedLyrics, isImmersiveTemporarilyDisabled) {
-        if (immersiveLyricsEnabled && showSyncedLyrics == true && !isImmersiveTemporarilyDisabled) {
+    val shouldPauseImmersive = !isPlaying || showMoreSheet || showFetchLyricsDialog || showSyncControls || showSaveLyricsDialog
+    LaunchedEffect(
+        immersiveLyricsEnabled,
+        lastInteractionTime,
+        showSyncedLyrics,
+        isImmersiveTemporarilyDisabled,
+        shouldPauseImmersive
+    ) {
+        if (immersiveLyricsEnabled &&
+            showSyncedLyrics == true &&
+            !isImmersiveTemporarilyDisabled &&
+            !shouldPauseImmersive
+        ) {
             delay(immersiveLyricsTimeout)
             immersiveMode = true
         } else {
@@ -663,9 +676,6 @@ fun LyricsSheet(
                     showFetchLyricsDialog = false
                     manualSearchRequested = false
                     onDismissLyricsSearch()
-                    if (lyrics == null && !isLoadingLyrics) {
-                        onBackClick()
-                    }
                 },
                 onImport = onImportLyrics
             )
@@ -728,6 +738,10 @@ fun LyricsSheet(
 
     
 
+    val isRtlLayout = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val currentOnPrev by rememberUpdatedState(onPrev)
+    val currentOnNext by rememberUpdatedState(onNext)
+
     Scaffold(
         modifier = modifier
             .fillMaxSize()
@@ -746,7 +760,7 @@ fun LyricsSheet(
                     shape = RoundedCornerShape(radius)
                 }
             }
-            .pointerInput(Unit) {
+            .pointerInput(isRtlLayout) {
                 detectDragGestures(
                     onDragStart = {
                         isSwipeActive = true
@@ -762,7 +776,8 @@ fun LyricsSheet(
                         val committed = abs(dragOffset) > swipeThresholdPx && !hasTriggeredAction 
                         
                         if (committed) {
-                            if (dragOffset > 0) onPrev() else onNext()
+                            val goPrevious = if (isRtlLayout) dragOffset < 0 else dragOffset > 0
+                            if (goPrevious) currentOnPrev() else currentOnNext()
                             hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
                         }
 
@@ -837,6 +852,9 @@ fun LyricsSheet(
                 initialFirstVisibleItemIndex = initialSyncedLineIndex
             )
             val staticListState = rememberLazyListState()
+            LaunchedEffect(currentSong?.id) {
+                staticListState.scrollToItem(0)
+            }
 
             Box(
                 modifier = Modifier
@@ -965,11 +983,12 @@ fun LyricsSheet(
                                 duetLayoutEnabled = lyricsDuetLayoutEnabled,
                                 showBackgroundVocals = showLyricsBackgroundVocals,
                                 footer = {
-                                    if (lyrics?.areFromRemote == true) {
+                                    if (lyrics?.areFromRemote == true || !lyrics?.providerLabel.isNullOrBlank()) {
                                         item(key = "provider_text") {
                                             ProviderText(
                                                 providerText = context.resources.getString(R.string.lyrics_provided_by),
-                                                uri = context.resources.getString(R.string.lrclib_uri),
+                                                uri = lyrics?.attributionUrl ?: context.resources.getString(R.string.lrclib_uri),
+                                                providerName = lyrics?.providerLabel ?: "LRCLIB",
                                                 textAlign = TextAlign.Center,
                                                 accentColor = lyricHighlightColor,
                                                 modifier = Modifier
@@ -1370,7 +1389,7 @@ fun LyricsSheet(
             exit = fadeOut() + slideOutVertically { it / 2 },
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(bottom = 32.dp)
+                .padding(bottom = paddingValues.calculateBottomPadding() + 32.dp)
         ) {
             FilledIconButton(
                 onClick = { resetImmersiveTimer() },
@@ -1388,7 +1407,7 @@ fun LyricsSheet(
         }
        
        if (isSwipeActive || swipeProgress.value > 0f) {
-           val isNext = dragOffset < 0
+           val isNext = if (isRtlLayout) dragOffset > 0 else dragOffset < 0
            val overlayAlignment = if (isNext) Alignment.CenterEnd else Alignment.CenterStart
            val icon = if (isNext) Icons.Rounded.SkipNext else Icons.Rounded.SkipPrevious
            
@@ -1479,7 +1498,7 @@ fun SyncedLyricsList(
     autoscrollAnimationSpec: AnimationSpec<Float>,
     useAnimatedLyrics: Boolean = false,
     animatedLyricsBlurEnabled: Boolean = true,
-    animatedLyricsBlurStrength: Float = 2.5f,
+    animatedLyricsBlurStrength: Float = 2.0f,
     immersiveMode: Boolean = false,
     lyricsAlignment: String = "left",
     showTranslation: Boolean = true,
@@ -1693,6 +1712,7 @@ fun SyncedLyricsList(
                             time = line.time,
                             color = LocalContentColor.current.copy(alpha = 0.6f),
                             nextTime = lineEndTimeMs.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
+                            syncOffsetMs = lyricsSyncOffset,
                             modifier = parallaxModifier
                                 .fillMaxWidth()
                                 .padding(vertical = 8.dp)
@@ -1714,7 +1734,7 @@ fun LyricLineRow(
     distanceFromCurrent: Int = 100,
     useAnimatedLyrics: Boolean = false,
     animatedLyricsBlurEnabled: Boolean = true,
-    animatedLyricsBlurStrength: Float = 2.5f,
+    animatedLyricsBlurStrength: Float = 2.0f,
     immersiveMode: Boolean = false,
     lyricsAlignment: String = "left",
     showTranslation: Boolean = true,
@@ -1776,7 +1796,7 @@ fun LyricLineRow(
     )
 
     val targetBlur = if (decorativeMotionEnabled && animatedLyricsBlurEnabled && focusDistance > 0) {
-        (focusDistance * animatedLyricsBlurStrength).coerceAtMost(10f).dp
+        (focusDistance * animatedLyricsBlurStrength.coerceIn(0.1f, 2f)).coerceAtMost(10f).dp
     } else 0.dp
 
     val blurRadius by animateDpAsState(
@@ -1879,14 +1899,25 @@ fun LyricLineRow(
         horizontalAlignment = horizontalAlignment
     ) {
         if (showRomanizedPrimary && !romanizationText.isNullOrBlank()) {
-            Text(
-                text = romanizationText,
-                style = style,
-                color = lineColor,
-                fontWeight = if (isCurrentLine) FontWeight.Bold else FontWeight.Normal,
-                textAlign = textAlign,
-                modifier = Modifier.fillMaxWidth()
-            )
+            Box(
+                modifier = Modifier.fillMaxWidth(),
+                contentAlignment = boxAlignment
+            ) {
+                Text(
+                    text = romanizationText,
+                    style = style,
+                    color = Color.Transparent,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = textAlign
+                )
+                Text(
+                    text = romanizationText,
+                    style = style,
+                    color = lineColor,
+                    fontWeight = if (isCurrentLine) FontWeight.Bold else FontWeight.Normal,
+                    textAlign = textAlign
+                )
+            }
         }
 
         val nativeTextStyle = if (showRomanizedPrimary) secondaryStyle else style

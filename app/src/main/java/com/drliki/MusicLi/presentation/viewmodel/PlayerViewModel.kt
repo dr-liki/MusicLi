@@ -433,7 +433,13 @@ class PlayerViewModel @Inject constructor(
         override fun onLyricsLoaded(songId: String, lyrics: Lyrics?) {
             playbackStateHolder.updateStablePlayerState { state ->
                 if (state.currentSong?.id != songId) state
-                else state.copy(isLoadingLyrics = false, lyrics = lyrics)
+                else {
+                    com.drliki.MusicLi.data.service.origin.OriginOsMusicCard.publishPlayerLyrics(
+                        songId = songId,
+                        lines = lyrics?.synced,
+                    )
+                    state.copy(isLoadingLyrics = false, lyrics = lyrics)
+                }
             }
         }
     }
@@ -642,6 +648,28 @@ class PlayerViewModel @Inject constructor(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5000),
             initialValue = false
+        )
+
+    val nowPlayingMiniLyricsEnabled: StateFlow<Boolean> = userPreferencesRepository.nowPlayingMiniLyricsEnabledFlow
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = true
+        )
+
+    val pipAutoEnterMode: StateFlow<com.drliki.MusicLi.data.preferences.PipAutoEnterMode> =
+        userPreferencesRepository.pipAutoEnterModeFlow
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5000),
+                initialValue = com.drliki.MusicLi.data.preferences.PipAutoEnterMode.default
+            )
+
+    val pipShowLyrics: StateFlow<Boolean> = userPreferencesRepository.pipShowLyricsFlow
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = true
         )
 
     val immersiveLyricsTimeout: StateFlow<Long> = userPreferencesRepository.immersiveLyricsTimeoutFlow
@@ -1188,6 +1216,9 @@ class PlayerViewModel @Inject constructor(
             lyricsStateHolder.songUpdates.collect { update: Pair<com.drliki.MusicLi.data.model.Song, com.drliki.MusicLi.data.model.Lyrics?> ->
                 val song = update.first
                 val lyrics = update.second
+                if (lyrics == null) {
+                    lyricsTranslator.clearCacheForSong(song.id)
+                }
                 if (playbackStateHolder.stablePlayerState.value.currentSong?.id == song.id) {
                     val currentSong = playbackStateHolder.stablePlayerState.value.currentSong
                     val safeSong = if (song.title.isEmpty() && currentSong != null) {
@@ -1524,6 +1555,7 @@ class PlayerViewModel @Inject constructor(
         val immersiveLyricsEnabled: Boolean = false,
         val immersiveLyricsTimeout: Long = 4000L,
         val isImmersiveTemporarilyDisabled: Boolean = false,
+        val nowPlayingMiniLyricsEnabled: Boolean = true,
         val isBluetoothEnabled: Boolean = false,
         val bluetoothName: String? = null
     )
@@ -1545,13 +1577,23 @@ class PlayerViewModel @Inject constructor(
         BluetoothSlice(bt, btName)
     }
 
+    private data class FullPlayerSlicePart2(
+        val immersiveLyricsEnabled: Boolean,
+        val immersiveLyricsTimeout: Long,
+        val isImmersiveTemporarilyDisabled: Boolean,
+        val nowPlayingMiniLyricsEnabled: Boolean,
+        val isBluetoothEnabled: Boolean,
+        val bluetoothName: String?
+    )
+
     private val fullPlayerSlicePart2 = combine(
         immersiveLyricsEnabled,
         immersiveLyricsTimeout,
         isImmersiveTemporarilyDisabled,
+        nowPlayingMiniLyricsEnabled,
         bluetoothSlice
-    ) { immersive: Boolean, immersiveTimeout: Long, immersiveDisabled: Boolean, bt: BluetoothSlice ->
-        FullPlayerSlicePart2(immersive, immersiveTimeout, immersiveDisabled, bt.enabled, bt.name)
+    ) { immersive: Boolean, immersiveTimeout: Long, immersiveDisabled: Boolean, miniLyrics: Boolean, bt: BluetoothSlice ->
+        FullPlayerSlicePart2(immersive, immersiveTimeout, immersiveDisabled, miniLyrics, bt.enabled, bt.name)
     }
 
     private data class FullPlayerSlicePart1(
@@ -1560,14 +1602,6 @@ class PlayerViewModel @Inject constructor(
         val albumArtQuality: AlbumArtQuality,
         val audioMetadata: PlaybackAudioMetadata,
         val showPlayerFileInfo: Boolean
-    )
-
-    private data class FullPlayerSlicePart2(
-        val immersiveLyricsEnabled: Boolean,
-        val immersiveLyricsTimeout: Long,
-        val isImmersiveTemporarilyDisabled: Boolean,
-        val isBluetoothEnabled: Boolean,
-        val bluetoothName: String?
     )
 
     val fullPlayerSlice: StateFlow<FullPlayerSlice> = combine(
@@ -1583,6 +1617,7 @@ class PlayerViewModel @Inject constructor(
             immersiveLyricsEnabled = p2.immersiveLyricsEnabled,
             immersiveLyricsTimeout = p2.immersiveLyricsTimeout,
             isImmersiveTemporarilyDisabled = p2.isImmersiveTemporarilyDisabled,
+            nowPlayingMiniLyricsEnabled = p2.nowPlayingMiniLyricsEnabled,
             isBluetoothEnabled = p2.isBluetoothEnabled,
             bluetoothName = p2.bluetoothName
         )
@@ -7419,14 +7454,26 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun resetLyricsForCurrentSong() {
-        val songId = stablePlayerState.value.currentSong?.id?.toLongOrNull() ?: return
+        val songId = stablePlayerState.value.currentSong?.id?.takeIf { it.isNotBlank() } ?: return
+        lyricsTranslator.clearCacheForSong(songId)
         lyricsStateHolder.resetLyrics(songId)
-        playbackStateHolder.updateStablePlayerState { state -> state.copy(lyrics = null) }
+        playbackStateHolder.updateStablePlayerState { state ->
+            state.copy(
+                lyrics = null,
+                currentSong = state.currentSong?.copy(lyrics = null)
+            )
+        }
     }
 
     fun resetAllLyrics() {
+        lyricsTranslator.clearAll()
         lyricsStateHolder.resetAllLyrics()
-        playbackStateHolder.updateStablePlayerState { state -> state.copy(lyrics = null) }
+        playbackStateHolder.updateStablePlayerState { state ->
+            state.copy(
+                lyrics = null,
+                currentSong = state.currentSong?.copy(lyrics = null)
+            )
+        }
     }
 
     /**
@@ -7435,8 +7482,12 @@ class PlayerViewModel @Inject constructor(
      * @param lyricsContent The lyrics content as a String.
      */
     fun importLyricsFromFile(songId: Long, validatedImport: ValidatedLyricsImport) {
+        importLyricsFromFile(songId.toString(), validatedImport)
+    }
+
+    fun importLyricsFromFile(songId: String, validatedImport: ValidatedLyricsImport) {
         val currentSong = stablePlayerState.value.currentSong
-        lyricsTranslator.clearCacheForSong(songId.toString())
+        lyricsTranslator.clearCacheForSong(songId)
         lyricsStateHolder.importLyricsFromFile(songId, validatedImport, currentSong)
     }
 

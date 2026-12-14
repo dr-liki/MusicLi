@@ -91,12 +91,12 @@ object PlayerActions {
     val songIdKey = ActionParameters.Key<Long>("songIdKey_v1")
     val queueIdKey = ActionParameters.Key<String>("queueIdKey_v1")
     const val EXTRA_QUEUE_ID = "queue_id"
-    const val PLAY_PAUSE = "com.drliki.MusicLi.ACTION_WIDGET_PLAY_PAUSE"
-    const val NEXT = "com.drliki.MusicLi.ACTION_WIDGET_NEXT"
-    const val PREVIOUS = "com.drliki.MusicLi.ACTION_WIDGET_PREVIOUS"
-    const val FAVORITE = "com.drliki.MusicLi.ACTION_WIDGET_FAVORITE"
-    const val PLAY_FROM_QUEUE = "com.drliki.MusicLi.ACTION_WIDGET_PLAY_FROM_QUEUE"
-    const val SWITCH_QUEUE = "com.drliki.MusicLi.ACTION_WIDGET_SWITCH_QUEUE"
-    const val SHUFFLE = "com.drliki.MusicLi.ACTION_WIDGET_SHUFFLE"
-    const val REPEAT = "com.drliki.MusicLi.ACTION_WIDGET_REPEAT"
+    val PLAY_PAUSE = "${com.drliki.MusicLi.BuildConfig.APPLICATION_ID}.ACTION_WIDGET_PLAY_PAUSE"
+    val NEXT = "${com.drliki.MusicLi.BuildConfig.APPLICATION_ID}.ACTION_WIDGET_NEXT"
+    val PREVIOUS = "${com.drliki.MusicLi.BuildConfig.APPLICATION_ID}.ACTION_WIDGET_PREVIOUS"
+    val FAVORITE = "${com.drliki.MusicLi.BuildConfig.APPLICATION_ID}.ACTION_WIDGET_FAVORITE"
+    val PLAY_FROM_QUEUE = "${com.drliki.MusicLi.BuildConfig.APPLICATION_ID}.ACTION_WIDGET_PLAY_FROM_QUEUE"
+    val SWITCH_QUEUE = "${com.drliki.MusicLi.BuildConfig.APPLICATION_ID}.ACTION_WIDGET_SWITCH_QUEUE"
+    val SHUFFLE = "${com.drliki.MusicLi.BuildConfig.APPLICATION_ID}.ACTION_WIDGET_SHUFFLE"
+    val REPEAT = "${com.drliki.MusicLi.BuildConfig.APPLICATION_ID}.ACTION_WIDGET_REPEAT"
 }

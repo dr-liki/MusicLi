@@ -2,7 +2,10 @@ package com.drliki.MusicLi.data.video
 
 import android.media.MediaCodecInfo
 import android.media.MediaCodecList
+import android.net.Uri
+import android.os.Build
 import android.util.Log
+import com.drliki.MusicLi.di.YouTubeOkHttpClient
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -74,8 +77,29 @@ internal object VideoDecoderSupport {
         val mime = videoCodecMime(codec) ?: return true
         if (decoders.isEmpty()) return true
         val w = if (width > 0) width else (height * 16 / 9 + 1) / 2 * 2
-        return decoders.any { info ->
+        val matching = decoders.filter { info ->
             runCatching {
+                val type = info.supportedTypes.firstOrNull { it.equals(mime, ignoreCase = true) }
+                    ?: return@runCatching false
+                val video = info.getCapabilitiesForType(type).videoCapabilities
+                    ?: return@runCatching false
+                height <= 0 || video.isSizeSupported(w, height) || video.isSizeSupported(height, w)
+            }.getOrDefault(false)
+        }
+        if (matching.isEmpty()) return false
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && height > 1080) {
+            return matching.any { it.isHardwareAccelerated }
+        }
+        return true
+    }
+
+    fun isHardwareAcceleratedSupported(codec: String?, width: Int, height: Int): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return false
+        val mime = videoCodecMime(codec) ?: return false
+        if (decoders.isEmpty()) return false
+        val w = if (width > 0) width else (height * 16 / 9 + 1) / 2 * 2
+        return decoders.any { info ->
+            info.isHardwareAccelerated && runCatching {
                 val type = info.supportedTypes.firstOrNull { it.equals(mime, ignoreCase = true) }
                     ?: return@runCatching false
                 val video = info.getCapabilitiesForType(type).videoCapabilities
@@ -86,9 +110,20 @@ internal object VideoDecoderSupport {
     }
 }
 
+internal fun parseStreamExpiresAtMs(streamUrl: String, nowMs: Long): Long {
+    val expireSeconds = runCatching {
+        Uri.parse(streamUrl).getQueryParameter("expire")?.toLongOrNull()
+    }.getOrNull()
+    return if (expireSeconds != null && expireSeconds > 1_000_000_000L) {
+        expireSeconds * 1_000L
+    } else {
+        nowMs + 5 * 60 * 60 * 1000L
+    }
+}
+
 @Singleton
 class YouTubeStreamExtractor @Inject constructor(
-    private val http: OkHttpClient,
+    @YouTubeOkHttpClient private val http: OkHttpClient,
 ) {
     private val downloader = OkHttpNewPipeDownloader(http)
 
@@ -137,21 +172,22 @@ class YouTubeStreamExtractor @Inject constructor(
             throw IOException("YouTube video stream extraction failed for $videoId", error)
         }
 
-        val allVideoStreams = buildList {
-            addAll(info.videoStreams)
-            addAll(info.videoOnlyStreams)
-        }
-
-        val validStreams = allVideoStreams.filter { stream ->
+        fun filterDecodableStreams(
+            source: List<org.schabi.newpipe.extractor.stream.VideoStream>
+        ): List<org.schabi.newpipe.extractor.stream.VideoStream> = source.filter { stream ->
             stream.content.isNotBlank() && (
                 stream.format?.mimeType?.contains("mp4", ignoreCase = true) == true ||
-                stream.format?.mimeType?.contains("webm", ignoreCase = true) == true
-            ) && VideoDecoderSupport.canDecode(
+                    stream.format?.mimeType?.contains("webm", ignoreCase = true) == true
+                ) && VideoDecoderSupport.canDecode(
                 stream.codec,
                 stream.width,
                 parseResolutionHeight(stream.resolution, stream.height),
             )
         }
+
+        // Keep video-only DASH streams separate from muxed streams so audio-inclusive bitrates don't skew selection.
+        val validStreams = filterDecodableStreams(info.videoOnlyStreams)
+            .ifEmpty { filterDecodableStreams(info.videoStreams) }
 
         if (validStreams.isEmpty()) {
             throw IOException("No supported video streams for $videoId")
@@ -164,11 +200,13 @@ class YouTubeStreamExtractor @Inject constructor(
             }
             .filter { it.first > 0 }
             .groupBy({ it.first }, { it.second })
-            .mapValues { (_, streams) ->
+            .mapValues { (height, streams) ->
                 streams.maxWithOrNull(
                     compareBy<org.schabi.newpipe.extractor.stream.VideoStream> {
-                        videoCodecPreference(it.codec)
-                    }.thenBy { it.bitrate }
+                        VideoDecoderSupport.isHardwareAcceleratedSupported(it.codec, it.width, height)
+                    }
+                        .thenBy { videoCodecPreference(it.codec) }
+                        .thenBy { it.bitrate }
                 )!!
             }
 
@@ -366,7 +404,7 @@ class YouTubeStreamExtractor @Inject constructor(
                 bitrate = bitrate,
                 mimeType = mime.substringBefore(";"),
                 durationMs = durationSec.takeIf { it > 0 }?.times(1_000L),
-                expiresAtEpochMs = now + 5 * 60 * 60 * 1000L,
+                expiresAtEpochMs = parseStreamExpiresAtMs(streamUrl, now),
                 requestHeaders = mapOf(
                     "User-Agent" to userAgent,
                     "Origin" to YOUTUBE_ORIGIN,
@@ -382,9 +420,12 @@ class YouTubeStreamExtractor @Inject constructor(
 
         val streamsByHeight = decodable
             .groupBy { it.height!! }
-            .mapValues { (_, streams) ->
+            .mapValues { (height, streams) ->
                 streams.maxWithOrNull(
-                    compareBy<YouTubeVideoStream> { videoCodecPreference(it.codec) }
+                    compareBy<YouTubeVideoStream> {
+                        VideoDecoderSupport.isHardwareAcceleratedSupported(it.codec, it.width ?: 0, height)
+                    }
+                        .thenBy { videoCodecPreference(it.codec) }
                         .thenBy { if (it.mimeType?.contains("mp4", ignoreCase = true) == true) 1 else 0 }
                         .thenBy { it.bitrate ?: 0 }
                 )!!
@@ -620,7 +661,7 @@ class YouTubeStreamExtractor @Inject constructor(
                 "Origin" to YOUTUBE_ORIGIN,
                 "Referer" to "$YOUTUBE_ORIGIN/watch?v=$videoId",
             ),
-            expiresAtEpochMs = now + 5 * 60 * 60 * 1000L,
+            expiresAtEpochMs = parseStreamExpiresAtMs(streamUrl, now),
         )
     }
 }

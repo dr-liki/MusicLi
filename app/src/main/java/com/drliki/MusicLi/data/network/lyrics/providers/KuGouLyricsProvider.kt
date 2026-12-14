@@ -82,7 +82,7 @@ class KuGouLyricsProvider @Inject constructor(
                         durationSec = durSec,
                         rawLyrics = decodedLrc,
                         hasSyncedContent = decodedLrc.contains('['),
-                        hasWordSync = false,
+                        hasWordSync = decodedLrc.contains('<') && decodedLrc.contains(','),
                     )
                 }
             }.awaitAll().filterNotNull()

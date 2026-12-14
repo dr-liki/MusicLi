@@ -39,15 +39,25 @@ interface LyricsRepository {
      */
     suspend fun searchRemoteByQuery(title: String, artist: String? = null): Result<Pair<String, List<LyricsSearchResult>>>
     
+    suspend fun updateLyrics(songId: String, lyricsContent: String)
+
     /**
      * Update lyrics for a song in the database.
      */
-    suspend fun updateLyrics(songId: Long, lyricsContent: String)
+    suspend fun updateLyrics(songId: Long, lyricsContent: String) = updateLyrics(songId.toString(), lyricsContent)
+
+    /**
+     * Persist a manually picked remote search result including provider attribution metadata.
+     */
+    suspend fun saveRemoteLyricsSelection(songId: String, result: LyricsSearchResult) =
+        updateLyrics(songId, result.rawLyrics)
     
     /**
      * Reset lyrics for a song (remove from database and cache).
      */
-    suspend fun resetLyrics(songId: Long)
+    suspend fun resetLyrics(songId: String)
+
+    suspend fun resetLyrics(songId: Long) = resetLyrics(songId.toString())
     
     /**
      * Reset all lyrics (clear database and cache).
@@ -58,6 +68,11 @@ interface LyricsRepository {
      * Clear in-memory cache only.
      */
     fun clearCache()
+
+    /**
+     * Clears both in-memory and disk JSON caches after backup restore.
+     */
+    suspend fun clearCacheAfterRestore() {}
 
     /**
      * Scans local .lrc files for the provided songs and updates the database if found.

@@ -287,6 +287,7 @@ object AppModule {
         @ApplicationContext context: Context,
         lrcLibApiService: LrcLibApiService,
         lyricsDao: LyricsDao,
+        musicDao: MusicDao,
         okHttpClient: OkHttpClient,
         userPreferencesRepository: UserPreferencesRepository,
         orchestrator: com.drliki.MusicLi.data.network.lyrics.providers.MultiProviderLyricsOrchestrator
@@ -297,7 +298,8 @@ object AppModule {
             lyricsDao = lyricsDao,
             okHttpClient = okHttpClient,
             userPreferencesRepository = userPreferencesRepository,
-            orchestrator = orchestrator
+            orchestrator = orchestrator,
+            musicDao = musicDao
         )
     }
 
@@ -490,6 +492,40 @@ object AppModule {
                 }
                 chain.proceed(requestBuilder.build())
             }
+            .addInterceptor(loggingInterceptor)
+            .build()
+    }
+
+    /**
+     * Provides a dedicated OkHttpClient for YouTube video extraction and chunked video streaming
+     * so socket pool refreshes never disrupt other app network features.
+     */
+    @Provides
+    @Singleton
+    @YouTubeOkHttpClient
+    fun provideYouTubeOkHttpClient(): OkHttpClient {
+        val loggingInterceptor = HttpLoggingInterceptor().apply {
+            level = if (BuildConfig.DEBUG) {
+                HttpLoggingInterceptor.Level.BASIC
+            } else {
+                HttpLoggingInterceptor.Level.NONE
+            }
+            redactHeader("Cookie")
+            redactHeader("Authorization")
+        }
+
+        val connectionPool = okhttp3.ConnectionPool(
+            maxIdleConnections = 6,
+            keepAliveDuration = 30,
+            timeUnit = java.util.concurrent.TimeUnit.SECONDS
+        )
+
+        return OkHttpClient.Builder()
+            .connectionPool(connectionPool)
+            .connectTimeout(10, java.util.concurrent.TimeUnit.SECONDS)
+            .readTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
+            .writeTimeout(10, java.util.concurrent.TimeUnit.SECONDS)
+            .retryOnConnectionFailure(true)
             .addInterceptor(loggingInterceptor)
             .build()
     }

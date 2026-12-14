@@ -1,5 +1,6 @@
 package com.drliki.MusicLi.data.network.lyrics.providers
 
+import com.drliki.MusicLi.BuildConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -18,8 +19,8 @@ internal class ProviderRateLimitException(
 ) : java.io.IOException(message)
 
 internal object ProviderHttpClient {
-    const val APP_USER_AGENT =
-        "MusicLi/1.0 (https://github.com/dr-liki/MusicLi)"
+    val APP_USER_AGENT: String
+        get() = "MusicLi/${BuildConfig.VERSION_NAME} (https://github.com/dr-liki/MusicLi)"
 
     fun parseRetryAfterMs(retryAfterHeader: String?): Long? {
         val trimmed = retryAfterHeader?.trim()?.takeIf { it.isNotEmpty() } ?: return null

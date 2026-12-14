@@ -1,5 +1,7 @@
 package com.drliki.MusicLi.data.network.lyrics.providers
 
+import com.drliki.MusicLi.data.model.Lyrics
+
 enum class LyricsProviderId(
     val displayName: String,
     val supportsSynced: Boolean,
@@ -28,12 +30,12 @@ enum class LyricsProviderId(
         capabilitiesLabel = "Word Sync · LRC",
         attributionUrl = "https://lrc.red"
     ),
-    PAXSENIX(
-        displayName = "Paxsenix",
+    LASTWAVE(
+        displayName = "Lastwave Lyrics",
         supportsSynced = true,
         supportsWordSync = true,
-        capabilitiesLabel = "Word Sync · Apple Music",
-        attributionUrl = "https://lyrics.paxsenix.org"
+        capabilitiesLabel = "Word Sync · Line Sync",
+        attributionUrl = "https://clashgram.org"
     ),
     KUGOU(
         displayName = "KuGou",
@@ -71,9 +73,9 @@ enum class LyricsProviderId(
     companion object {
         val DEFAULT_ORDER: List<LyricsProviderId> = listOf(
             LRCLIB,
+            LASTWAVE,
             BETTER_LYRICS,
             LRC_RED,
-            PAXSENIX,
             KUGOU,
             JIOSAAVN,
             YOUTUBE,
@@ -83,8 +85,10 @@ enum class LyricsProviderId(
 
         val DEFAULT_ENABLED: Set<LyricsProviderId> = entries.toSet()
 
-        fun fromNameOrNull(name: String?): LyricsProviderId? =
-            entries.firstOrNull { it.name == name }
+        fun fromNameOrNull(name: String?): LyricsProviderId? = when (name) {
+            "PAXSENIX" -> LASTWAVE
+            else -> entries.firstOrNull { it.name == name }
+        }
 
         fun parseOrder(raw: String?): List<LyricsProviderId> {
             val parsed = raw.orEmpty()
@@ -126,6 +130,8 @@ data class LyricsProviderCandidate(
     val hasSyncedContent: Boolean,
     val hasWordSync: Boolean = false,
     val attributionUrl: String? = providerId.attributionUrl,
+    val isMetadataVerified: Boolean = true,
+    val preParsedLyrics: Lyrics? = null,
 ) {
     val compositeId: String get() = "${providerId.name}:$externalId"
 }

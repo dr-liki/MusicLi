@@ -387,9 +387,20 @@ private fun DrawScope.drawSungPortion(
         startX = if (litTowardsLeft) edge.x - half else edge.x + half,
         endX = if (litTowardsLeft) edge.x + half else edge.x - half
     )
+    val siblingContinuesSameLine = syllableEnd < layout.layoutInput.text.length &&
+        layout.getLineForOffset(syllableEnd) == edge.line
     clipLine(layout, edge.line) {
         // Without an explicit alpha the brush takes the dim base text's alpha.
-        drawText(layout, brush = brush, alpha = 1f)
+        if (siblingContinuesSameLine) {
+            clipBetween(
+                left = if (litTowardsLeft) Float.NEGATIVE_INFINITY else span.toX,
+                right = if (litTowardsLeft) span.toX else Float.POSITIVE_INFINITY
+            ) {
+                drawText(layout, brush = brush, alpha = 1f)
+            }
+        } else {
+            drawText(layout, brush = brush, alpha = 1f)
+        }
     }
 }
 

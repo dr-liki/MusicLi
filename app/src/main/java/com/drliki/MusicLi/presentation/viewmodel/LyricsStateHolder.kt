@@ -2,7 +2,6 @@ package com.drliki.MusicLi.presentation.viewmodel
 
 import com.drliki.MusicLi.R
 import com.drliki.MusicLi.data.media.AudioMetadataReader
-import com.drliki.MusicLi.data.media.CoverArtUpdate
 import com.drliki.MusicLi.data.media.MetadataEditError
 import com.drliki.MusicLi.data.media.SongMetadataEditor
 import com.drliki.MusicLi.data.model.Lyrics
@@ -228,10 +227,7 @@ class LyricsStateHolder @Inject constructor(
                             val lyrics = parsed.copy(areFromRemote = false)
                             _searchUiState.value = LyricsSearchUiState.Success(lyrics)
 
-                            val songId = song.id.toLongOrNull()
-                            if (songId != null) {
-                                musicRepository.updateLyrics(songId, rawLyrics)
-                            }
+                            musicRepository.updateLyrics(song.id, rawLyrics)
 
                             _songUpdates.emit(song.copy(lyrics = rawLyrics) to lyrics)
                             _messageEvents.emit(contextHelper(messageResId))
@@ -319,17 +315,20 @@ class LyricsStateHolder @Inject constructor(
      */
     fun acceptLyricsSearchResult(result: LyricsSearchResult, currentSong: Song) {
         scope?.launch {
-            _searchUiState.value = LyricsSearchUiState.Success(result.lyrics)
+            val attributedLyrics = result.lyrics.copy(
+                providerId = result.providerId.name,
+                providerLabel = result.providerLabel,
+                attributionUrl = result.attributionUrl
+            )
+            _searchUiState.value = LyricsSearchUiState.Success(attributedLyrics)
 
-            currentSong.id.toLongOrNull()?.let { songId ->
-                musicRepository.updateLyrics(songId, result.rawLyrics)
-            }
+            musicRepository.saveRemoteLyricsSelection(currentSong.id, result)
 
             updateAdjacentLrcIfWritable(currentSong, result.rawLyrics)
             val refreshedAlbumArtUri = persistLyricsToFileMetadataIfPossible(currentSong, result.rawLyrics)
             val updatedSong = currentSong.withPersistedLyrics(result.rawLyrics, refreshedAlbumArtUri)
 
-            _songUpdates.emit(updatedSong to result.lyrics)
+            _songUpdates.emit(updatedSong to attributedLyrics)
         }
     }
 
@@ -337,13 +336,17 @@ class LyricsStateHolder @Inject constructor(
      * Import from file.
      */
     fun importLyricsFromFile(songId: Long, validatedImport: ValidatedLyricsImport, currentSong: Song?) {
+        importLyricsFromFile(songId.toString(), validatedImport, currentSong)
+    }
+
+    fun importLyricsFromFile(songId: String, validatedImport: ValidatedLyricsImport, currentSong: Song?) {
         scope?.launch {
             val sanitizedContent = validatedImport.sanitizedContent
             val parsedLyrics = validatedImport.parsedLyrics
 
             musicRepository.updateLyrics(songId, sanitizedContent)
 
-            if (currentSong != null && currentSong.id.toLongOrNull() == songId) {
+            if (currentSong != null && currentSong.id == songId) {
                 updateAdjacentLrcIfWritable(currentSong, sanitizedContent)
                 val refreshedAlbumArtUri = persistLyricsToFileMetadataIfPossible(currentSong, sanitizedContent)
                 val updatedSong = currentSong.withPersistedLyrics(sanitizedContent, refreshedAlbumArtUri)
@@ -355,10 +358,14 @@ class LyricsStateHolder @Inject constructor(
     }
 
     fun resetLyrics(songId: Long) {
+        resetLyrics(songId.toString())
+    }
+
+    fun resetLyrics(songId: String) {
         resetSearchState()
         scope?.launch {
             musicRepository.resetLyrics(songId)
-            _songUpdates.emit(Song.emptySong().copy(id = songId.toString()) to null)
+            _songUpdates.emit(Song.emptySong().copy(id = songId) to null)
         }
     }
 
@@ -452,17 +459,6 @@ class LyricsStateHolder @Inject constructor(
         if (normalizedLyrics.isBlank()) return null
 
         return withContext(Dispatchers.IO) {
-            val existingArtwork = runCatching {
-                AudioMetadataReader.read(File(song.path))?.artwork
-            }.getOrNull()
-
-            val coverArtUpdate = existingArtwork?.let { artwork ->
-                CoverArtUpdate(
-                    bytes = artwork.bytes,
-                    mimeType = artwork.mimeType ?: "image/jpeg"
-                )
-            }
-
             val result = runCatching {
                 songMetadataEditor.editSongMetadata(
                     songId = songId,
@@ -473,7 +469,7 @@ class LyricsStateHolder @Inject constructor(
                     newLyrics = normalizedLyrics,
                     newTrackNumber = song.trackNumber,
                     newDiscNumber = song.discNumber,
-                    coverArtUpdate = coverArtUpdate
+                    coverArtUpdate = null
                 )
             }.getOrNull() ?: return@withContext null
 

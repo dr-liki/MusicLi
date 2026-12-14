@@ -43,13 +43,16 @@ import com.drliki.MusicLi.presentation.components.MusicLiDialog
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.SmartDisplay
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.CloudQueue
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.HighQuality
+import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.Tune
+import com.drliki.MusicLi.data.preferences.PipAutoEnterMode
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -358,6 +361,56 @@ fun AccountsScreen(
                             },
                             enabled = settingsUiState.syncedVideoEnabled,
                             modifier = Modifier.settingHighlight("item_playback_default_video_quality", highlightKey)
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        ThemeSelectorItem(
+                            label = stringResource(R.string.setcat_pip_auto_enter_label),
+                            description = stringResource(R.string.setcat_pip_auto_enter_desc),
+                            options = linkedMapOf(
+                                PipAutoEnterMode.VIDEO_ONLY.storageKey to
+                                    stringResource(R.string.setcat_pip_mode_video_only),
+                                PipAutoEnterMode.VIDEO_AND_ART.storageKey to
+                                    stringResource(R.string.setcat_pip_mode_video_and_art),
+                                PipAutoEnterMode.MANUAL_ONLY.storageKey to
+                                    stringResource(R.string.setcat_pip_mode_manual_only),
+                            ),
+                            optionDescriptions = mapOf(
+                                PipAutoEnterMode.VIDEO_ONLY.storageKey to
+                                    stringResource(R.string.setcat_pip_mode_video_only_desc),
+                                PipAutoEnterMode.VIDEO_AND_ART.storageKey to
+                                    stringResource(R.string.setcat_pip_mode_video_and_art_desc),
+                                PipAutoEnterMode.MANUAL_ONLY.storageKey to
+                                    stringResource(R.string.setcat_pip_mode_manual_only_desc),
+                            ),
+                            selectedKey = settingsUiState.pipAutoEnterMode.storageKey,
+                            onSelectionChanged = { key ->
+                                settingsViewModel.setPipAutoEnterMode(
+                                    PipAutoEnterMode.fromStorageKey(key)
+                                )
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    Icons.Filled.PictureInPictureAlt,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.secondary
+                                )
+                            },
+                            modifier = Modifier.settingHighlight("item_playback_pip_auto_enter_mode", highlightKey)
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        SwitchSettingItem(
+                            title = stringResource(R.string.setcat_pip_show_lyrics_title),
+                            subtitle = stringResource(R.string.setcat_pip_show_lyrics_subtitle),
+                            checked = settingsUiState.pipShowLyrics,
+                            onCheckedChange = settingsViewModel::setPipShowLyrics,
+                            leadingIcon = {
+                                Icon(
+                                    Icons.Rounded.Subtitles,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.secondary
+                                )
+                            },
+                            modifier = Modifier.settingHighlight("item_playback_pip_show_lyrics", highlightKey)
                         )
                     }
                 }

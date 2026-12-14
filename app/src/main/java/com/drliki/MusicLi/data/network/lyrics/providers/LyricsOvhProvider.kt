@@ -47,6 +47,7 @@ class LyricsOvhProvider @Inject constructor(
                 rawLyrics = lyrics,
                 hasSyncedContent = false,
                 hasWordSync = false,
+                isMetadataVerified = false,
             )
         )
     }

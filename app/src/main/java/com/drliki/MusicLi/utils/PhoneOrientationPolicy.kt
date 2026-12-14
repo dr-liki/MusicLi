@@ -18,7 +18,16 @@ object PhoneOrientationPolicy : Application.ActivityLifecycleCallbacks {
     @Volatile
     private var allowFullscreenLandscape: Boolean = false
 
+    fun isLargeScreen(activity: Activity?): Boolean {
+        val sw = activity?.resources?.configuration?.smallestScreenWidthDp ?: return false
+        return sw >= LargeScreenSmallestWidthDp
+    }
+
     fun setFullscreenLandscapeOverride(activity: Activity?, enabled: Boolean) {
+        if (isLargeScreen(activity)) {
+            allowFullscreenLandscape = false
+            return
+        }
         allowFullscreenLandscape = enabled
         if (!enabled && activity != null) {
             apply(activity)
@@ -27,8 +36,8 @@ object PhoneOrientationPolicy : Application.ActivityLifecycleCallbacks {
 
     @SuppressLint("SourceLockedOrientationActivity")
     fun apply(activity: Activity) {
-        if (allowFullscreenLandscape) return
-        val isPhone = activity.resources.configuration.smallestScreenWidthDp < LargeScreenSmallestWidthDp
+        if (allowFullscreenLandscape && !isLargeScreen(activity)) return
+        val isPhone = !isLargeScreen(activity)
         val orientation = if (isPhone) {
             ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         } else {

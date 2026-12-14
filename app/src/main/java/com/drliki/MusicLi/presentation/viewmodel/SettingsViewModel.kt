@@ -24,6 +24,7 @@ import com.drliki.MusicLi.data.preferences.CarouselStyle
 import com.drliki.MusicLi.data.preferences.DiscoverGradientColorMode
 import com.drliki.MusicLi.data.preferences.DiscoverGradientStrength
 import com.drliki.MusicLi.data.preferences.GenreCardStyle
+import com.drliki.MusicLi.data.preferences.PipAutoEnterMode
 import com.drliki.MusicLi.data.preferences.PlayNextMode
 import com.drliki.MusicLi.data.preferences.ScrollingTextScope
 import com.drliki.MusicLi.data.preferences.ScrollingTextSpeed
@@ -125,7 +126,7 @@ data class SettingsUiState(
     val immersiveLyricsTimeout: Long = 4000L,
     val useAnimatedLyrics: Boolean = false,
     val animatedLyricsBlurEnabled: Boolean = true,
-    val animatedLyricsBlurStrength: Float = 2.5f,
+    val animatedLyricsBlurStrength: Float = 2.0f,
     val lyricsFontSizeSp: Float = DEFAULT_LYRICS_FONT_SIZE_SP,
     val lyricsWordHighlightStyle: LyricsWordHighlightStyle = LyricsWordHighlightStyle.DEFAULT,
     val lyricsDuetLayoutEnabled: Boolean = DEFAULT_LYRICS_DUET_LAYOUT_ENABLED,
@@ -166,6 +167,8 @@ data class SettingsUiState(
     val replayGainUseAlbumGain: Boolean = false,
     val syncedVideoEnabled: Boolean = true,
     val preferredVideoQuality: Int = 720,
+    val pipAutoEnterMode: PipAutoEnterMode = PipAutoEnterMode.default,
+    val pipShowLyrics: Boolean = true,
     val showHomePlayQueue: Boolean = true,
     val showHomeResumeQueues: Boolean = true,
     val multiQueueLruCap: Int = 25,
@@ -199,6 +202,7 @@ data class SettingsUiState(
     val lyricsRomanizationStyle: com.drliki.MusicLi.utils.romanize.RomanizationStyle =
         com.drliki.MusicLi.utils.romanize.RomanizationStyle.SING_ALONG,
     val lyricsRomanizedFirst: Boolean = false,
+    val nowPlayingMiniLyricsEnabled: Boolean = true,
     val playerBackgroundBlurEnabled: Boolean = false,
     val playerBackgroundBlurRadius: Float = 28f,
     val lyricsSheetBackdropBlurEnabled: Boolean = true,
@@ -832,6 +836,18 @@ class SettingsViewModel @Inject constructor(
         }
 
         viewModelScope.launch {
+            userPreferencesRepository.pipAutoEnterModeFlow.collect { mode ->
+                _uiState.update { it.copy(pipAutoEnterMode = mode) }
+            }
+        }
+
+        viewModelScope.launch {
+            userPreferencesRepository.pipShowLyricsFlow.collect { enabled ->
+                _uiState.update { it.copy(pipShowLyrics = enabled) }
+            }
+        }
+
+        viewModelScope.launch {
             userPreferencesRepository.exploreApiBaseUrlFlow.collect { url ->
                 _uiState.update { it.copy(exploreApiBaseUrl = url) }
             }
@@ -937,6 +953,12 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             userPreferencesRepository.lyricsRomanizedFirstFlow.collect { enabled ->
                 _uiState.update { it.copy(lyricsRomanizedFirst = enabled) }
+            }
+        }
+
+        viewModelScope.launch {
+            userPreferencesRepository.nowPlayingMiniLyricsEnabledFlow.collect { enabled ->
+                _uiState.update { it.copy(nowPlayingMiniLyricsEnabled = enabled) }
             }
         }
     }
@@ -1680,6 +1702,24 @@ class SettingsViewModel @Inject constructor(
     fun setLyricsRomanizedFirst(enabled: Boolean) {
         viewModelScope.launch {
             userPreferencesRepository.setLyricsRomanizedFirst(enabled)
+        }
+    }
+
+    fun setNowPlayingMiniLyricsEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            userPreferencesRepository.setNowPlayingMiniLyricsEnabled(enabled)
+        }
+    }
+
+    fun setPipAutoEnterMode(mode: PipAutoEnterMode) {
+        viewModelScope.launch {
+            userPreferencesRepository.setPipAutoEnterMode(mode)
+        }
+    }
+
+    fun setPipShowLyrics(enabled: Boolean) {
+        viewModelScope.launch {
+            userPreferencesRepository.setPipShowLyrics(enabled)
         }
     }
 

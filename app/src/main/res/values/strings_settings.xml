@@ -259,7 +259,19 @@
     <string name="video_search_button">Search</string>
     <string name="video_rotate_screen">Rotate screen</string>
     <string name="video_refreshing_stream">Refreshing stream…</string>
+    <string name="video_loading_official">Loading official video…</string>
     <string name="video_song_duration_label">Song: %1$s</string>
+    <string name="video_pick_subtitle">Pick the correct video for %1$s. Your selection will be remembered for this song.</string>
+    <string name="video_reset_selection">Reset</string>
+    <string name="video_invalid_link">Enter a valid YouTube link or 11-character video ID.</string>
+    <string name="video_fullscreen_cd">Fullscreen</string>
+    <string name="video_close_cd">Close video</string>
+    <string name="video_replay_10_cd">Replay 10 seconds</string>
+    <string name="video_forward_10_cd">Forward 10 seconds</string>
+    <string name="video_portrait_expand">9:16</string>
+    <string name="video_portrait_expand_cd">Expand video to background</string>
+    <string name="video_portrait_collapse_cd">Collapse background video</string>
+    <string name="video_pip_cd">Picture-in-Picture</string>
     <string name="home_play_queue_title">Play queue</string>
     <string name="home_play_queue_open">OPEN</string>
     <string name="home_play_queue_remove_cd">Remove from play queue</string>
@@ -639,4 +651,23 @@
     <string name="action_discover_next_sequential">Queue</string>
     <string name="toast_queued_sequential_single">Queued sequentially (#%1$d)</string>
     <string name="toast_queued_sequential_plural">%1$d tracks queued sequentially</string>
+
+    <!-- Now Playing Mini Lyrics & Picture-in-Picture (v1.7.0) -->
+    <string name="lyrics_now_playing_mini_title">Mini lyrics on Now Playing</string>
+    <string name="lyrics_now_playing_mini_subtitle">Show live synced lines directly above the song title and tap to open full lyrics</string>
+    <string name="player_mini_lyrics_open_cd">Open full lyrics</string>
+    <string name="setcat_pip_auto_enter_label">Picture-in-Picture mode</string>
+    <string name="setcat_pip_auto_enter_desc">Choose when leaving the app minimizes playback into a floating mini window</string>
+    <string name="setcat_pip_mode_video_only">Video only</string>
+    <string name="setcat_pip_mode_video_only_desc">Auto-enter PiP only while a synced music video is active</string>
+    <string name="setcat_pip_mode_video_and_art">Video &amp; Album Art</string>
+    <string name="setcat_pip_mode_video_and_art_desc">Auto-enter PiP while playing video or audio with crisp album artwork</string>
+    <string name="setcat_pip_mode_manual_only">Manual only</string>
+    <string name="setcat_pip_mode_manual_only_desc">Enter PiP only when you tap the Picture-in-Picture button</string>
+    <string name="setcat_pip_show_lyrics_title">Synced lyrics in PiP</string>
+    <string name="setcat_pip_show_lyrics_subtitle">Show a subtle synced lyric line along the bottom of the PiP window</string>
+    <string name="pip_action_previous">Previous track</string>
+    <string name="pip_action_play">Play</string>
+    <string name="pip_action_pause">Pause</string>
+    <string name="pip_action_next">Next track</string>
 </resources>

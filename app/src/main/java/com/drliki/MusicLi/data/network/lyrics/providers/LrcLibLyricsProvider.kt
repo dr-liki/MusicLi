@@ -50,16 +50,9 @@ class LrcLibLyricsProvider @Inject constructor(
         if (cleanTitle.isBlank()) return emptyList()
 
         val responses = coroutineScope {
-            val queries = buildList<suspend () -> Array<LrcLibResponse>?> {
-                if (!cleanArtist.isNullOrBlank()) {
-                    add {
-                        runLrcLibCall {
-                            lrcLibApiService.searchLyrics(
-                                query = "$cleanTitle $cleanArtist",
-                                artistName = cleanArtist
-                            )
-                        }
-                    }
+            if (!cleanArtist.isNullOrBlank()) {
+                val durationSec = durationMs?.let { (it / 1000).toInt() }?.takeIf { it > 0 }
+                val primaryCalls = buildList<suspend () -> Array<LrcLibResponse>?> {
                     add {
                         runLrcLibCall {
                             lrcLibApiService.searchLyrics(
@@ -68,7 +61,6 @@ class LrcLibLyricsProvider @Inject constructor(
                             )
                         }
                     }
-                    val durationSec = durationMs?.let { (it / 1000).toInt() }?.takeIf { it > 0 }
                     if (durationSec != null) {
                         add {
                             runLrcLibCall {
@@ -82,22 +74,27 @@ class LrcLibLyricsProvider @Inject constructor(
                         }
                     }
                 }
-                add {
+                val primary = primaryCalls.map { block -> async { block() } }
+                    .awaitAll()
+                    .flatMap { it?.toList().orEmpty() }
+                    .distinctBy { it.id }
+                if (primary.isNotEmpty()) {
+                    primary
+                } else {
                     runLrcLibCall {
-                        lrcLibApiService.searchLyrics(trackName = cleanTitle)
-                    }
+                        lrcLibApiService.searchLyrics(query = "$cleanTitle $cleanArtist")
+                    }?.toList().orEmpty().distinctBy { it.id }
                 }
-                add {
+            } else {
+                val titleResponses = runLrcLibCall {
+                    lrcLibApiService.searchLyrics(trackName = cleanTitle)
+                }?.toList().orEmpty()
+                titleResponses.ifEmpty {
                     runLrcLibCall {
                         lrcLibApiService.searchLyrics(query = cleanTitle)
-                    }
-                }
+                    }?.toList().orEmpty()
+                }.distinctBy { it.id }
             }
-
-            queries.map { block -> async { block() } }
-                .awaitAll()
-                .flatMap { it?.toList().orEmpty() }
-                .distinctBy { it.id }
         }
 
         return responses.mapNotNull { r ->

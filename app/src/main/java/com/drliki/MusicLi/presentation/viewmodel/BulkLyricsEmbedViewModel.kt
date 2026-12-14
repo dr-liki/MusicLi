@@ -143,6 +143,7 @@ class BulkLyricsEmbedViewModel @Inject constructor(
         viewModelScope.launch {
             pendingStartAfterPermission = false
             pendingResumeAfterPermission = false
+            pendingRetryAfterPermission = false
             _pendingPermissionBatch.value = null
             bulkLyricsEmbedManager.stopAndReset()
         }

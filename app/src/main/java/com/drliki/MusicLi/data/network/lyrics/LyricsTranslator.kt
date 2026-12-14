@@ -1,14 +1,17 @@
 package com.drliki.MusicLi.data.network.lyrics
 
+import com.drliki.MusicLi.BuildConfig
 import com.drliki.MusicLi.data.model.Lyrics
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
+import java.io.IOException
+import java.util.Collections
 import java.util.Locale
-import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -16,11 +19,22 @@ import javax.inject.Singleton
 class LyricsTranslator @Inject constructor(
     private val okHttpClient: OkHttpClient,
 ) {
-    private val cache = ConcurrentHashMap<String, Lyrics>()
+    private val cache: MutableMap<String, Lyrics> = Collections.synchronizedMap(
+        object : LinkedHashMap<String, Lyrics>(64, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Lyrics>?): Boolean =
+                size > MAX_TRANSLATION_CACHE_ENTRIES
+        }
+    )
 
     fun clearCacheForSong(songId: String) {
         val prefix = "$songId|"
-        cache.keys.filter { it.startsWith(prefix) }.forEach { cache.remove(it) }
+        synchronized(cache) {
+            cache.keys.removeAll { it.startsWith(prefix) }
+        }
+    }
+
+    fun clearAll() {
+        cache.clear()
     }
 
     fun resolvedLanguageTag(targetSetting: String): String {
@@ -37,10 +51,10 @@ class LyricsTranslator @Inject constructor(
         lyrics: Lyrics,
         targetLanguageSetting: String,
     ): Result<Lyrics> = withContext(Dispatchers.IO) {
-        runCatching {
+        try {
             val targetLang = resolvedLanguageTag(targetLanguageSetting)
             val cacheKey = "$songId|$targetLang"
-            cache[cacheKey]?.let { return@runCatching it }
+            cache[cacheKey]?.let { return@withContext Result.success(it) }
 
             val synced = lyrics.synced
             val plain = lyrics.plain
@@ -58,11 +72,17 @@ class LyricsTranslator @Inject constructor(
                     synced
                 }
                 val updatedTranslations = if (!plain.isNullOrEmpty()) {
-                    val translated = translateLineBatch(plain, targetLang)
-                    plain.mapIndexed { idx, original ->
-                        translated.getOrNull(idx)?.takeIf {
-                            it.isNotBlank() && !it.equals(original, ignoreCase = true)
-                        } ?: lyrics.plainTranslations?.getOrNull(idx)
+                    if (!updatedSynced.isNullOrEmpty() && plain.size == updatedSynced.size) {
+                        updatedSynced.mapIndexed { idx, line ->
+                            line.translation ?: lyrics.plainTranslations?.getOrNull(idx)
+                        }
+                    } else {
+                        val translated = translateLineBatch(plain, targetLang)
+                        plain.mapIndexed { idx, original ->
+                            translated.getOrNull(idx)?.takeIf {
+                                it.isNotBlank() && !it.equals(original, ignoreCase = true)
+                            } ?: lyrics.plainTranslations?.getOrNull(idx)
+                        }
                     }
                 } else {
                     lyrics.plainTranslations
@@ -72,10 +92,14 @@ class LyricsTranslator @Inject constructor(
                     plainTranslations = updatedTranslations
                 )
                 cache[cacheKey] = result
-                return@runCatching result
+                return@withContext Result.success(result)
             }
 
-            throw IllegalStateException("No lyric lines available to translate")
+            Result.failure(IllegalStateException("No lyric lines available to translate"))
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (t: Throwable) {
+            Result.failure(t)
         }
     }
 
@@ -99,7 +123,7 @@ class LyricsTranslator @Inject constructor(
                 cursor++
             }
             val joined = batchIndices.joinToString("\n") { lines[it].replace('\n', ' ') }
-            val translatedText = requestTranslation(joined, targetLang)
+            val translatedText = requestTranslationWithRetry(joined, targetLang)
             val split = translatedText.split('\n').map(String::trim)
             if (split.size == batchIndices.size) {
                 batchIndices.forEachIndexed { offset, lineIdx ->
@@ -108,12 +132,30 @@ class LyricsTranslator @Inject constructor(
             } else {
                 batchIndices.forEach { lineIdx ->
                     results[lineIdx] = runCatching {
-                        requestTranslation(lines[lineIdx], targetLang).trim()
-                    }.getOrNull()
+                        requestTranslationWithRetry(lines[lineIdx], targetLang).trim()
+                    }.getOrElse { err ->
+                        if (err is CancellationException) throw err
+                        null
+                    }
                 }
             }
         }
         return results
+    }
+
+    private fun requestTranslationWithRetry(text: String, targetLang: String): String {
+        var lastError: Throwable? = null
+        repeat(2) { attempt ->
+            try {
+                return requestTranslation(text, targetLang)
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (io: IOException) {
+                lastError = io
+                if (attempt == 0) Thread.sleep(250L)
+            }
+        }
+        throw lastError ?: IOException("Translation request failed")
     }
 
     private fun requestTranslation(text: String, targetLang: String): String {
@@ -127,13 +169,13 @@ class LyricsTranslator @Inject constructor(
 
         val request = Request.Builder()
             .url(url)
-            .header("User-Agent", "MusicLi/1.0")
+            .header("User-Agent", "MusicLi/${BuildConfig.VERSION_NAME} (https://github.com/dr-liki/MusicLi)")
             .get()
             .build()
 
         okHttpClient.newCall(request).execute().use { response ->
             if (!response.isSuccessful) {
-                throw IllegalStateException("Translation HTTP ${response.code}")
+                throw IOException("Translation HTTP ${response.code}")
             }
             val body = response.body.string()
             return parseTranslationJson(body)
@@ -141,6 +183,8 @@ class LyricsTranslator @Inject constructor(
     }
 
     companion object {
+        private const val MAX_TRANSLATION_CACHE_ENTRIES = 64
+
         internal fun parseTranslationJson(body: String): String {
             val outer = JSONArray(body)
             val sentences = outer.optJSONArray(0) ?: return ""

@@ -62,7 +62,10 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.media3.common.util.UnstableApi
+import com.drliki.MusicLi.presentation.video.SyncedBackgroundVideoLayer
+import com.drliki.MusicLi.presentation.video.SyncedVideoViewModel
 import androidx.lifecycle.Lifecycle
 import com.drliki.MusicLi.R
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -183,6 +186,19 @@ fun UnifiedPlayerSheetV2(
     val positionToDisplayProvider = remember(currentPositionState) {
         { currentPositionState.value }
     }
+
+    val syncedVideoViewModel: SyncedVideoViewModel = hiltViewModel()
+    val syncedVideoEnabled by playerViewModel.syncedVideoEnabled.collectAsStateWithLifecycle()
+    val isSyncedVideoActive by syncedVideoViewModel.isVideoActive.collectAsStateWithLifecycle()
+    val isPortraitBackgroundVideo by syncedVideoViewModel.isPortraitBackground.collectAsStateWithLifecycle()
+    val isVideoFullscreen by syncedVideoViewModel.isFullscreen.collectAsStateWithLifecycle()
+    val effectivePlaybackSpeed by playerViewModel.effectivePlaybackSpeed.collectAsStateWithLifecycle()
+    val isRemotePlaybackActive by playerViewModel.isRemotePlaybackActive.collectAsStateWithLifecycle()
+    val isPortraitVideoBackdropActive = syncedVideoEnabled &&
+        isSyncedVideoActive &&
+        isPortraitBackgroundVideo &&
+        !isVideoFullscreen &&
+        playerViewModel.playerContentExpansionFraction.value > 0.02f
 
     val isFavorite by playerViewModel.isCurrentSongFavorite.collectAsStateWithLifecycle()
 
@@ -794,7 +810,20 @@ fun UnifiedPlayerSheetV2(
                             }
                     ) {
                         val artModel = infrequentPlayerState.currentSong?.albumArtUriString
-                        if (playerBlurEnabled &&
+                        if (isPortraitVideoBackdropActive) {
+                            SyncedBackgroundVideoLayer(
+                                viewModel = syncedVideoViewModel,
+                                currentPositionProvider = positionToDisplayProvider,
+                                isPlayingProvider = { infrequentPlayerState.isPlaying },
+                                effectivePlaybackSpeed = effectivePlaybackSpeed,
+                                isRemotePlaybackActive = isRemotePlaybackActive,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .graphicsLayer {
+                                        alpha = playerContentExpansionFraction.value.coerceIn(0f, 1f)
+                                    }
+                            )
+                        } else if (playerBlurEnabled &&
                             Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
                             !artModel.isNullOrBlank() &&
                             playerContentExpansionFraction.value > 0.02f

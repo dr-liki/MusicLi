@@ -56,9 +56,9 @@ class MultiProviderLyricsOrchestrator(
     @Inject
     constructor(
         lrcLibLyricsProvider: LrcLibLyricsProvider,
+        lastWaveLyricsProvider: LastWaveLyricsProvider,
         betterLyricsProvider: BetterLyricsProvider,
         lrcRedProvider: LrcRedProvider,
-        paxsenixLyricsProvider: PaxsenixLyricsProvider,
         kuGouLyricsProvider: KuGouLyricsProvider,
         jioSaavnLyricsProvider: JioSaavnLyricsProvider,
         youTubeLyricsProvider: YouTubeLyricsProvider,
@@ -68,9 +68,9 @@ class MultiProviderLyricsOrchestrator(
     ) : this(
         providersById = listOf(
             lrcLibLyricsProvider,
+            lastWaveLyricsProvider,
             betterLyricsProvider,
             lrcRedProvider,
-            paxsenixLyricsProvider,
             kuGouLyricsProvider,
             jioSaavnLyricsProvider,
             youTubeLyricsProvider,
@@ -86,7 +86,18 @@ class MultiProviderLyricsOrchestrator(
     companion object {
         private const val TAG = "MultiLyricsOrchestrator"
         private const val DEFAULT_PROVIDER_TIMEOUT_MS = 4_500L
+        private const val SLOW_PROVIDER_TIMEOUT_MS = 6_500L
         private const val DEFAULT_SYNCED_GRACE_WINDOW_MS = 1_200L
+    }
+
+    private fun timeoutForProvider(providerId: LyricsProviderId): Long {
+        if (perProviderTimeoutMs != DEFAULT_PROVIDER_TIMEOUT_MS) return perProviderTimeoutMs
+        return when (providerId) {
+            LyricsProviderId.KUGOU,
+            LyricsProviderId.LRC_RED,
+            LyricsProviderId.YOUTUBE -> SLOW_PROVIDER_TIMEOUT_MS
+            else -> perProviderTimeoutMs
+        }
     }
 
     private val ewmaLatencyMs = ConcurrentHashMap<LyricsProviderId, Long>()
@@ -218,7 +229,7 @@ class MultiProviderLyricsOrchestrator(
             providersTried += provider.id
             val startedAt = System.currentTimeMillis()
             val candidates = try {
-                val result = withTimeoutOrNull(perProviderTimeoutMs) {
+                val result = withTimeoutOrNull(timeoutForProvider(provider.id)) {
                     provider.search(song.title, song.displayArtist, song.album, song.duration)
                 }
                 if (result == null) {
@@ -370,7 +381,7 @@ class MultiProviderLyricsOrchestrator(
     ): List<LyricsProviderCandidate> = supervisorScope {
         val results = mutableListOf<LyricsProviderCandidate>()
         val channel = Channel<List<LyricsProviderCandidate>>(capacity = providers.size)
-        providers.forEach { provider ->
+        val jobs = providers.map { provider ->
             launch {
                 val startedAt = System.currentTimeMillis()
                 val found = runSafely(provider) {
@@ -380,11 +391,15 @@ class MultiProviderLyricsOrchestrator(
                 channel.trySend(found)
             }
         }
-        repeat(providers.size) {
-            results += channel.receive()
+        try {
+            repeat(providers.size) {
+                results += channel.receive()
+            }
+            results
+        } finally {
+            jobs.forEach { it.cancel() }
+            channel.close()
         }
-        channel.close()
-        results
     }
 
     private suspend fun runSafely(
@@ -392,7 +407,7 @@ class MultiProviderLyricsOrchestrator(
         block: suspend () -> List<LyricsProviderCandidate>,
     ): List<LyricsProviderCandidate> {
         return try {
-            withTimeoutOrNull(perProviderTimeoutMs) { block() }.orEmpty()
+            withTimeoutOrNull(timeoutForProvider(provider.id)) { block() }.orEmpty()
         } catch (ce: CancellationException) {
             throw ce
         } catch (t: Throwable) {
@@ -407,7 +422,14 @@ class MultiProviderLyricsOrchestrator(
     }
 
     private fun toSearchResult(candidate: LyricsProviderCandidate, score: Int): LyricsSearchResult? {
-        val parsed = LyricsUtils.parseLyrics(candidate.rawLyrics).copy(areFromRemote = true)
+        val parsedBase = candidate.preParsedLyrics
+            ?: LyricsUtils.parseLyrics(candidate.rawLyrics)
+        val parsed = parsedBase.copy(
+            areFromRemote = true,
+            providerId = candidate.providerId.name,
+            providerLabel = candidate.providerId.displayName,
+            attributionUrl = candidate.attributionUrl ?: candidate.providerId.attributionUrl,
+        )
         if (parsed.synced.isNullOrEmpty() && parsed.plain.isNullOrEmpty()) return null
         val isSynced = candidate.hasSyncedContent && !parsed.synced.isNullOrEmpty()
         val canonicalRaw = if (candidate.rawLyrics.trimStart().startsWith("<")) {
@@ -428,7 +450,7 @@ class MultiProviderLyricsOrchestrator(
             durationSec = candidate.durationSec,
             hasSyncedContent = isSynced,
             hasWordSync = candidate.hasWordSync,
-            attributionUrl = candidate.attributionUrl,
+            attributionUrl = candidate.attributionUrl ?: candidate.providerId.attributionUrl,
             score = score,
             lyrics = parsed,
             rawLyrics = canonicalRaw,

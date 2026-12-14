@@ -51,6 +51,7 @@ class UpdateInstallReceiver : BroadcastReceiver() {
     }
 
     companion object {
-        const val ACTION_INSTALL_STATUS = "com.drliki.MusicLi.action.UPDATE_INSTALL_STATUS"
+        val ACTION_INSTALL_STATUS =
+            "${com.drliki.MusicLi.BuildConfig.APPLICATION_ID}.action.UPDATE_INSTALL_STATUS"
     }
 }

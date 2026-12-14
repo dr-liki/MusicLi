@@ -58,7 +58,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 
-private val EMBEDDED_LYRICS_KEYS = listOf("LYRICS", "SYNCEDLYRICS", "TTML", "UNSYNCEDLYRICS")
+private val EMBEDDED_LYRICS_KEYS = listOf("SYNCEDLYRICS", "SYLT", "TTML", "LYRICS", "UNSYNCEDLYRICS")
 
 private fun Lyrics.isValid(): Boolean = !synced.isNullOrEmpty() || !plain.isNullOrEmpty()
 
@@ -106,7 +106,10 @@ internal fun parseBestEmbeddedLyricsField(propertyMap: Map<String, Array<String>
 private data class LyricsData(
     val plainLyrics: String?,
     val syncedLyrics: String?,
-    val wordByWordLyrics: String? = null
+    val wordByWordLyrics: String? = null,
+    val providerId: String? = null,
+    val providerLabel: String? = null,
+    val attributionUrl: String? = null
 ) {
     fun hasLyrics(): Boolean =
         !plainLyrics.isNullOrBlank() ||
@@ -141,7 +144,8 @@ class LyricsRepositoryImpl @Inject constructor(
     private val lyricsDao: com.drliki.MusicLi.data.database.LyricsDao,
     private val okHttpClient: OkHttpClient,
     private val userPreferencesRepository: UserPreferencesRepository,
-    private val orchestrator: MultiProviderLyricsOrchestrator? = null
+    private val orchestrator: MultiProviderLyricsOrchestrator? = null,
+    private val musicDao: MusicDao? = null
 ) : LyricsRepository {
 
 
@@ -424,23 +428,34 @@ class LyricsRepositoryImpl @Inject constructor(
             }
         }
 
+        var fallbackPlain: Pair<String, Lyrics>? = null
         for ((sourceName, fetcher) in sourceFetchers) {
             try {
                 val lyrics = fetcher()
                 if (lyrics != null && lyrics.isValid()) {
-                    Timber.tag(TAG).d("Found lyrics from $sourceName for: ${song.displayArtist} - ${song.title}")
-                    
-                    lyricsCache.put(cacheKey, lyrics)
-                    
-                    if (sourceName == "API") {
-                        saveLocalLyricsJson(song, lyrics)
+                    if (!lyrics.synced.isNullOrEmpty() || sourceName == "API" || sourceName == "Inline") {
+                        Timber.tag(TAG).d("Found lyrics from $sourceName for: ${song.displayArtist} - ${song.title}")
+                        
+                        lyricsCache.put(cacheKey, lyrics)
+                        
+                        if (sourceName == "API") {
+                            saveLocalLyricsJson(song, lyrics)
+                        }
+                        
+                        return@withContext lyrics
+                    } else if (fallbackPlain == null) {
+                        fallbackPlain = sourceName to lyrics
                     }
-                    
-                    return@withContext lyrics
                 }
             } catch (e: Exception) {
                 Timber.tag(TAG).w("Error fetching from source $sourceName: ${e.message}")
             }
+        }
+
+        fallbackPlain?.let { (sourceName, lyrics) ->
+            Timber.tag(TAG).d("Found plain fallback lyrics from $sourceName for: ${song.displayArtist} - ${song.title}")
+            lyricsCache.put(cacheKey, lyrics)
+            return@withContext lyrics
         }
 
         Timber.tag(TAG).d("No lyrics found from any source for: ${song.displayArtist} - ${song.title}")
@@ -469,19 +484,29 @@ class LyricsRepositoryImpl @Inject constructor(
                 .onFailure { Timber.tag(TAG).e(it, "Multi-provider lyrics fetch failed") }
                 .getOrNull()
             if (multiMatch != null) {
+                val attributedLyrics = multiMatch.lyrics.withAttribution(
+                    providerId = multiMatch.providerId.name,
+                    providerLabel = multiMatch.providerLabel,
+                    attributionUrl = multiMatch.attributionUrl
+                )
                 try {
                     lyricsDao.insert(
                         com.drliki.MusicLi.data.database.LyricsEntity(
                             songId = song.id.toLong(),
                             content = multiMatch.rawLyrics,
-                            isSynced = !multiMatch.lyrics.synced.isNullOrEmpty(),
-                            source = "remote"
+                            isSynced = !attributedLyrics.synced.isNullOrEmpty(),
+                            source = encodeAttributionSource(
+                                prefix = "remote",
+                                providerId = attributedLyrics.providerId,
+                                providerLabel = attributedLyrics.providerLabel,
+                                attributionUrl = attributedLyrics.attributionUrl
+                            )
                         )
                     )
                 } catch (e: NumberFormatException) {
                     Timber.tag(TAG).w("Skipping DB save for non-numeric song ID: ${song.id}")
                 }
-                return@withContext multiMatch.lyrics
+                return@withContext attributedLyrics
             }
             return@withContext null
         }
@@ -576,7 +601,12 @@ class LyricsRepositoryImpl @Inject constructor(
             if (bestMatch != null) {
                 val rawLyrics = bestMatch.preferredLyricsContent()
                 if (!rawLyrics.isNullOrBlank()) {
-                    val parsedLyrics = LyricsUtils.parseLyrics(rawLyrics).copy(areFromRemote = true)
+                    val parsedLyrics = LyricsUtils.parseLyrics(rawLyrics).copy(
+                        areFromRemote = true,
+                        providerId = LyricsProviderId.LRCLIB.name,
+                        providerLabel = LyricsProviderId.LRCLIB.displayName,
+                        attributionUrl = LyricsProviderId.LRCLIB.attributionUrl
+                    )
                     if (parsedLyrics.isValid()) {
                         Timber.tag(TAG).d(
                             "LRCLIB lyrics found - Word synced: ${!bestMatch.lyricsfile.isNullOrBlank()}, " +
@@ -590,7 +620,12 @@ class LyricsRepositoryImpl @Inject constructor(
                                     songId = song.id.toLong(),
                                     content = rawLyrics,
                                     isSynced = !parsedLyrics.synced.isNullOrEmpty(),
-                                    source = "remote"
+                                    source = encodeAttributionSource(
+                                        prefix = "remote",
+                                        providerId = parsedLyrics.providerId,
+                                        providerLabel = parsedLyrics.providerLabel,
+                                        attributionUrl = parsedLyrics.attributionUrl
+                                    )
                                 )
                             )
                         } catch (e: NumberFormatException) {
@@ -887,8 +922,12 @@ class LyricsRepositoryImpl @Inject constructor(
         val raw = value.trim()
         if (raw.isEmpty()) return null
 
-        if (raw.endsWith("s")) {
-            val seconds = raw.removeSuffix("s").toDoubleOrNull() ?: return null
+        if (raw.endsWith("ms", ignoreCase = true)) {
+            val ms = raw.dropLast(2).toDoubleOrNull() ?: return null
+            return ms.toLong()
+        }
+        if (raw.endsWith("s", ignoreCase = true)) {
+            val seconds = raw.dropLast(1).toDoubleOrNull() ?: return null
             return (seconds * 1000.0).toLong()
         }
 
@@ -966,14 +1005,63 @@ class LyricsRepositoryImpl @Inject constructor(
         }
     }
 
+    private fun lyricsDirectory(): File? {
+        val baseDir = context.filesDir ?: return null
+        val path = runCatching { baseDir.path }.getOrNull()
+        if (path.isNullOrEmpty()) return null
+        return File(baseDir, "lyrics")
+    }
+
+    private fun lyricsCacheFile(songId: String): File? {
+        val dir = lyricsDirectory() ?: return null
+        val safeId = songId.replace(Regex("[^A-Za-z0-9._-]"), "_")
+        return File(dir, "$safeId.json")
+    }
+
+    private fun encodeAttributionSource(
+        prefix: String,
+        providerId: String?,
+        providerLabel: String?,
+        attributionUrl: String?
+    ): String {
+        fun cleanPart(value: String?): String = value.orEmpty().replace('|', ' ').replace('\n', ' ').trim()
+        val cleanId = cleanPart(providerId)
+        val cleanLabel = cleanPart(providerLabel)
+        val cleanUrl = cleanPart(attributionUrl)
+        return if (cleanId.isEmpty() && cleanLabel.isEmpty() && cleanUrl.isEmpty()) {
+            prefix
+        } else {
+            "$prefix|$cleanId|$cleanLabel|$cleanUrl"
+        }
+    }
+
+    private fun decodeAttributionSource(source: String?): Triple<String?, String?, String?> {
+        if (source.isNullOrBlank() || !source.contains('|')) return Triple(null, null, null)
+        val parts = source.split('|', limit = 4)
+        return Triple(
+            parts.getOrNull(1)?.takeIf { it.isNotBlank() },
+            parts.getOrNull(2)?.takeIf { it.isNotBlank() },
+            parts.getOrNull(3)?.takeIf { it.isNotBlank() }
+        )
+    }
+
+    private fun Lyrics.withAttribution(
+        providerId: String?,
+        providerLabel: String?,
+        attributionUrl: String?
+    ): Lyrics = copy(
+        providerId = providerId ?: this.providerId,
+        providerLabel = providerLabel ?: this.providerLabel,
+        attributionUrl = attributionUrl ?: this.attributionUrl
+    )
+
     /**
      * Save lyrics to JSON disk cache (matching Rhythm)
      */
     private fun saveLocalLyricsJson(song: Song, lyrics: Lyrics) {
         try {
-            val fileName = "${song.id}.json"
-            val lyricsDir = File(context.filesDir, "lyrics")
-            lyricsDir.mkdirs()
+            val file = lyricsCacheFile(song.id) ?: return
+            file.parentFile?.mkdirs()
 
             val wordByWordLyrics = lyrics.synced
                 ?.takeIf { it.hasWordTimings() }
@@ -982,10 +1070,12 @@ class LyricsRepositoryImpl @Inject constructor(
             val lyricsData = LyricsData(
                 plainLyrics = lyrics.plain?.joinToString("\n"),
                 syncedLyrics = lyrics.synced?.let { LyricsUtils.toEnhancedLrc(it, includeWordTimings = false) },
-                wordByWordLyrics = wordByWordLyrics
+                wordByWordLyrics = wordByWordLyrics,
+                providerId = lyrics.providerId,
+                providerLabel = lyrics.providerLabel,
+                attributionUrl = lyrics.attributionUrl
             )
 
-            val file = File(lyricsDir, fileName)
             val json = gson.toJson(lyricsData)
             file.writeText(json)
             Timber.tag(TAG).d("Saved lyrics to JSON cache: ${file.absolutePath}")
@@ -1004,25 +1094,35 @@ class LyricsRepositoryImpl @Inject constructor(
                 val rawLyrics = data.wordByWordLyrics ?: data.syncedLyrics ?: data.plainLyrics
                 val parsed = LyricsUtils.parseLyrics(rawLyrics)
                 if (parsed.isValid()) {
-                    val hasWordTimestamps = parsed.synced?.any { !it.words.isNullOrEmpty() } == true
+                    val attributed = parsed.withAttribution(
+                        providerId = data.providerId,
+                        providerLabel = data.providerLabel,
+                        attributionUrl = data.attributionUrl
+                    )
+                    val hasWordTimestamps = attributed.synced?.any { !it.words.isNullOrEmpty() } == true
                     if (!hasWordTimestamps && data.wordByWordLyrics.isNullOrBlank()) {
-                        val persistedContent = song.id.toLongOrNull()
-                            ?.let { lyricsDao.getLyrics(it)?.content }
-                            ?.takeIf { it.isNotBlank() }
+                        val daoEntity = song.id.toLongOrNull()?.let { lyricsDao.getLyrics(it) }
+                        val persistedContent = daoEntity?.content?.takeIf { it.isNotBlank() }
                         if (persistedContent != null) {
                             val recovered = LyricsUtils.parseLyrics(persistedContent)
                             val recoveredHasWords = recovered.synced?.any { !it.words.isNullOrEmpty() } == true
                             if (recovered.isValid() && recoveredHasWords) {
-                                saveLocalLyricsJson(song, recovered)
-                                return recovered
+                                val (daoId, daoLabel, daoUrl) = decodeAttributionSource(daoEntity.source)
+                                val recoveredAttributed = recovered.withAttribution(
+                                    providerId = data.providerId ?: daoId,
+                                    providerLabel = data.providerLabel ?: daoLabel,
+                                    attributionUrl = data.attributionUrl ?: daoUrl
+                                )
+                                saveLocalLyricsJson(song, recoveredAttributed)
+                                return recoveredAttributed
                             }
                         }
 
-                        if (looksLikeFlattenedWordByWordCache(parsed)) {
+                        if (looksLikeFlattenedWordByWordCache(attributed)) {
                             return null
                         }
                     }
-                    return parsed
+                    return attributed
                 }
             }
         } catch (e: Exception) {
@@ -1065,25 +1165,34 @@ class LyricsRepositoryImpl @Inject constructor(
 
         return@withContext try {
             val uri = song.contentUriString.toUri()
-            val tempFile = createTempFileFromUri(uri)
-            if (tempFile == null) {
-                LogUtils.w(this@LyricsRepositoryImpl, "Could not create temp file from URI: ${song.contentUriString}")
-                return@withContext null
+            val directMetadata = runCatching {
+                context.contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
+                    TagLib.getMetadata(pfd.detachFd())
+                }
+            }.getOrNull()
+
+            val propertyMap = if (directMetadata != null) {
+                directMetadata.propertyMap
+            } else {
+                val tempFile = createTempFileFromUri(uri)
+                if (tempFile == null) {
+                    LogUtils.w(this@LyricsRepositoryImpl, "Could not create temp file from URI: ${song.contentUriString}")
+                    return@withContext null
+                }
+                try {
+                    ParcelFileDescriptor.open(tempFile, ParcelFileDescriptor.MODE_READ_ONLY).use { fd ->
+                        TagLib.getMetadata(fd.detachFd())?.propertyMap
+                    }
+                } finally {
+                    tempFile.delete()
+                }
             }
 
-            try {
-                ParcelFileDescriptor.open(tempFile, ParcelFileDescriptor.MODE_READ_ONLY).use { fd ->
-                    val metadata = TagLib.getMetadata(fd.detachFd())
-                    val propertyMap = metadata?.propertyMap
-                    val parsedLyrics = parseBestEmbeddedLyricsField(propertyMap)
-                    if (parsedLyrics != null) {
-                        Timber.tag(TAG).d("===== FOUND EMBEDDED LYRICS =====")
-                    }
-                    parsedLyrics
-                }
-            } finally {
-                tempFile.delete()
+            val parsedLyrics = parseBestEmbeddedLyricsField(propertyMap)
+            if (parsedLyrics != null) {
+                Timber.tag(TAG).d("===== FOUND EMBEDDED LYRICS =====")
             }
+            parsedLyrics
         } catch (e: Exception) {
             LogUtils.e(this@LyricsRepositoryImpl, e, "Error reading lyrics from file metadata")
             null
@@ -1095,22 +1204,29 @@ class LyricsRepositoryImpl @Inject constructor(
         cacheKey: String,
         includeMemoryCache: Boolean
     ): Pair<Lyrics, String>? = withContext(Dispatchers.IO) {
+        val daoEntity = song.id.toLongOrNull()?.let { lyricsDao.getLyrics(it) }
+        val jsonData by lazy { readLyricsJsonCache(song) }
+        val (daoAttrId, daoAttrLabel, daoAttrUrl) = decodeAttributionSource(daoEntity?.source)
+
         // Builds before 0.3.0-alpha.19 "repaired" accented text such as Vietnamese into U+FFFD
         // and could save it back. Such a copy is only used when no clean one is stored.
         var damagedCopy: Pair<Lyrics, String>? = null
         fun storedCopy(rawLyrics: String): Pair<Lyrics, String>? {
             val parsed = parseStoredLyrics(rawLyrics) ?: return null
-            if (!rawLyrics.contains(REPLACEMENT_CHARACTER)) return parsed to rawLyrics
+            val attrId = daoAttrId ?: jsonData?.providerId
+            val attrLabel = daoAttrLabel ?: jsonData?.providerLabel
+            val attrUrl = daoAttrUrl ?: jsonData?.attributionUrl
+            val attributed = parsed.withAttribution(attrId, attrLabel, attrUrl)
+            if (!rawLyrics.contains(REPLACEMENT_CHARACTER)) return attributed to rawLyrics
             Timber.tag(TAG).w("Stored lyrics contain U+FFFD replacement characters; looking for a clean copy")
-            if (damagedCopy == null) damagedCopy = parsed to rawLyrics
+            if (damagedCopy == null) damagedCopy = attributed to rawLyrics
             return null
         }
 
         // Prefer an explicit user/manual selection in LyricsDao before falling back to
         // song.lyrics (which may still hold an older embedded or imported copy).
-        val manualDaoLyrics = song.id.toLongOrNull()
-            ?.let { lyricsDao.getLyrics(it) }
-            ?.takeIf { it.source == "manual" && it.content.isNotBlank() }
+        val manualDaoLyrics = daoEntity
+            ?.takeIf { (it.source == "manual" || it.source?.startsWith("manual|") == true) && it.content.isNotBlank() }
         manualDaoLyrics?.let { entity ->
             storedCopy(entity.content)?.let { return@withContext it }
         }
@@ -1122,15 +1238,14 @@ class LyricsRepositoryImpl @Inject constructor(
                 storedCopy(rawLyrics)?.let { return@withContext it }
             }
 
-        song.id.toLongOrNull()
-            ?.let { lyricsDao.getLyrics(it)?.content }
+        daoEntity?.content
             ?.trim()
             ?.takeIf { it.isNotBlank() }
             ?.let { rawLyrics ->
                 storedCopy(rawLyrics)?.let { return@withContext it }
             }
 
-        readLyricsJsonCache(song)
+        jsonData
             ?.takeIf { it.hasLyrics() }
             ?.let { data ->
                 val rawLyrics = data.wordByWordLyrics ?: data.syncedLyrics ?: data.plainLyrics
@@ -1142,7 +1257,10 @@ class LyricsRepositoryImpl @Inject constructor(
         if (includeMemoryCache) {
             lyricsCache.get(cacheKey)?.let { cached ->
                 lyricsToRawContent(cached)?.let { rawLyrics ->
-                    return@withContext cached to rawLyrics
+                    val attrId = daoAttrId ?: jsonData?.providerId
+                    val attrLabel = daoAttrLabel ?: jsonData?.providerLabel
+                    val attrUrl = daoAttrUrl ?: jsonData?.attributionUrl
+                    return@withContext cached.withAttribution(attrId, attrLabel, attrUrl) to rawLyrics
                 }
             }
         }
@@ -1198,9 +1316,12 @@ class LyricsRepositoryImpl @Inject constructor(
     }
 
     private fun readLyricsJsonCache(song: Song): LyricsData? {
-        val fileName = "${song.id}.json"
-        val file = File(context.filesDir, "lyrics/$fileName")
-        if (!file.exists()) return null
+        val dir = lyricsDirectory() ?: return null
+        val safeFile = lyricsCacheFile(song.id)
+        val file = when {
+            safeFile != null && safeFile.exists() -> safeFile
+            else -> File(dir, "${song.id}.json").takeIf { it.exists() } ?: return null
+        }
 
         val json = file.readText()
         return gson.fromJson(json, LyricsData::class.java)
@@ -1211,17 +1332,23 @@ class LyricsRepositoryImpl @Inject constructor(
             LogUtils.d(this@LyricsRepositoryImpl, "Fetching lyrics from remote for: ${song.title}")
 
             val cacheKey = generateCacheKey(song.id)
-            loadStoredLyrics(song, cacheKey, includeMemoryCache = true)?.let { stored ->
+            val stored = loadStoredLyrics(song, cacheKey, includeMemoryCache = true)
+            if (stored != null && !stored.first.synced.isNullOrEmpty()) {
                 lyricsCache.put(cacheKey, stored.first)
                 LogUtils.d(
                     this@LyricsRepositoryImpl,
-                    "Skipping remote lyrics fetch because stored lyrics already exist for: ${song.title}"
+                    "Skipping remote lyrics fetch because stored synced lyrics already exist for: ${song.title}"
                 )
                 return@withContext Result.success(stored)
             }
 
             if (!isExternalLyricsEnabled()) {
-                return@withContext Result.failure(LyricsException(context.getString(R.string.lyrics_remote_disabled)))
+                return@withContext if (stored != null) {
+                    lyricsCache.put(cacheKey, stored.first)
+                    Result.success(stored)
+                } else {
+                    Result.failure(LyricsException(context.getString(R.string.lyrics_remote_disabled)))
+                }
             }
 
             val searchResult = searchRemote(song)
@@ -1230,29 +1357,43 @@ class LyricsRepositoryImpl @Inject constructor(
                 if (results.isNotEmpty()) {
                     val best = results.first()
                     val rawLyricsToSave = best.rawLyrics
+                    val attributedLyrics = best.lyrics.withAttribution(
+                        providerId = best.providerId.name,
+                        providerLabel = best.providerLabel,
+                        attributionUrl = best.attributionUrl
+                    )
 
                     try {
                         lyricsDao.insert(
                              com.drliki.MusicLi.data.database.LyricsEntity(
                                  songId = song.id.toLong(),
                                  content = rawLyricsToSave,
-                                 isSynced = !best.lyrics.synced.isNullOrEmpty(),
-                                 source = "remote"
+                                 isSynced = !attributedLyrics.synced.isNullOrEmpty(),
+                                 source = encodeAttributionSource(
+                                     prefix = "remote",
+                                     providerId = attributedLyrics.providerId,
+                                     providerLabel = attributedLyrics.providerLabel,
+                                     attributionUrl = attributedLyrics.attributionUrl
+                                 )
                              )
                         )
                     } catch (e: NumberFormatException) {
                         Timber.tag(TAG).w("Skipping DB update for non-numeric ID: ${song.id}")
                     }
 
-                    lyricsCache.put(cacheKey, best.lyrics)
-                    saveLocalLyricsJson(song, best.lyrics)
+                    lyricsCache.put(cacheKey, attributedLyrics)
+                    saveLocalLyricsJson(song, attributedLyrics)
                     LogUtils.d(this@LyricsRepositoryImpl, "Fetched and cached remote lyrics for: ${song.title}")
 
-                    return@withContext Result.success(Pair(best.lyrics, rawLyricsToSave))
+                    return@withContext Result.success(Pair(attributedLyrics, rawLyricsToSave))
                 }
             }
 
             if (orchestrator != null) {
+                if (stored != null) {
+                    lyricsCache.put(cacheKey, stored.first)
+                    return@withContext Result.success(stored)
+                }
                 return@withContext Result.failure(NoLyricsFoundException())
             }
 
@@ -1270,11 +1411,16 @@ class LyricsRepositoryImpl @Inject constructor(
 
             if (exactMatch != null) {
                 val rawLyricsToSave = exactMatch.preferredLyricsContent()
-                    ?: return@withContext Result.failure(NoLyricsFoundException())
+                    ?: return@withContext if (stored != null) Result.success(stored) else Result.failure(NoLyricsFoundException())
 
-                val parsedLyrics = LyricsUtils.parseLyrics(rawLyricsToSave).copy(areFromRemote = true)
+                val parsedLyrics = LyricsUtils.parseLyrics(rawLyricsToSave).copy(
+                    areFromRemote = true,
+                    providerId = LyricsProviderId.LRCLIB.name,
+                    providerLabel = LyricsProviderId.LRCLIB.displayName,
+                    attributionUrl = LyricsProviderId.LRCLIB.attributionUrl
+                )
                 if (!parsedLyrics.isValid()) {
-                    return@withContext Result.failure(LyricsException("Parsed lyrics are empty"))
+                    return@withContext if (stored != null) Result.success(stored) else Result.failure(LyricsException("Parsed lyrics are empty"))
                 }
 
                 try {
@@ -1283,7 +1429,12 @@ class LyricsRepositoryImpl @Inject constructor(
                             songId = song.id.toLong(),
                             content = rawLyricsToSave,
                             isSynced = !parsedLyrics.synced.isNullOrEmpty(),
-                            source = "remote"
+                            source = encodeAttributionSource(
+                                prefix = "remote",
+                                providerId = parsedLyrics.providerId,
+                                providerLabel = parsedLyrics.providerLabel,
+                                attributionUrl = parsedLyrics.attributionUrl
+                            )
                         )
                     )
                 } catch (e: NumberFormatException) {
@@ -1295,6 +1446,9 @@ class LyricsRepositoryImpl @Inject constructor(
                 LogUtils.d(this@LyricsRepositoryImpl, "Fetched and cached remote lyrics (exact match) for: ${song.title}")
 
                 Result.success(Pair(parsedLyrics, rawLyricsToSave))
+            } else if (stored != null) {
+                lyricsCache.put(cacheKey, stored.first)
+                Result.success(stored)
             } else {
                 LogUtils.d(this@LyricsRepositoryImpl, "No lyrics found remotely for: ${song.title}")
                 Result.failure(NoLyricsFoundException())
@@ -1464,7 +1618,7 @@ class LyricsRepositoryImpl @Inject constructor(
         }
     }
 
-    override suspend fun updateLyrics(songId: Long, lyricsContent: String): Unit = withContext(Dispatchers.IO) {
+    override suspend fun updateLyrics(songId: String, lyricsContent: String): Unit = withContext(Dispatchers.IO) {
         LogUtils.d(this@LyricsRepositoryImpl, "Updating lyrics for songId: $songId")
 
         val parsedLyrics = LyricsUtils.parseLyrics(lyricsContent)
@@ -1473,40 +1627,95 @@ class LyricsRepositoryImpl @Inject constructor(
             return@withContext
         }
 
-        lyricsDao.insert(
-             com.drliki.MusicLi.data.database.LyricsEntity(
-                 songId = songId,
-                 content = lyricsContent,
-                 isSynced = parsedLyrics.synced?.isNotEmpty() == true,
-                 source = "manual"
-             )
+        persistUpdatedLyrics(
+            songId = songId,
+            rawContent = lyricsContent,
+            parsedLyrics = parsedLyrics,
+            source = "manual"
         )
-
-        val cacheKey = generateCacheKey(songId.toString())
-        lyricsCache.put(cacheKey, parsedLyrics)
-        try {
-            val jsonFile = File(context.filesDir, "lyrics/${songId}.json")
-            if (jsonFile.exists()) jsonFile.delete()
-            saveLocalLyricsJson(Song.emptySong().copy(id = songId.toString()), parsedLyrics)
-        } catch (e: Exception) {
-            Timber.tag(TAG).w(e, "Failed syncing JSON cache for updated lyrics songId=$songId")
-        }
         LogUtils.d(this@LyricsRepositoryImpl, "Updated and cached lyrics for songId: $songId")
     }
 
-    override suspend fun resetLyrics(songId: Long): Unit = withContext(Dispatchers.IO) {
-        LogUtils.d(this, "Resetting lyrics for songId: $songId")
-        val cacheKey = generateCacheKey(songId.toString())
-        lyricsCache.remove(cacheKey)
-        try {
-            lyricsDao.deleteLyrics(songId)
-        } catch (e: Exception) {
-            Timber.tag(TAG).w(e, "Error removing lyrics from DB for ID: $songId")
+    override suspend fun saveRemoteLyricsSelection(songId: String, result: LyricsSearchResult): Unit = withContext(Dispatchers.IO) {
+        LogUtils.d(this@LyricsRepositoryImpl, "Saving selected remote lyrics for songId: $songId (${result.providerLabel})")
+        val attributedLyrics = result.lyrics.withAttribution(
+            providerId = result.providerId.name,
+            providerLabel = result.providerLabel,
+            attributionUrl = result.attributionUrl
+        )
+        if (!attributedLyrics.isValid()) {
+            LogUtils.w(this@LyricsRepositoryImpl, "Attempted to save empty remote lyrics for songId: $songId")
+            return@withContext
         }
-        
+        persistUpdatedLyrics(
+            songId = songId,
+            rawContent = result.rawLyrics,
+            parsedLyrics = attributedLyrics,
+            source = encodeAttributionSource(
+                prefix = "manual",
+                providerId = attributedLyrics.providerId,
+                providerLabel = attributedLyrics.providerLabel,
+                attributionUrl = attributedLyrics.attributionUrl
+            )
+        )
+    }
+
+    private suspend fun persistUpdatedLyrics(
+        songId: String,
+        rawContent: String,
+        parsedLyrics: Lyrics,
+        source: String
+    ) {
+        val numericSongId = songId.toLongOrNull()
+        if (numericSongId != null) {
+            lyricsDao.insert(
+                com.drliki.MusicLi.data.database.LyricsEntity(
+                    songId = numericSongId,
+                    content = rawContent,
+                    isSynced = parsedLyrics.synced?.isNotEmpty() == true,
+                    source = source
+                )
+            )
+            runCatching { musicDao?.updateLyrics(numericSongId, rawContent) }
+                .onFailure { Timber.tag(TAG).w(it, "Failed updating songs table lyrics for songId=$numericSongId") }
+        }
+
+        val cacheKey = generateCacheKey(songId)
+        lyricsCache.put(cacheKey, parsedLyrics)
         try {
-            val file = File(context.filesDir, "lyrics/${songId}.json")
-            if (file.exists()) file.delete()
+            val safeFile = lyricsCacheFile(songId)
+            if (safeFile?.exists() == true) safeFile.delete()
+        } catch (e: Exception) {
+            Timber.tag(TAG).w(e, "Failed syncing JSON cache for updated lyrics songId=$songId")
+        }
+        saveLocalLyricsJson(Song.emptySong().copy(id = songId), parsedLyrics)
+    }
+
+    override suspend fun resetLyrics(songId: String): Unit = withContext(Dispatchers.IO) {
+        LogUtils.d(this, "Resetting lyrics for songId: $songId")
+        val cacheKey = generateCacheKey(songId)
+        lyricsCache.remove(cacheKey)
+        songId.toLongOrNull()?.let { numericSongId ->
+            try {
+                lyricsDao.deleteLyrics(numericSongId)
+            } catch (e: Exception) {
+                Timber.tag(TAG).w(e, "Error removing lyrics from lyricsDao for ID: $numericSongId")
+            }
+            try {
+                musicDao?.resetLyrics(numericSongId)
+            } catch (e: Exception) {
+                Timber.tag(TAG).w(e, "Error clearing songs table lyrics for ID: $numericSongId")
+            }
+        }
+
+        try {
+            val safeFile = lyricsCacheFile(songId)
+            if (safeFile?.exists() == true) safeFile.delete()
+            val dir = lyricsDirectory()
+            val legacyFile = dir?.let { File(it, "${songId}.json") }
+            if (legacyFile != null && legacyFile.exists() && legacyFile.absolutePath != safeFile?.absolutePath) {
+                legacyFile.delete()
+            }
         } catch (e: Exception) {
             Timber.tag(TAG).w("Error deleting JSON cache: ${e.message}")
         }
@@ -1516,9 +1725,23 @@ class LyricsRepositoryImpl @Inject constructor(
         LogUtils.d(this, "Resetting all lyrics")
         lyricsCache.evictAll()
         lyricsDao.deleteAll()
-        
         try {
-            val lyricsDir = File(context.filesDir, "lyrics")
+            musicDao?.resetAllLyrics()
+        } catch (e: Exception) {
+            Timber.tag(TAG).w(e, "Error clearing songs table lyrics")
+        }
+
+        clearDiskJsonCache()
+    }
+
+    override suspend fun clearCacheAfterRestore(): Unit = withContext(Dispatchers.IO) {
+        lyricsCache.evictAll()
+        clearDiskJsonCache()
+    }
+
+    private fun clearDiskJsonCache() {
+        try {
+            val lyricsDir = lyricsDirectory() ?: return
             if (lyricsDir.exists()) {
                 lyricsDir.listFiles()?.forEach { it.delete() }
             }
@@ -1684,7 +1907,11 @@ class LyricsRepositoryImpl @Inject constructor(
         hasWordSync = !response.lyricsfile.isNullOrBlank(),
         attributionUrl = LyricsProviderId.LRCLIB.attributionUrl,
         score = 0,
-        lyrics = lyrics,
+        lyrics = lyrics.withAttribution(
+            providerId = LyricsProviderId.LRCLIB.name,
+            providerLabel = LyricsProviderId.LRCLIB.displayName,
+            attributionUrl = LyricsProviderId.LRCLIB.attributionUrl
+        ),
         rawLyrics = rawLyrics,
     )
 

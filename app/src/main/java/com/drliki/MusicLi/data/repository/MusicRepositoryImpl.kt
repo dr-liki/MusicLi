@@ -1222,11 +1222,15 @@ class MusicRepositoryImpl @Inject constructor(
         return lyricsRepository.searchRemoteByQuery(title, artist)
     }
 
-    override suspend fun updateLyrics(songId: Long, lyrics: String) {
+    override suspend fun updateLyrics(songId: String, lyrics: String) {
         lyricsRepository.updateLyrics(songId, lyrics)
     }
 
-    override suspend fun resetLyrics(songId: Long) {
+    override suspend fun saveRemoteLyricsSelection(songId: String, result: LyricsSearchResult) {
+        lyricsRepository.saveRemoteLyricsSelection(songId, result)
+    }
+
+    override suspend fun resetLyrics(songId: String) {
         lyricsRepository.resetLyrics(songId)
     }
 

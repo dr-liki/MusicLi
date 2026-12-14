@@ -35,6 +35,7 @@ object LyricsImportSecurity {
     // keeping the tighter limit for plain LRC files.
     const val MAX_TTML_FILE_BYTES = 1024 * 1024 // 1 MB
     const val MAX_LYRICS_TEXT_CHARS = 50_000
+    const val MAX_TTML_TEXT_CHARS = 350_000
 
     private enum class LyricsDocumentFormat(
         val extension: String,
@@ -119,12 +120,15 @@ object LyricsImportSecurity {
         }
     }
 
-    fun validateImportedLrcContent(rawText: String): LyricsImportValidationResult {
+    fun validateImportedLrcContent(
+        rawText: String,
+        maxTextChars: Int = MAX_LYRICS_TEXT_CHARS
+    ): LyricsImportValidationResult {
         val sanitized = sanitizeImportedLyrics(rawText)
         if (sanitized.isBlank()) {
             return LyricsImportValidationResult.Invalid(LyricsImportFailureReason.EMPTY_CONTENT)
         }
-        if (sanitized.length > MAX_LYRICS_TEXT_CHARS) {
+        if (sanitized.length > maxTextChars) {
             return LyricsImportValidationResult.Invalid(LyricsImportFailureReason.FILE_TOO_LARGE)
         }
 
@@ -175,8 +179,9 @@ object LyricsImportSecurity {
             return LyricsImportValidationResult.Invalid(LyricsImportFailureReason.INVALID_LYRICS_CONTENT)
         }
 
+        val maxChars = if (format == LyricsDocumentFormat.TTML) MAX_TTML_TEXT_CHARS else MAX_LYRICS_TEXT_CHARS
         for (normalized in normalizationCandidates(decoded, format)) {
-            val validation = validateImportedLrcContent(normalized)
+            val validation = validateImportedLrcContent(normalized, maxTextChars = maxChars)
             if (validation is LyricsImportValidationResult.Valid) {
                 return validation
             }

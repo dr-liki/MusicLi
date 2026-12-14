@@ -291,6 +291,28 @@ object SettingsRegistry {
                 keywordsStatic = listOf("video quality", "resolution", "1080p", "720p", "4k", "youtube", "mv")
             ),
             SettingSpec(
+                id = "playback_pip_auto_enter_mode",
+                itemKey = "item_playback_pip_auto_enter_mode",
+                titleRes = R.string.setcat_pip_auto_enter_label,
+                subtitleRes = R.string.setcat_pip_auto_enter_desc,
+                category = SettingsCategory.LIBRARY,
+                subscreenRoute = Screen.Accounts.createRoute(),
+                type = SettingType.NAVIGABLE_CARD,
+                keywordsStatic = listOf("pip", "picture in picture", "floating window", "mini window", "video")
+            ),
+            SettingSpec(
+                id = "playback_pip_show_lyrics",
+                itemKey = "item_playback_pip_show_lyrics",
+                titleRes = R.string.setcat_pip_show_lyrics_title,
+                subtitleRes = R.string.setcat_pip_show_lyrics_subtitle,
+                category = SettingsCategory.LIBRARY,
+                subscreenRoute = Screen.Accounts.createRoute(),
+                type = SettingType.SWITCH,
+                keywordsStatic = listOf("pip", "picture in picture", "lyrics", "subtitle", "floating") ,
+                getValue = { it.pipShowLyrics },
+                onToggle = { viewModel, checked -> viewModel.setPipShowLyrics(checked) }
+            ),
+            SettingSpec(
                 id = "accounts_listenbrainz",
                 itemKey = "item_accounts_listenbrainz",
                 titleRes = R.string.accounts_listenbrainz_title,
@@ -555,6 +577,18 @@ object SettingsRegistry {
                 onToggle = { viewModel, checked -> viewModel.setShowLyricsBackgroundVocals(checked) }
             ),
             SettingSpec(
+                id = "lyrics_now_playing_mini",
+                itemKey = "item_lyrics_now_playing_mini",
+                titleRes = R.string.lyrics_now_playing_mini_title,
+                subtitleRes = R.string.lyrics_now_playing_mini_subtitle,
+                category = SettingsCategory.PLAYBACK,
+                subscreenRoute = Screen.LyricsSettings.createRoute(),
+                type = SettingType.SWITCH,
+                keywordsStatic = listOf("mini lyrics", "now playing lyrics", "preview", "synced lyrics", "above title"),
+                getValue = { it.nowPlayingMiniLyricsEnabled },
+                onToggle = { viewModel, checked -> viewModel.setNowPlayingMiniLyricsEnabled(checked) }
+            ),
+            SettingSpec(
                 id = "appearance_immersive_lyrics",
                 itemKey = "item_appearance_immersive_lyrics",
                 titleRes = R.string.setcat_immersive_lyrics_title,
@@ -737,7 +771,7 @@ object SettingsRegistry {
                 category = SettingsCategory.PLAYBACK,
                 subscreenRoute = Screen.LyricsSettings.createRoute(),
                 type = SettingType.NAVIGABLE_CARD,
-                keywordsStatic = listOf("lrclib", "betterlyrics", "kugou", "netease", "paxsenix", "providers")
+                keywordsStatic = listOf("lrclib", "lastwave", "clashgram", "betterlyrics", "kugou", "netease", "providers")
             ),
 
             // --- APPEARANCE CATEGORY ---

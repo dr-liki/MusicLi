@@ -50,21 +50,35 @@ class AppReleaseSource @Inject constructor(
 
         /** Release applicationId; debug builds add a suffix but should still see real releases. */
         internal const val PUBLISHED_PACKAGE = "com.drliki.MusicLi"
+        internal const val VIVO_ORIGIN_PACKAGE = "com.tencent.qqmusic"
         private const val GITHUB_RELEASES_API =
             "https://api.github.com/repos/dr-liki/MusicLi/releases?per_page=30"
 
+        internal fun expectedPublishedPackage(isVivoOrigin: Boolean = BuildConfig.VIVO_ORIGIN): String {
+            return if (isVivoOrigin) VIVO_ORIGIN_PACKAGE else PUBLISHED_PACKAGE
+        }
+
         /**
          * Newest stable GitHub Release with an APK for one of [supportedAbis] (or universal APK).
-         * Release workflow assets are named `MusicLi-<version>-<abi>.apk` or `MusicLi-<version>.apk`.
+         * Release workflow assets are named `MusicLi-<version>-<abi>.apk`, `MusicLi-<version>.apk`,
+         * or `MusicLi-<version>-vivo-origin.apk` when [isVivoOrigin] is enabled.
          */
-        internal fun parseLatestStable(releases: JSONArray, supportedAbis: List<String>): AppRelease? {
+        internal fun parseLatestStable(
+            releases: JSONArray,
+            supportedAbis: List<String>,
+            isVivoOrigin: Boolean = BuildConfig.VIVO_ORIGIN,
+        ): AppRelease? {
             return (0 until releases.length())
                 .mapNotNull { releases.optJSONObject(it) }
                 .filter { !it.optBoolean("prerelease") && !it.optBoolean("draft") }
                 .mapNotNull { release ->
                     val tag = release.optString("tag_name")
                     val version = StableVersion.parse(tag) ?: return@mapNotNull null
-                    val asset = pickAsset(release.optJSONArray("assets"), supportedAbis) ?: return@mapNotNull null
+                    val asset = pickAsset(
+                        assets = release.optJSONArray("assets"),
+                        supportedAbis = supportedAbis,
+                        isVivoOrigin = isVivoOrigin,
+                    ) ?: return@mapNotNull null
                     version to AppRelease(
                         channel = UpdateChannel.STABLE,
                         versionName = tag.removePrefix("v"),
@@ -80,16 +94,24 @@ class AppReleaseSource @Inject constructor(
 
         /**
          * Newest alpha prerelease with an APK for one of [supportedAbis] (in device preference
-         * order). Alpha workflow assets are named `MusicLi-<version>-<abi>.apk`.
+         * order), or `MusicLi-<version>-vivo-origin.apk` when [isVivoOrigin] is enabled.
          */
-        internal fun parseLatestAlpha(releases: JSONArray, supportedAbis: List<String>): AppRelease? {
+        internal fun parseLatestAlpha(
+            releases: JSONArray,
+            supportedAbis: List<String>,
+            isVivoOrigin: Boolean = BuildConfig.VIVO_ORIGIN,
+        ): AppRelease? {
             return (0 until releases.length())
                 .mapNotNull { releases.optJSONObject(it) }
                 .filter { it.optBoolean("prerelease") && !it.optBoolean("draft") }
                 .mapNotNull { release ->
                     val tag = release.optString("tag_name")
                     val version = AlphaVersion.parse(tag) ?: return@mapNotNull null
-                    val asset = pickAsset(release.optJSONArray("assets"), supportedAbis) ?: return@mapNotNull null
+                    val asset = pickAsset(
+                        assets = release.optJSONArray("assets"),
+                        supportedAbis = supportedAbis,
+                        isVivoOrigin = isVivoOrigin,
+                    ) ?: return@mapNotNull null
                     version to AppRelease(
                         channel = UpdateChannel.ALPHA,
                         versionName = tag.removePrefix("v"),
@@ -103,16 +125,29 @@ class AppReleaseSource @Inject constructor(
                 ?.second
         }
 
-        private fun pickAsset(assets: JSONArray?, supportedAbis: List<String>): JSONObject? {
+        private fun pickAsset(
+            assets: JSONArray?,
+            supportedAbis: List<String>,
+            isVivoOrigin: Boolean = BuildConfig.VIVO_ORIGIN,
+        ): JSONObject? {
             if (assets == null) return null
             val apks = (0 until assets.length())
                 .mapNotNull { assets.optJSONObject(it) }
                 .filter {
-                    it.optString("name").endsWith(".apk") && it.optString("browser_download_url").isNotBlank()
+                    val name = it.optString("name")
+                    name.endsWith(".apk") && it.optString("browser_download_url").isNotBlank()
                 }
+            if (isVivoOrigin) {
+                return apks.firstOrNull { asset ->
+                    asset.optString("name").lowercase().contains("vivo")
+                }
+            }
+            val standardApks = apks.filterNot { asset ->
+                asset.optString("name").lowercase().contains("vivo")
+            }
             return supportedAbis.firstNotNullOfOrNull { abi ->
-                apks.firstOrNull { it.optString("name").endsWith("-$abi.apk") }
-            } ?: apks.firstOrNull { name ->
+                standardApks.firstOrNull { it.optString("name").endsWith("-$abi.apk") }
+            } ?: standardApks.firstOrNull { name ->
                 val n = name.optString("name")
                 !n.contains("-arm64-v8a.apk") && !n.contains("-armeabi-v7a.apk") && !n.contains("-x86")
             }

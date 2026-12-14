@@ -2,8 +2,10 @@ package com.drliki.MusicLi.data.video
 
 import android.content.Context
 import android.util.Log
+import com.drliki.MusicLi.BuildConfig
 import com.drliki.MusicLi.data.database.SyncedVideoDao
 import com.drliki.MusicLi.data.database.SyncedVideoEntity
+import com.drliki.MusicLi.di.YouTubeOkHttpClient
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -11,7 +13,10 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.OkHttpClient
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
@@ -26,10 +31,11 @@ private const val OVERRIDE_PREFS_NAME = "synced_video_overrides"
 class SyncedVideoRepository @Inject constructor(
     private val streamExtractor: YouTubeStreamExtractor,
     private val syncedVideoDao: SyncedVideoDao,
-    private val http: OkHttpClient,
+    @YouTubeOkHttpClient private val http: OkHttpClient,
     @ApplicationContext private val appContext: Context,
 ) {
     private val repositoryScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val overrideMutex = Mutex()
     private val cache = ConcurrentHashMap<String, CachedVideoBundle>()
     private val memoryOverrides = ConcurrentHashMap<String, String>()
     private val savedOffsets by lazy { appContext.getSharedPreferences(OFFSET_PREFS_NAME, Context.MODE_PRIVATE) }
@@ -89,20 +95,31 @@ class SyncedVideoRepository @Inject constructor(
         syncedVideoDao.getByKey(key)
     }
 
-    fun saveVideoOverride(
+    suspend fun reloadFromDatabase() = withContext(Dispatchers.IO) {
+        overrideMutex.withLock {
+            val entities = runCatching { syncedVideoDao.getAll() }.getOrDefault(emptyList())
+            memoryOverrides.clear()
+            for (entity in entities) {
+                memoryOverrides[entity.songKey] = entity.videoId
+            }
+            cache.clear()
+            savedOverrides.edit().clear().apply()
+        }
+    }
+
+    suspend fun saveVideoOverrideAndWait(
         title: String,
         artist: String,
         videoId: String,
         videoTitle: String? = null,
         videoChannel: String? = null,
         durationSeconds: Int? = null,
-    ) {
+    ) = withContext(Dispatchers.IO) {
         val key = videoOverrideKey(title, artist)
-        memoryOverrides[key] = videoId
-        savedOverrides.edit().putString(key, videoId).apply()
-        invalidate(videoId)
-
-        repositoryScope.launch {
+        overrideMutex.withLock {
+            memoryOverrides[key] = videoId
+            savedOverrides.edit().putString(key, videoId).apply()
+            invalidate(videoId)
             syncedVideoDao.upsert(
                 SyncedVideoEntity(
                     songKey = key,
@@ -119,6 +136,48 @@ class SyncedVideoRepository @Inject constructor(
         }
     }
 
+    fun saveVideoOverride(
+        title: String,
+        artist: String,
+        videoId: String,
+        videoTitle: String? = null,
+        videoChannel: String? = null,
+        durationSeconds: Int? = null,
+    ) {
+        val key = videoOverrideKey(title, artist)
+        memoryOverrides[key] = videoId
+        savedOverrides.edit().putString(key, videoId).apply()
+        invalidate(videoId)
+
+        repositoryScope.launch {
+            overrideMutex.withLock {
+                syncedVideoDao.upsert(
+                    SyncedVideoEntity(
+                        songKey = key,
+                        title = title,
+                        artist = artist,
+                        videoId = videoId,
+                        videoTitle = videoTitle,
+                        videoChannel = videoChannel,
+                        durationSeconds = durationSeconds,
+                        isManualOverride = true,
+                        updatedAtMs = System.currentTimeMillis(),
+                    )
+                )
+            }
+        }
+    }
+
+    suspend fun clearVideoOverrideAndWait(title: String, artist: String) = withContext(Dispatchers.IO) {
+        val key = videoOverrideKey(title, artist)
+        overrideMutex.withLock {
+            val old = memoryOverrides.remove(key) ?: savedOverrides.getString(key, null)
+            savedOverrides.edit().remove(key).apply()
+            invalidate(old)
+            syncedVideoDao.deleteByKey(key)
+        }
+    }
+
     fun clearVideoOverride(title: String, artist: String) {
         val key = videoOverrideKey(title, artist)
         val old = memoryOverrides.remove(key) ?: savedOverrides.getString(key, null)
@@ -126,7 +185,9 @@ class SyncedVideoRepository @Inject constructor(
         invalidate(old)
 
         repositoryScope.launch {
-            syncedVideoDao.deleteByKey(key)
+            overrideMutex.withLock {
+                syncedVideoDao.deleteByKey(key)
+            }
         }
     }
 
@@ -172,25 +233,11 @@ class SyncedVideoRepository @Inject constructor(
                 }
             }
 
-            // Persist auto-discovered video match to Room if not yet recorded
-            if (dbEntity == null && targetVideoId.isNotBlank()) {
-                memoryOverrides[songKey] = targetVideoId
-                syncedVideoDao.upsert(
-                    SyncedVideoEntity(
-                        songKey = songKey,
-                        title = trackTitle,
-                        artist = trackArtist,
-                        videoId = targetVideoId,
-                        isManualOverride = false,
-                        updatedAtMs = System.currentTimeMillis(),
-                    )
-                )
-            }
-
             val now = System.currentTimeMillis()
             if (!forceRefresh) {
                 cache[targetVideoId]?.let { cached ->
                     if (cached.expiresAtMs > now) {
+                        persistAutoMatchIfNeeded(dbEntity, songKey, trackTitle, trackArtist, targetVideoId, now)
                         return@runCatching cached.bundle
                     } else {
                         cache.remove(targetVideoId)
@@ -201,13 +248,19 @@ class SyncedVideoRepository @Inject constructor(
             }
 
             val bundle = coroutineScope {
-                val introOffsetMs = async { fetchIntroOffsetMs(targetVideoId) }
+                // Bound SponsorBlock lookup independently so sluggish API responses never delay video playback.
+                val introOffsetMs = async {
+                    withTimeoutOrNull(1_500L) { fetchIntroOffsetMs(targetVideoId) } ?: 0L
+                }
                 val rawBundle = streamExtractor.resolveVideoStreamBundle(targetVideoId)
                 rawBundle.copy(
                     introOffsetMs = introOffsetMs.await(),
                     isDirectOmv = isDirectOmv,
                 )
             }
+
+            // Persist auto-discovered video match only after stream extraction succeeds.
+            persistAutoMatchIfNeeded(dbEntity, songKey, trackTitle, trackArtist, targetVideoId, now)
 
             cache[targetVideoId] = CachedVideoBundle(
                 bundle = bundle,
@@ -474,12 +527,39 @@ class SyncedVideoRepository @Inject constructor(
         null
     }
 
+    private suspend fun persistAutoMatchIfNeeded(
+        dbEntity: SyncedVideoEntity?,
+        songKey: String,
+        trackTitle: String,
+        trackArtist: String,
+        targetVideoId: String,
+        nowMs: Long,
+    ) {
+        if (dbEntity == null && targetVideoId.isNotBlank()) {
+            overrideMutex.withLock {
+                if (syncedVideoDao.getByKey(songKey) == null) {
+                    memoryOverrides[songKey] = targetVideoId
+                    syncedVideoDao.upsert(
+                        SyncedVideoEntity(
+                            songKey = songKey,
+                            title = trackTitle,
+                            artist = trackArtist,
+                            videoId = targetVideoId,
+                            isManualOverride = false,
+                            updatedAtMs = nowMs,
+                        )
+                    )
+                }
+            }
+        }
+    }
+
     suspend fun fetchIntroOffsetMs(videoId: String): Long = withContext(Dispatchers.IO) {
         if (videoId.isBlank()) return@withContext 0L
         runCatching {
             val request = okhttp3.Request.Builder()
                 .url("https://sponsor.ajay.app/api/skipSegments?videoID=$videoId&category=music_offtopic")
-                .header("User-Agent", "MusicLi/1.0")
+                .header("User-Agent", "MusicLi/${BuildConfig.VERSION_NAME} (https://github.com/dr-liki/MusicLi)")
                 .build()
             http.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) return@runCatching 0L
@@ -491,7 +571,7 @@ class SyncedVideoRepository @Inject constructor(
                     val start = segment.optDouble(0, 0.0)
                     val end = segment.optDouble(1, 0.0)
                     if (start <= 2.5 && end > start) {
-                        return@runCatching ((end - start) * 1000.0).toLong()
+                        return@runCatching (end * 1000.0).toLong()
                     }
                 }
                 0L

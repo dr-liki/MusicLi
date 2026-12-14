@@ -202,7 +202,7 @@ fun BulkLyricsEmbedScreen(
                 PrioritySequenceBanner(
                     uiState = uiState,
                     onEditPriority = {
-                        navController.navigate(Screen.LyricsSettings.createRoute("item_lyrics_source_priority"))
+                        navController.navigate(Screen.LyricsSettings.createRoute("item_lyrics_providers"))
                     },
                 )
             }

@@ -294,6 +294,32 @@ class AutoMediaBrowseTree @Inject constructor(
         return LibraryResult.ofItemList(ImmutableList.copyOf(items), null)
     }
 
+    suspend fun getOriginOsFavoriteSongs(limit: Int = 500): List<MediaItem> {
+        val offlineOnly = isOfflineOnly()
+        val storageFilter = if (offlineOnly) StorageFilter.OFFLINE else StorageFilter.ALL
+        return musicRepository.getFavoriteSongsOnce(storageFilter)
+            .filterIfOffline(offlineOnly)
+            .take(limit)
+            .map { song ->
+                buildPlayableSongItem(
+                    song = song,
+                    mediaIdOverride = buildContextualMediaId(LIKED_ID, song.id),
+                )
+            }
+    }
+
+    suspend fun getOriginOsLocalSongs(limit: Int = 500): List<MediaItem> {
+        return musicRepository.getAllSongsOnce()
+            .filter(::isLocalSong)
+            .take(limit)
+            .map { song ->
+                buildPlayableSongItem(
+                    song = song,
+                    mediaIdOverride = buildContextualMediaId(ALL_SONGS_ID, song.id),
+                )
+            }
+    }
+
     suspend fun getItem(mediaId: String): LibraryResult<MediaItem> {
         rootCategories().firstOrNull { it.mediaId == mediaId }?.let {
             return LibraryResult.ofItem(it, null)

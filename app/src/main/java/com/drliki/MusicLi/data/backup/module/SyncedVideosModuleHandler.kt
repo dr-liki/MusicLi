@@ -5,6 +5,7 @@ import com.google.gson.reflect.TypeToken
 import com.drliki.MusicLi.data.backup.model.BackupSection
 import com.drliki.MusicLi.data.database.SyncedVideoDao
 import com.drliki.MusicLi.data.database.SyncedVideoEntity
+import com.drliki.MusicLi.data.video.SyncedVideoRepository
 import com.drliki.MusicLi.di.BackupGson
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -14,6 +15,7 @@ import javax.inject.Singleton
 @Singleton
 class SyncedVideosModuleHandler @Inject constructor(
     private val syncedVideoDao: SyncedVideoDao,
+    private val syncedVideoRepository: SyncedVideoRepository,
     @BackupGson private val gson: Gson,
 ) : BackupModuleHandler {
 
@@ -33,6 +35,7 @@ class SyncedVideosModuleHandler @Inject constructor(
         val type = TypeToken.getParameterized(List::class.java, SyncedVideoEntity::class.java).type
         val videos: List<SyncedVideoEntity> = gson.fromJson(payload, type) ?: emptyList()
         syncedVideoDao.replaceAll(videos)
+        syncedVideoRepository.reloadFromDatabase()
     }
 
     override suspend fun rollback(snapshot: String) = restore(snapshot)

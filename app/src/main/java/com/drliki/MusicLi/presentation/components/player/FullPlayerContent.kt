@@ -70,7 +70,11 @@ import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
 import androidx.window.core.layout.WindowSizeClass
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -103,6 +107,7 @@ import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.layout.widthIn
@@ -119,6 +124,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.Download
@@ -134,7 +140,10 @@ import com.drliki.MusicLi.data.explore.isExploreStream
 import com.drliki.MusicLi.data.explore.saavnId
 import com.drliki.MusicLi.presentation.viewmodel.AudioBookmarksViewModel
 import com.drliki.MusicLi.presentation.viewmodel.ExploreViewModel
+import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.SmartDisplay
+import com.drliki.MusicLi.presentation.pip.LocalEnterPictureInPicture
+import com.drliki.MusicLi.presentation.pip.LocalIsInPictureInPictureMode
 import com.drliki.MusicLi.presentation.video.SyncedVideoViewModel
 import com.drliki.MusicLi.presentation.video.SyncedCoverVideoPlayer
 import com.drliki.MusicLi.presentation.video.SyncedVideoDialog
@@ -300,12 +309,50 @@ fun FullPlayerContent(
             activeExploreDownload?.status == ExploreDownloadStatus.COMPLETED
     )
     val isSyncedVideoActive by syncedVideoViewModel.isVideoActive.collectAsStateWithLifecycle()
+    val isVideoFullscreen by syncedVideoViewModel.isFullscreen.collectAsStateWithLifecycle()
+    val isPortraitBackground by syncedVideoViewModel.isPortraitBackground.collectAsStateWithLifecycle()
     val syncedVideoEnabled by playerViewModel.syncedVideoEnabled.collectAsStateWithLifecycle()
     val stablePlayerState by playerViewModel.stablePlayerState.collectAsStateWithLifecycle()
     val effectivePlaybackSpeed by playerViewModel.effectivePlaybackSpeed.collectAsStateWithLifecycle()
 
-    LaunchedEffect(song.id, isSyncedVideoActive, syncedVideoEnabled) {
-        if (syncedVideoEnabled && isSyncedVideoActive) {
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val isInPip = LocalIsInPictureInPictureMode.current
+    val enterPip = LocalEnterPictureInPicture.current
+    var isLifecycleStarted by remember(lifecycleOwner) {
+        mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
+    }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, _ ->
+            isLifecycleStarted = lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+    val isSheetVisibleForVideo by remember(currentSheetState) {
+        derivedStateOf {
+            currentSheetState == PlayerSheetState.EXPANDED && expansionFractionProvider() > 0.05f
+        }
+    }
+    val isVideoHostVisible = syncedVideoEnabled && (
+        (isSheetVisibleForVideo && isLifecycleStarted) ||
+            isVideoFullscreen ||
+            (isLifecycleStarted && isInPip && isSyncedVideoActive)
+        )
+
+    LaunchedEffect(isVideoHostVisible) {
+        syncedVideoViewModel.setHostVisibility(isVideoHostVisible)
+    }
+
+    LaunchedEffect(syncedVideoEnabled) {
+        if (!syncedVideoEnabled) {
+            syncedVideoViewModel.setVideoActive(false)
+        }
+    }
+
+    LaunchedEffect(song.id, isSyncedVideoActive, syncedVideoEnabled, isVideoHostVisible) {
+        if (syncedVideoEnabled && isSyncedVideoActive && isVideoHostVisible) {
             syncedVideoViewModel.loadVideo(
                 song.title,
                 song.displayArtist,
@@ -348,6 +395,7 @@ fun FullPlayerContent(
     val immersiveLyricsEnabled = fullPlayerSlice.immersiveLyricsEnabled
     val immersiveLyricsTimeout = fullPlayerSlice.immersiveLyricsTimeout
     val isImmersiveTemporarilyDisabled = fullPlayerSlice.isImmersiveTemporarilyDisabled
+    val nowPlayingMiniLyricsEnabled = fullPlayerSlice.nowPlayingMiniLyricsEnabled
     val isExternalOutputActive = false
     val isBluetoothEnabled = fullPlayerSlice.isBluetoothEnabled
     val bluetoothName = fullPlayerSlice.bluetoothName
@@ -382,7 +430,7 @@ fun FullPlayerContent(
                             }
                         }
 
-                        val currentSongId = currentSong?.id?.toLongOrNull()
+                        val currentSongId = currentSong?.id?.takeIf { it.isNotBlank() }
                         if (currentSongId == null) {
                             playerViewModel.sendToast("No song selected for lyrics import.")
                             return@launch
@@ -402,20 +450,6 @@ fun FullPlayerContent(
 
     val totalDurationValue = totalDurationProvider()
 
-    val playerOnBaseColor = LocalMaterialTheme.current.onPrimaryContainer
-    val playerAccentColor = LocalMaterialTheme.current.primary
-    val playerOnAccentColor = LocalMaterialTheme.current.onPrimary
-    val transportPlayPauseColors = expressivePlayPauseButtonColors(LocalMaterialTheme.current)
-    val transportSkipColors = expressiveSkipButtonColors(LocalMaterialTheme.current)
-    val transportSkipButtonColors = TransportButtonColors(
-        container = playerAccentColor,
-        content = playerOnAccentColor
-    )
-    val progressActiveColor = playerOnBaseColor
-
-    val placeholderColor = playerOnBaseColor.copy(alpha = 0.1f)
-    val placeholderOnColor = playerOnBaseColor.copy(alpha = 0.2f)
-
     val isLandscape =
         LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     val windowSizeClass = currentWindowAdaptiveInfo().windowSizeClass
@@ -429,6 +463,52 @@ fun FullPlayerContent(
     val isFoldableTwoPane = isMediumOrExpandedWidth && !isCompactHeight && canFitTwoPanes
     val isCompactLandscape = isLandscape && isCompactHeight
     val useTwoPaneLayout = isFoldableTwoPane || isCompactLandscape
+
+    val isPortraitFullBleedVideo =
+        syncedVideoEnabled && isSyncedVideoActive && isPortraitBackground && !useTwoPaneLayout
+
+    LaunchedEffect(useTwoPaneLayout, syncedVideoEnabled) {
+        if (useTwoPaneLayout || !syncedVideoEnabled) {
+            syncedVideoViewModel.setPortraitBackground(false)
+        }
+    }
+
+    val baseMaterialTheme = LocalMaterialTheme.current
+    val activePlayerColorScheme = remember(baseMaterialTheme, isPortraitFullBleedVideo) {
+        if (isPortraitFullBleedVideo) {
+            portraitVideoOverlayColorScheme(baseMaterialTheme)
+        } else {
+            baseMaterialTheme
+        }
+    }
+
+    val playerOnBaseColor = activePlayerColorScheme.onPrimaryContainer
+    val playerAccentColor = activePlayerColorScheme.primary
+    val playerOnAccentColor = activePlayerColorScheme.onPrimary
+    val transportPlayPauseColors = if (isPortraitFullBleedVideo) {
+        TransportButtonColors(
+            container = Color.White.copy(alpha = 0.22f),
+            content = Color.White
+        )
+    } else {
+        expressivePlayPauseButtonColors(activePlayerColorScheme)
+    }
+    val transportSkipColors = if (isPortraitFullBleedVideo) {
+        TransportButtonColors(
+            container = Color.White.copy(alpha = 0.14f),
+            content = Color.White
+        )
+    } else {
+        expressiveSkipButtonColors(activePlayerColorScheme)
+    }
+    val transportSkipButtonColors = TransportButtonColors(
+        container = playerAccentColor,
+        content = playerOnAccentColor
+    )
+    val progressActiveColor = playerOnBaseColor
+
+    val placeholderColor = playerOnBaseColor.copy(alpha = 0.1f)
+    val placeholderOnColor = playerOnBaseColor.copy(alpha = 0.2f)
 
 
 
@@ -661,7 +741,26 @@ fun FullPlayerContent(
     }
 
     val albumCoverSection: @Composable (Modifier) -> Unit = { modifier ->
-        if (syncedVideoEnabled && isSyncedVideoActive) {
+        if (isPortraitFullBleedVideo) {
+            Box(
+                modifier = modifier
+                    .fillMaxWidth()
+                    .pointerInput(song.id) {
+                        detectTapGestures(
+                            onDoubleTap = { offset ->
+                                val currentPos = currentPositionProvider()
+                                val nextPos = if (offset.x < size.width / 2f) {
+                                    (currentPos - 10_000L).coerceAtLeast(0L)
+                                } else {
+                                    val rawForward = currentPos + 10_000L
+                                    if (song.duration > 0L) rawForward.coerceAtMost(song.duration) else rawForward
+                                }
+                                onSeek(nextPos)
+                            }
+                        )
+                    }
+            )
+        } else if (syncedVideoEnabled && isSyncedVideoActive) {
             SyncedCoverVideoPlayer(
                 viewModel = syncedVideoViewModel,
                 trackTitle = song.title,
@@ -671,6 +770,14 @@ fun FullPlayerContent(
                 audioDurationMs = song.duration,
                 isPlayingProvider = isPlayingProvider,
                 onSeekTo = onSeek,
+                effectivePlaybackSpeed = effectivePlaybackSpeed,
+                isRemotePlaybackActive = isRemotePlaybackActive,
+                onEnterPortraitBackground = if (!useTwoPaneLayout) {
+                    { syncedVideoViewModel.setPortraitBackground(true) }
+                } else {
+                    null
+                },
+                onEnterPip = enterPip,
                 modifier = modifier,
             )
         } else {
@@ -766,7 +873,7 @@ fun FullPlayerContent(
             onLyricsClick = onLyricsClick,
             playerOnBaseColor = playerOnBaseColor,
             playerViewModel = playerViewModel,
-            gradientEdgeColor = LocalMaterialTheme.current.primaryContainer,
+            gradientEdgeColor = activePlayerColorScheme.primaryContainer,
             chipColor = playerOnAccentColor.copy(alpha = 0.8f),
             chipContentColor = playerAccentColor,
             onQueueClick = onSongMetadataQueueClick,
@@ -794,7 +901,7 @@ fun FullPlayerContent(
             onLyricsClick = onLyricsClick,
             playerOnBaseColor = playerOnBaseColor,
             playerViewModel = playerViewModel,
-            gradientEdgeColor = LocalMaterialTheme.current.primaryContainer,
+            gradientEdgeColor = activePlayerColorScheme.primaryContainer,
             chipColor = playerOnAccentColor.copy(alpha = 0.8f),
             chipContentColor = playerAccentColor,
             onQueueClick = onSongMetadataQueueClick,
@@ -807,6 +914,23 @@ fun FullPlayerContent(
         )
     }
 
+    val miniLyricsSection: @Composable () -> Unit = {
+        NowPlayingMiniLyrics(
+            enabled = nowPlayingMiniLyricsEnabled,
+            trackKey = song.id,
+            lyricsProvider = lyricsProvider,
+            positionProvider = currentPositionProvider,
+            isPlayingProvider = isPlayingProvider,
+            allowRealtimeUpdates = allowRealtimeUpdates && isSheetVisibleForVideo,
+            syncOffsetMs = lyricsSyncOffset,
+            durationProvider = totalDurationProvider,
+            textColor = playerOnBaseColor,
+            onOpenFullLyrics = onLyricsClick,
+            playbackSpeed = effectivePlaybackSpeed
+        )
+    }
+
+    CompositionLocalProvider(LocalMaterialTheme provides activePlayerColorScheme) {
     Scaffold(
         containerColor = Color.Transparent,
         contentWindowInsets = WindowInsets.safeDrawing,
@@ -1068,6 +1192,40 @@ fun FullPlayerContent(
                                     modifier = Modifier.size(20.dp)
                                 )
                             }
+                            if (isPortraitFullBleedVideo) {
+                                if (enterPip != null) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(38.dp)
+                                            .clip(CircleShape)
+                                            .background(playerOnAccentColor.copy(alpha = 0.7f))
+                                            .clickable { enterPip() },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.PictureInPictureAlt,
+                                            contentDescription = stringResource(R.string.video_pip_cd),
+                                            tint = playerAccentColor,
+                                            modifier = Modifier.size(19.dp)
+                                        )
+                                    }
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .clip(CircleShape)
+                                        .background(playerOnAccentColor.copy(alpha = 0.7f))
+                                        .clickable { syncedVideoViewModel.setPortraitBackground(false) },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.FullscreenExit,
+                                        contentDescription = stringResource(R.string.video_portrait_collapse_cd),
+                                        tint = playerAccentColor,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
                             Box(
                                 modifier = Modifier
                                     .size(38.dp)
@@ -1105,6 +1263,7 @@ fun FullPlayerContent(
                 FullPlayerTwoPaneFoldableContent(
                     paddingValues = paddingValues,
                     albumCoverSection = albumCoverSection,
+                    miniLyricsSection = miniLyricsSection,
                     songMetadataSection = portraitSongMetadataSection,
                     playerProgressSection = playerProgressSection,
                     controlsSection = controlsSection,
@@ -1184,6 +1343,7 @@ fun FullPlayerContent(
                 FullPlayerLandscapeContent(
                     paddingValues = paddingValues,
                     albumCoverSection = albumCoverSection,
+                    miniLyricsSection = miniLyricsSection,
                     songMetadataSection = landscapeSongMetadataSection,
                     playerProgressSection = playerProgressSection,
                     controlsSection = controlsSection
@@ -1192,12 +1352,15 @@ fun FullPlayerContent(
                 FullPlayerPortraitContent(
                     paddingValues = paddingValues,
                     albumCoverSection = albumCoverSection,
+                    miniLyricsSection = miniLyricsSection,
                     songMetadataSection = portraitSongMetadataSection,
                     playerProgressSection = playerProgressSection,
-                    controlsSection = controlsSection
+                    controlsSection = controlsSection,
+                    isPortraitVideoBackdropActive = isPortraitFullBleedVideo
                 )
             }
         }
+    }
     }
     AnimatedVisibility(
         visible = showLyricsSheet,
@@ -1301,13 +1464,17 @@ fun FullPlayerContent(
             isPlayingProvider = isPlayingProvider,
             onPlayPause = onPlayPause,
             onSeekTo = onSeek,
+            onEnterPip = enterPip,
         )
 
-        VideoCandidatePickerDialog(
-            viewModel = syncedVideoViewModel,
-            trackTitle = song.title,
-            trackArtist = song.displayArtist,
-        )
+        if (!isVideoFullscreen) {
+            VideoCandidatePickerDialog(
+                viewModel = syncedVideoViewModel,
+                trackTitle = song.title,
+                trackArtist = song.displayArtist,
+                audioDurationMs = song.duration,
+            )
+        }
     }
 }
 
@@ -1716,9 +1883,11 @@ private fun FullPlayerSongMetadataSection(
 private fun FullPlayerPortraitContent(
     paddingValues: PaddingValues,
     albumCoverSection: @Composable (Modifier) -> Unit,
+    miniLyricsSection: @Composable () -> Unit = {},
     songMetadataSection: @Composable () -> Unit,
     playerProgressSection: @Composable () -> Unit,
-    controlsSection: @Composable () -> Unit
+    controlsSection: @Composable () -> Unit,
+    isPortraitVideoBackdropActive: Boolean = false
 ) {
     Column(
         modifier = Modifier
@@ -1729,14 +1898,15 @@ private fun FullPlayerPortraitContent(
                 vertical = 0.dp
             ),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.SpaceAround
+        verticalArrangement = if (isPortraitVideoBackdropActive) Arrangement.Bottom else Arrangement.SpaceAround
     ) {
-        albumCoverSection(Modifier)
+        albumCoverSection(if (isPortraitVideoBackdropActive) Modifier.fillMaxWidth().weight(1f) else Modifier)
 
         Column(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
+            miniLyricsSection()
             Box(Modifier.align(Alignment.Start)) {
                 songMetadataSection()
             }
@@ -1751,6 +1921,7 @@ private fun FullPlayerPortraitContent(
 private fun FullPlayerTwoPaneFoldableContent(
     paddingValues: PaddingValues,
     albumCoverSection: @Composable (Modifier) -> Unit,
+    miniLyricsSection: @Composable () -> Unit = {},
     songMetadataSection: @Composable () -> Unit,
     playerProgressSection: @Composable () -> Unit,
     controlsSection: @Composable () -> Unit,
@@ -1812,6 +1983,7 @@ private fun FullPlayerTwoPaneFoldableContent(
         ) {
             PlayerColumnContent(
                 albumCoverSection = albumCoverSection,
+                miniLyricsSection = miniLyricsSection,
                 songMetadataSection = songMetadataSection,
                 playerProgressSection = playerProgressSection,
                 controlsSection = controlsSection
@@ -1845,6 +2017,7 @@ private fun FullPlayerTwoPaneFoldableContent(
 @Composable
 private fun PlayerColumnContent(
     albumCoverSection: @Composable (Modifier) -> Unit,
+    miniLyricsSection: @Composable () -> Unit = {},
     songMetadataSection: @Composable () -> Unit,
     playerProgressSection: @Composable () -> Unit,
     controlsSection: @Composable () -> Unit
@@ -1869,6 +2042,7 @@ private fun PlayerColumnContent(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            miniLyricsSection()
             songMetadataSection()
             playerProgressSection()
             controlsSection()
@@ -1880,6 +2054,7 @@ private fun PlayerColumnContent(
 private fun FullPlayerLandscapeContent(
     paddingValues: PaddingValues,
     albumCoverSection: @Composable (Modifier) -> Unit,
+    miniLyricsSection: @Composable () -> Unit = {},
     songMetadataSection: @Composable () -> Unit,
     playerProgressSection: @Composable () -> Unit,
     controlsSection: @Composable () -> Unit
@@ -1916,6 +2091,7 @@ private fun FullPlayerLandscapeContent(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                miniLyricsSection()
                 songMetadataSection()
                 playerProgressSection()
             }
@@ -3077,6 +3253,23 @@ private data class TransportButtonColors(
     val container: Color,
     val content: Color
 )
+
+private fun portraitVideoOverlayColorScheme(base: ColorScheme): ColorScheme {
+    return base.copy(
+        primary = Color.White,
+        onPrimary = Color.Black.copy(alpha = 0.56f),
+        primaryContainer = Color.Black,
+        onPrimaryContainer = Color.White,
+        surfaceContainerLowest = Color.Black.copy(alpha = 0.68f),
+        onSurface = Color.White,
+        primaryFixed = Color.White.copy(alpha = 0.90f),
+        onPrimaryFixed = Color.Black,
+        secondaryFixed = Color.White.copy(alpha = 0.90f),
+        onSecondaryFixed = Color.Black,
+        tertiaryFixed = Color.White.copy(alpha = 0.90f),
+        onTertiaryFixed = Color.Black
+    )
+}
 
 private fun expressivePlayPauseButtonColors(colorScheme: ColorScheme): TransportButtonColors {
     return TransportButtonColors(

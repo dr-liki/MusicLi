@@ -53,9 +53,9 @@ internal object LyricsMatchScorer {
                 ScoredLyricsCandidate(candidate, score)
             }
             .sortedWith(
-                compareByDescending<ScoredLyricsCandidate> { it.candidate.hasWordSync }
+                compareByDescending<ScoredLyricsCandidate> { it.score }
+                    .thenByDescending { it.candidate.hasWordSync }
                     .thenByDescending { it.candidate.hasSyncedContent }
-                    .thenByDescending { it.score }
                     .thenBy { orderMap[it.candidate.providerId] ?: Int.MAX_VALUE }
                     .thenBy {
                         val d = it.candidate.durationSec
@@ -79,7 +79,12 @@ internal object LyricsMatchScorer {
             val tolerance = durationToleranceSeconds(songDurationSeconds, hasSynced, mode)
             val diff = abs(candDur - songDurationSeconds)
             if (diff > tolerance) return null
-            (tolerance - diff).coerceAtLeast(0.0).toInt()
+            if (candidate.isMetadataVerified) {
+                (tolerance - diff).coerceAtLeast(0.0).toInt()
+            } else {
+                // Server did not return independent title/artist metadata; only gate duration without inflating rank.
+                0
+            }
         } else {
             // Plain-only or caption sources without explicit duration must clear stricter title+artist gates.
             0
@@ -99,7 +104,8 @@ internal object LyricsMatchScorer {
             hasSynced -> 10
             else -> 0
         }
-        return titleScore + (artistScore ?: 0) + durationScore + syncBonus
+        val verificationAdjustment = if (candidate.isMetadataVerified) 0 else -5
+        return (titleScore + (artistScore ?: 0) + durationScore + syncBonus + verificationAdjustment).coerceAtLeast(1)
     }
 
     fun cleanTitleSmart(title: String): String {

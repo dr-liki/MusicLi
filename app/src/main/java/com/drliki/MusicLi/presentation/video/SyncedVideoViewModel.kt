@@ -15,7 +15,9 @@ import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.TransferListener
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
@@ -30,6 +32,7 @@ import com.drliki.MusicLi.data.video.YOUTUBE_ORIGIN
 import com.drliki.MusicLi.data.video.YouTubeRateLimitedException
 import com.drliki.MusicLi.data.video.YouTubeVideoStream
 import com.drliki.MusicLi.data.video.extractYoutubeVideoId
+import com.drliki.MusicLi.di.YouTubeOkHttpClient
 import java.io.IOException
 import java.net.ConnectException
 import java.net.SocketTimeoutException
@@ -121,7 +124,7 @@ sealed interface VideoPickerUiState {
 class SyncedVideoViewModel @Inject constructor(
     private val videoRepository: SyncedVideoRepository,
     private val userPreferencesRepository: UserPreferencesRepository,
-    private val okHttpClient: OkHttpClient,
+    @YouTubeOkHttpClient private val okHttpClient: OkHttpClient,
     @ApplicationContext private val appContext: Context,
 ) : ViewModel() {
 
@@ -134,6 +137,12 @@ class SyncedVideoViewModel @Inject constructor(
     private val _isFullscreen = MutableStateFlow(false)
     val isFullscreen: StateFlow<Boolean> = _isFullscreen.asStateFlow()
 
+    private val _isPortraitBackground = MutableStateFlow(false)
+    val isPortraitBackground: StateFlow<Boolean> = _isPortraitBackground.asStateFlow()
+
+    private val _videoAspectRatio = MutableStateFlow(16f / 9f)
+    val videoAspectRatio: StateFlow<Float> = _videoAspectRatio.asStateFlow()
+
     private val _videoPickerState = MutableStateFlow<VideoPickerUiState>(VideoPickerUiState.Hidden)
     val videoPickerState: StateFlow<VideoPickerUiState> = _videoPickerState.asStateFlow()
 
@@ -144,6 +153,14 @@ class SyncedVideoViewModel @Inject constructor(
     private var loadJob: Job? = null
     private var videoSearchJob: Job? = null
     private var linkRefreshesLeft = 0
+    @Volatile
+    private var isHostVisible = true
+    @Volatile
+    private var activeRequestHeaders: Map<String, String> = mapOf(
+        "User-Agent" to ANDROID_VR_USER_AGENT,
+        "Origin" to YOUTUBE_ORIGIN,
+        "Referer" to "$YOUTUBE_ORIGIN/",
+    )
 
     private var currentTitle: String? = null
     private var currentArtist: String? = null
@@ -168,18 +185,28 @@ class SyncedVideoViewModel @Inject constructor(
     val player: ExoPlayer by lazy {
         _playerInitialized = true
         val httpFactory = OkHttpDataSource.Factory(okHttpClient)
-            .setUserAgent(ANDROID_VR_USER_AGENT)
-            .setDefaultRequestProperties(
-                mapOf(
-                    "User-Agent" to ANDROID_VR_USER_AGENT,
-                    "Origin" to YOUTUBE_ORIGIN,
-                    "Referer" to "$YOUTUBE_ORIGIN/",
-                )
-            )
         val defaultDataSourceFactory = DefaultDataSource.Factory(appContext, httpFactory)
+        val headerAwareUpstreamFactory = DataSource.Factory {
+            val delegate = defaultDataSourceFactory.createDataSource()
+            object : DataSource by delegate {
+                override fun open(dataSpec: DataSpec): Long {
+                    val mergedHeaders = activeRequestHeaders + dataSpec.httpRequestHeaders
+                    val headeredSpec = if (mergedHeaders == dataSpec.httpRequestHeaders) {
+                        dataSpec
+                    } else {
+                        dataSpec.buildUpon().setHttpRequestHeaders(mergedHeaders).build()
+                    }
+                    return delegate.open(headeredSpec)
+                }
+
+                override fun addTransferListener(transferListener: TransferListener) {
+                    delegate.addTransferListener(transferListener)
+                }
+            }
+        }
         val chunkedFactory = DataSource.Factory {
             ChunkedRangeDataSource(
-                upstream = defaultDataSourceFactory.createDataSource(),
+                upstream = headerAwareUpstreamFactory.createDataSource(),
                 chunkSize = 512 * 1024L,
                 refresher = { failedUri -> refreshStreamUrlSync(failedUri) },
             )
@@ -199,6 +226,18 @@ class SyncedVideoViewModel @Inject constructor(
                     .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true)
                     .build()
                 addListener(object : Player.Listener {
+                    override fun onVideoSizeChanged(videoSize: androidx.media3.common.VideoSize) {
+                        if (videoSize.width > 0 && videoSize.height > 0) {
+                            val w = videoSize.width * videoSize.pixelWidthHeightRatio
+                            val h = videoSize.height.toFloat()
+                            val rotated = videoSize.unappliedRotationDegrees % 180 != 0
+                            val ratio = if (rotated) h / w else w / h
+                            if (ratio > 0f && ratio.isFinite()) {
+                                _videoAspectRatio.value = ratio
+                            }
+                        }
+                    }
+
                     override fun onPlaybackStateChanged(playbackState: Int) {
                         if (playbackState == Player.STATE_ENDED) {
                             isFreeRunAfterEnd = false
@@ -239,6 +278,26 @@ class SyncedVideoViewModel @Inject constructor(
                 } else {
                     freshBundle.defaultStream
                 }
+                if (targetStream.requestHeaders.isNotEmpty()) {
+                    activeRequestHeaders = targetStream.requestHeaders
+                }
+                val resolvedHeight = if (ready.selectedHeight != null && ready.selectedHeight > 0 && targetStream.height == ready.selectedHeight) {
+                    ready.selectedHeight
+                } else {
+                    null
+                }
+                viewModelScope.launch {
+                    val current = _uiState.value as? SyncedVideoUiState.Ready
+                    if (current != null && current.bundle.videoId == freshBundle.videoId) {
+                        _uiState.value = current.copy(
+                            bundle = freshBundle,
+                            activeStream = targetStream,
+                            selectedHeight = resolvedHeight,
+                            isRefreshing = false,
+                            isStreamEnded = false,
+                        )
+                    }
+                }
                 ChunkedRangeDataSource.Replacement(
                     uri = Uri.parse(targetStream.url),
                     requestHeaders = targetStream.requestHeaders,
@@ -247,18 +306,49 @@ class SyncedVideoViewModel @Inject constructor(
         }.getOrNull()
     }
 
+    fun setHostVisibility(visible: Boolean) {
+        if (isHostVisible == visible) return
+        isHostVisible = visible
+        if (!visible) {
+            loadJob?.cancel()
+            loadJob = null
+            if (_playerInitialized) {
+                player.pause()
+                player.stop()
+                player.clearMediaItems()
+            }
+            return
+        }
+        val title = currentTitle ?: return
+        val artist = currentArtist ?: return
+        if (_isVideoActive.value) {
+            currentKey = null
+            loadVideo(title, artist, currentGenre, currentDurationMs, pendingInitialPositionMs)
+        }
+    }
+
     fun setVideoActive(active: Boolean) {
         _isVideoActive.value = active
         if (!active) {
             _isFullscreen.value = false
+            _isPortraitBackground.value = false
+            loadJob?.cancel()
+            loadJob = null
+            currentKey = null
             if (_playerInitialized) {
                 player.pause()
+                player.stop()
+                player.clearMediaItems()
             }
         }
     }
 
     fun setFullscreen(fullscreen: Boolean) {
         _isFullscreen.value = fullscreen
+    }
+
+    fun setPortraitBackground(enabled: Boolean) {
+        _isPortraitBackground.value = enabled
     }
 
     fun toggleVideo() {
@@ -278,12 +368,15 @@ class SyncedVideoViewModel @Inject constructor(
         currentDurationMs = durationMs
         pendingInitialPositionMs = initialPositionMs
 
+        if (!isHostVisible) return
+
         val selectedVideoId = videoRepository.savedVideoOverride(title, artist)
         val key = "$title|$artist|$genre|$durationMs|$selectedVideoId"
         if (currentKey == key && (_uiState.value is SyncedVideoUiState.Ready || loadJob?.isActive == true)) return
 
         loadJob?.cancel()
         if (currentKey != null && currentKey != key) {
+            _isPortraitBackground.value = false
             if (_playerInitialized) {
                 player.stop()
                 player.clearMediaItems()
@@ -332,7 +425,7 @@ class SyncedVideoViewModel @Inject constructor(
                     )
                     val initialPos = pendingInitialPositionMs ?: 0L
                     pendingInitialPositionMs = null
-                    prepareMediaItem(activeStream.url, initialPos)
+                    prepareMediaItem(activeStream, initialPos)
                 }
                 .onFailure { error ->
                     _uiState.value = mapFetchError(error)
@@ -362,9 +455,13 @@ class SyncedVideoViewModel @Inject constructor(
         }
     }
 
-    private fun prepareMediaItem(url: String, startPositionMs: Long = 0L) {
+    private fun prepareMediaItem(stream: YouTubeVideoStream, startPositionMs: Long = 0L) {
+        if (!isHostVisible) return
         if (_playerInitialized || _isVideoActive.value) {
-            val mediaItem = MediaItem.Builder().setUri(url).build()
+            if (stream.requestHeaders.isNotEmpty()) {
+                activeRequestHeaders = stream.requestHeaders
+            }
+            val mediaItem = MediaItem.Builder().setUri(stream.url).build()
             if (startPositionMs > 0L) {
                 player.setMediaItem(mediaItem, startPositionMs)
             } else {
@@ -392,11 +489,14 @@ class SyncedVideoViewModel @Inject constructor(
         } else {
             null
         }
+        if (targetStream.requestHeaders.isNotEmpty()) {
+            activeRequestHeaders = targetStream.requestHeaders
+        }
         _uiState.value = current.copy(
             activeStream = targetStream,
             selectedHeight = effectiveHeight,
         )
-        if (_playerInitialized) {
+        if (_playerInitialized && isHostVisible) {
             val currentPos = player.currentPosition
             val isPlaying = player.playWhenReady
             val mediaItem = MediaItem.Builder().setUri(targetStream.url).build()
@@ -408,7 +508,10 @@ class SyncedVideoViewModel @Inject constructor(
         }
     }
 
-    fun refreshCurrentVideoLink(currentPositionMs: Long? = null) {
+    fun refreshCurrentVideoLink(
+        currentPositionMs: Long? = null,
+        fromErrorRecovery: Boolean = false,
+    ) {
         val title = currentTitle ?: return
         val artist = currentArtist ?: return
         val genre = currentGenre
@@ -425,13 +528,17 @@ class SyncedVideoViewModel @Inject constructor(
         }
 
         currentKey = null
-        linkRefreshesLeft = MAX_LINK_REFRESHES_PER_SONG
+        if (!fromErrorRecovery) {
+            linkRefreshesLeft = MAX_LINK_REFRESHES_PER_SONG
+        }
         loadJob?.cancel()
         if (_playerInitialized) {
             player.stop()
             player.clearMediaItems()
         }
         runCatching { okHttpClient.connectionPool.evictAll() }
+
+        if (!isHostVisible) return
 
         loadJob = viewModelScope.launch {
             if (!hasInternetConnection(appContext)) {
@@ -465,7 +572,10 @@ class SyncedVideoViewModel @Inject constructor(
                     isStreamEnded = false,
                 )
 
-                if (_playerInitialized || _isVideoActive.value) {
+                if (isHostVisible && (_playerInitialized || _isVideoActive.value)) {
+                    if (activeStream.requestHeaders.isNotEmpty()) {
+                        activeRequestHeaders = activeStream.requestHeaders
+                    }
                     val mediaItem = MediaItem.Builder().setUri(activeStream.url).build()
                     player.setMediaItem(mediaItem, targetPos.coerceAtLeast(0L))
                     player.prepare()
@@ -518,14 +628,14 @@ class SyncedVideoViewModel @Inject constructor(
 
     fun onVideoPlaybackError(error: Throwable? = null) {
         val ready = _uiState.value as? SyncedVideoUiState.Ready ?: return
-        if (ready.selectedHeight != null) {
+        if (shouldFallbackToAutoStreamOnError(ready)) {
             // Fall back to Auto for this song only without overwriting the saved default preference
             selectQuality(null, persistPreference = false)
             return
         }
         if (linkRefreshesLeft > 0) {
             linkRefreshesLeft--
-            refreshCurrentVideoLink()
+            refreshCurrentVideoLink(fromErrorRecovery = true)
         } else {
             _uiState.value = if (!hasInternetConnection(appContext)) {
                 SyncedVideoUiState.Error(VIDEO_ERROR_OFFLINE)
@@ -533,6 +643,11 @@ class SyncedVideoViewModel @Inject constructor(
                 mapFetchError(error, "Video stream unavailable")
             }
         }
+    }
+
+    internal companion object {
+        internal fun shouldFallbackToAutoStreamOnError(ready: SyncedVideoUiState.Ready): Boolean =
+            ready.selectedHeight != null && ready.bundle.defaultStream.url != ready.activeStream.url
     }
 
     fun openVideoPicker(title: String, artist: String, genre: String? = null, durationMs: Long? = null) {
@@ -625,35 +740,41 @@ class SyncedVideoViewModel @Inject constructor(
 
     fun selectVideo(candidate: VideoSearchCandidate) {
         val request = videoPickerRequest ?: return
-        videoRepository.saveVideoOverride(
-            title = request.title,
-            artist = request.artist,
-            videoId = candidate.videoId,
-            videoTitle = candidate.title,
-            videoChannel = candidate.channel,
-            durationSeconds = candidate.durationSeconds,
-        )
         dismissVideoPicker()
-        currentKey = null
-        loadVideo(request.title, request.artist, request.genre, request.durationMs)
+        viewModelScope.launch {
+            videoRepository.saveVideoOverrideAndWait(
+                title = request.title,
+                artist = request.artist,
+                videoId = candidate.videoId,
+                videoTitle = candidate.title,
+                videoChannel = candidate.channel,
+                durationSeconds = candidate.durationSeconds,
+            )
+            currentKey = null
+            loadVideo(request.title, request.artist, request.genre, request.durationMs, pendingInitialPositionMs)
+        }
     }
 
     fun selectVideoUrl(input: String): Boolean {
         val videoId = extractYoutubeVideoId(input) ?: return false
         val request = videoPickerRequest ?: return false
-        videoRepository.saveVideoOverride(request.title, request.artist, videoId)
         dismissVideoPicker()
-        currentKey = null
-        loadVideo(request.title, request.artist, request.genre, request.durationMs)
+        viewModelScope.launch {
+            videoRepository.saveVideoOverrideAndWait(request.title, request.artist, videoId)
+            currentKey = null
+            loadVideo(request.title, request.artist, request.genre, request.durationMs, pendingInitialPositionMs)
+        }
         return true
     }
 
     fun clearVideoOverride() {
         val request = videoPickerRequest ?: return
-        videoRepository.clearVideoOverride(request.title, request.artist)
         dismissVideoPicker()
-        currentKey = null
-        loadVideo(request.title, request.artist, request.genre, request.durationMs)
+        viewModelScope.launch {
+            videoRepository.clearVideoOverrideAndWait(request.title, request.artist)
+            currentKey = null
+            loadVideo(request.title, request.artist, request.genre, request.durationMs, pendingInitialPositionMs)
+        }
     }
 
     @OptIn(UnstableApi::class)

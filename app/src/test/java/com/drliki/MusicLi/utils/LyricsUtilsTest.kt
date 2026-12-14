@@ -261,7 +261,7 @@ class LyricsUtilsTest {
     }
 
     @Test
-    fun parseLyrics_stripsAdditionalLrcTimestampsFromLines() {
+    fun parseLyrics_expandsRepeatedLrcTimestampsAcrossLines() {
         val lrc = """
             [00:12.57] Sinking under
             [00:26.42][01:12.34] Three in the morning, I ain't slept all weekend
@@ -273,12 +273,30 @@ class LyricsUtilsTest {
 
         assertEquals(
             listOf(
-                "Sinking under",
-                "Three in the morning, I ain't slept all weekend",
-                "My heart keeps breaking"
+                12_570 to "Sinking under",
+                26_420 to "Three in the morning, I ain't slept all weekend",
+                41_710 to "My heart keeps breaking",
+                52_960 to "My heart keeps breaking",
+                72_340 to "Three in the morning, I ain't slept all weekend",
+                87_420 to "My heart keeps breaking"
             ),
-            synced.map { it.line }
+            synced.map { it.time to it.line }
         )
+    }
+
+    @Test
+    fun parseLyrics_supportsSingleDigitMinutesAndPlainBrackets() {
+        val lrc = """
+            [1:05.20] Single digit minute line
+        """.trimIndent()
+        val plainWithBrackets = "Chorus [x2]\nKeep singing"
+
+        val syncedLyrics = LyricsUtils.parseLyrics(lrc)
+        val synced = requireNotNull(syncedLyrics.synced)
+        assertEquals(listOf(65_200 to "Single digit minute line"), synced.map { it.time to it.line })
+
+        val plainLyrics = LyricsUtils.parseLyrics(plainWithBrackets)
+        assertEquals(listOf("Chorus [x2]", "Keep singing"), plainLyrics.plain)
     }
 
     @Test

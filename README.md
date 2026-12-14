@@ -54,13 +54,14 @@ The app works **100% offline by default**. No ads, no analytics, and no telemetr
 - **Listening Stats & Recap**: Room-backed listening analytics with custom date ranges, period comparisons, active streak and daily goal progress ring, completion vs. early-skip rates, 7×24 and yearly activity heatmaps, *Rising This Week* and *Rediscover Favorites* mixes, expandable Heavy Rotation leaderboards, CSV/JSON/ListenBrainz export & import, shareable Material You summary cards, and annual Musical Recap.
 
 ### Lyrics, Translation & Romanization
-- **Multi-Format & 9-Provider Lookup**: Reads embedded audio tags and local `.lrc` / TTML files, and searches across `LRCLIB`, `BetterLyrics`, `lrc.red`, `Paxsenix`, `KuGou`, `JioSaavn`, `YouTube`, `NetEase`, and `Lyrics.ovh` with pre-filled Title & Artist search controls and optional auto-embedding.
+- **Multi-Format & 9-Provider Lookup**: Reads embedded audio tags and local `.lrc` / TTML files, and searches across `LRCLIB`, `BetterLyrics`, `lrc.red`, `Lastwave Lyrics`, `KuGou`, `JioSaavn`, `YouTube`, `NetEase`, and `Lyrics.ovh` with pre-filled Title & Artist search controls and optional auto-embedding.
+- **Now Playing Mini Lyrics & Word Glow**: Live 1–2 line synced lyrics directly above the song title on Now Playing with syllable-level highlight sweep, auto-collapse on instrumental breaks, and tap-to-open full Lyrics.
 - **Bulk Auto-Embed**: Priority-ordered library-wide synced lyrics fetcher with rate-limit pause/resume and MediaStore permission handling.
 - **Translation & Phonetic Romanization**: On-demand live line translation plus offline Urdu and 7-script Indic phonetic romanization (including natural Tamil long-vowel and Aytham rules) alongside synced word/line highlighting.
 
 ### Explore, Synced Video & Self-Hosted Cloud
 - **Explore Catalog & Offline Downloads**: Browse & Discover 2×2 categories (*New Releases*, *Charts*, *Playlists*, *Artists*), pull-to-refresh rotating feeds, streaming playback with direct artist navigation, and offline M4A + `.lrc` downloads with automatic Title-Cased language genre tagging.
-- **Synced Cover Videos**: Synced **YouTube cover-video** player with SponsorBlock intro-offset alignment, selectable stream quality, automatic and manual YouTube video matching, clear rate-limit/offline prompts, and fullscreen orientation lock.
+- **Synced Cover Videos, `9:16` Blurred Backdrop & PiP Mode**: Synced **YouTube cover-video** player with SponsorBlock intro-offset alignment, selectable stream quality, `9:16` full-bleed blurred Now Playing video backdrop, **Picture-in-Picture (PiP)** mini-window playback (synced video or 1:1 album artwork with optional bottom lyric line and Prev/Play-Pause/Next actions), automatic and manual YouTube video matching, and fullscreen orientation lock.
 - **Self-Hosted Servers & Enrichment**: **Navidrome / Subsonic** and **Jellyfin** account login, multi-library sync, streaming, and offline downloads; optional **ListenBrainz** scrobbling, **MusicBrainz** metadata matching, and **Deezer** artist portrait caching.
 
 ### Overview Matrix
@@ -70,9 +71,9 @@ The app works **100% offline by default**. No ads, no analytics, and no telemetr
 | Playback & Multi-Queue | Media3 + Jellyfin FFmpeg decoder, gapless playback, crossfade, custom transitions, persistent Multi-Queue (pin/lock/split/chain/per-queue speed), Chromecast & Unified Output sheet, equalizer, mashup, audio bookmarks, sleep timer |
 | Library & Stats | Local MediaStore scanning (`MP3`, `FLAC`, `AAC`, `OGG`, `WAV`, `M4A`), smart mixes, tag/cover-art editor, duplicate scanner, Storage Sense, deep Listening Stats & heatmaps, Recap |
 | Self-Hosted | Navidrome/Subsonic and Jellyfin multi-library sync, streaming, resilient cover loading, and app-private offline downloads |
-| Lyrics | Embedded tags, `.lrc`/TTML sidecars, 9-provider lookup with optional auto-embed, priority-ordered bulk auto-embed, live translation, Urdu & 7-script Indic romanization |
-| Explore & Video | Browse & Discover categories, JioSaavn streaming & offline M4A + LRC downloads (with optional language-as-genre tagging), synced YouTube cover videos with SponsorBlock offsets |
-| UI & Platform | Album-art dynamic palette, Home Resume queues & circular carousel, Saved Queues split screen, unified `MusicLiDialog` popups, AMOLED theme, Glance widgets & QS Resume Queue tile, Connected Devices & Casting toggles, Android Auto, GitHub Releases updater |
+| Lyrics | Embedded tags, `.lrc`/TTML sidecars, 9-provider lookup (`Lastwave Lyrics`, `LRCLIB`, `BetterLyrics`, etc.) with optional auto-embed, Now Playing synced mini lyrics, priority-ordered bulk auto-embed, live translation, Urdu & 7-script Indic romanization |
+| Explore & Video | Browse & Discover categories, JioSaavn streaming & offline M4A + LRC downloads (with optional language-as-genre tagging), synced YouTube cover videos with `9:16` blurred Now Playing backdrop, PiP mode, and SponsorBlock offsets |
+| UI & Platform | Album-art dynamic palette, Home Resume queues & circular carousel, Saved Queues split screen, Picture-in-Picture (`PipPlayerOverlay`), Vivo / iQOO OriginOS Music Card & Origin Island bridge (`MusicLi-*-vivo-origin.apk`), AMOLED theme, Glance widgets & QS Resume Queue tile, Connected Devices & Casting toggles, Android Auto, GitHub Releases updater |
 | Backup & Sync | Encrypted (`AES-256-GCM`) and plain `.pxpl` backup/restore (with `PLAYBACK_QUEUES` schema `v7`) plus `.m3u8` folder sync (compatible with PixelPlayerOSS archives) |
 
 ## Migrating from PixelPlayerOSS
@@ -96,6 +97,8 @@ Package ID (for Obtainium / Android):
 ```text
 com.drliki.MusicLi
 ```
+
+Optional **Vivo / iQOO OriginOS** build (`MusicLi-<version>-vivo-origin.apk`, package ID `com.tencent.qqmusic`, `-PvivoOrigin=true`) enables OriginOS lock-screen card & Origin Island synced lyrics, loop mode, heart favorites, and queue/favorites/local lists with isolated in-app updates.
 
 ## Online Services & Privacy
 

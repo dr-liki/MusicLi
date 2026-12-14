@@ -18,14 +18,19 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
@@ -33,11 +38,13 @@ import androidx.compose.material.icons.filled.Forward10
 import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.HighQuality
 import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.ScreenRotation
 import androidx.compose.material.icons.filled.Search
+import com.drliki.MusicLi.presentation.pip.LocalIsInPictureInPictureMode
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
@@ -68,6 +75,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -89,9 +97,16 @@ fun SyncedVideoDialog(
     isPlayingProvider: () -> Boolean,
     onPlayPause: () -> Unit,
     onSeekTo: (Long) -> Unit,
+    onEnterPip: (() -> Unit)? = null,
 ) {
     val isFullscreen by viewModel.isFullscreen.collectAsStateWithLifecycle()
-    if (!isFullscreen) return
+    val isInPip = LocalIsInPictureInPictureMode.current
+    LaunchedEffect(isInPip) {
+        if (isInPip && isFullscreen) {
+            viewModel.setFullscreen(false)
+        }
+    }
+    if (!isFullscreen || isInPip) return
 
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val view = LocalView.current
@@ -102,27 +117,31 @@ fun SyncedVideoDialog(
     var currentPositionMs by remember { mutableLongStateOf(currentPositionProvider()) }
     var isPlaying by remember { mutableStateOf(isPlayingProvider()) }
 
-    var videoAspectRatio by remember(uiState) {
-        val stream = (uiState as? SyncedVideoUiState.Ready)?.activeStream
-        mutableFloatStateOf(computeVideoAspectRatio(viewModel.player, stream))
+    val readyState = uiState as? SyncedVideoUiState.Ready
+    var videoAspectRatio by remember(readyState?.bundle?.videoId, readyState?.activeStream?.itag) {
+        mutableFloatStateOf(
+            if (readyState != null) computeVideoAspectRatio(viewModel.player, readyState.activeStream) else 16f / 9f
+        )
     }
 
-    DisposableEffect(viewModel.player) {
-        val stream = (uiState as? SyncedVideoUiState.Ready)?.activeStream
-        videoAspectRatio = computeVideoAspectRatio(viewModel.player, stream)
-        val listener = object : androidx.media3.common.Player.Listener {
-            override fun onVideoSizeChanged(videoSize: androidx.media3.common.VideoSize) {
-                if (videoSize.width > 0 && videoSize.height > 0) {
-                    val ratio = (videoSize.width.toFloat() * videoSize.pixelWidthHeightRatio) / videoSize.height.toFloat()
-                    if (ratio > 0f && ratio.isFinite()) {
-                        videoAspectRatio = ratio
+    if (readyState != null) {
+        DisposableEffect(readyState.bundle.videoId, readyState.activeStream.itag) {
+            val player = viewModel.player
+            videoAspectRatio = computeVideoAspectRatio(player, readyState.activeStream)
+            val listener = object : androidx.media3.common.Player.Listener {
+                override fun onVideoSizeChanged(videoSize: androidx.media3.common.VideoSize) {
+                    if (videoSize.width > 0 && videoSize.height > 0) {
+                        val ratio = (videoSize.width.toFloat() * videoSize.pixelWidthHeightRatio) / videoSize.height.toFloat()
+                        if (ratio > 0f && ratio.isFinite()) {
+                            videoAspectRatio = ratio
+                        }
                     }
                 }
             }
-        }
-        viewModel.player.addListener(listener)
-        onDispose {
-            viewModel.player.removeListener(listener)
+            player.addListener(listener)
+            onDispose {
+                player.removeListener(listener)
+            }
         }
     }
 
@@ -147,9 +166,12 @@ fun SyncedVideoDialog(
         val activity = (view.context as? Activity)
             ?: generateSequence(view.context) { (it as? ContextWrapper)?.baseContext }
                 .filterIsInstance<Activity>().firstOrNull()
+        val isLargeScreen = PhoneOrientationPolicy.isLargeScreen(activity)
         val prevOrientation = activity?.requestedOrientation
-        PhoneOrientationPolicy.setFullscreenLandscapeOverride(activity, true)
-        activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        if (activity != null && !isLargeScreen) {
+            PhoneOrientationPolicy.setFullscreenLandscapeOverride(activity, true)
+            activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        }
 
         val window = activity?.window
         val insetsController = window?.let { WindowCompat.getInsetsController(it, view) }
@@ -157,9 +179,11 @@ fun SyncedVideoDialog(
         insetsController?.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         insetsController?.hide(WindowInsetsCompat.Type.systemBars())
         onDispose {
-            PhoneOrientationPolicy.setFullscreenLandscapeOverride(activity, false)
-            if (prevOrientation != null) {
-                activity.requestedOrientation = prevOrientation
+            if (!PhoneOrientationPolicy.isLargeScreen(activity)) {
+                PhoneOrientationPolicy.setFullscreenLandscapeOverride(activity, false)
+                if (prevOrientation != null) {
+                    activity?.requestedOrientation = prevOrientation
+                }
             }
             if (prevBehavior != null) insetsController.systemBarsBehavior = prevBehavior
             insetsController?.show(WindowInsetsCompat.Type.systemBars())
@@ -173,6 +197,20 @@ fun SyncedVideoDialog(
             decorFitsSystemWindows = false,
         ),
     ) {
+        val dialogView = LocalView.current
+        DisposableEffect(dialogView) {
+            val dialogWindow = (dialogView.parent as? DialogWindowProvider)?.window
+            val dialogController = dialogWindow?.let { WindowCompat.getInsetsController(it, dialogView) }
+            if (dialogWindow != null) {
+                WindowCompat.setDecorFitsSystemWindows(dialogWindow, false)
+                dialogController?.systemBarsBehavior =
+                    WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                dialogController?.hide(WindowInsetsCompat.Type.systemBars())
+            }
+            onDispose {
+                dialogController?.show(WindowInsetsCompat.Type.systemBars())
+            }
+        }
         BackHandler {
             viewModel.setFullscreen(false)
         }
@@ -185,7 +223,25 @@ fun SyncedVideoDialog(
         ) {
             when (val state = uiState) {
                 is SyncedVideoUiState.Loading -> {
-                    CircularProgressIndicator(color = Color.White)
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        CircularProgressIndicator(
+                            color = Color.White,
+                            modifier = Modifier.align(Alignment.Center),
+                        )
+                        IconButton(
+                            onClick = { viewModel.setFullscreen(false) },
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .windowInsetsPadding(WindowInsets.safeDrawing.union(WindowInsets.displayCutout))
+                                .padding(16.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Close,
+                                contentDescription = stringResource(R.string.video_close_cd),
+                                tint = Color.White,
+                            )
+                        }
+                    }
                 }
                 is SyncedVideoUiState.Error -> {
                     Column(
@@ -200,7 +256,7 @@ fun SyncedVideoDialog(
                         )
                         Spacer(Modifier.height(8.dp))
                         IconButton(onClick = { viewModel.setFullscreen(false) }) {
-                            Icon(Icons.Filled.Close, contentDescription = "Close", tint = Color.White)
+                            Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.video_close_cd), tint = Color.White)
                         }
                     }
                 }
@@ -303,7 +359,8 @@ fun SyncedVideoDialog(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .background(Color.Black.copy(alpha = 0.5f))
-                                .padding(24.dp),
+                                .windowInsetsPadding(WindowInsets.safeDrawing.union(WindowInsets.displayCutout))
+                                .padding(20.dp),
                         ) {
                             // Top HUD: 3 distinct lines
                             Column(
@@ -424,6 +481,16 @@ fun SyncedVideoDialog(
                                             tint = Color.White,
                                         )
                                     }
+
+                                    if (onEnterPip != null) {
+                                        IconButton(onClick = onEnterPip) {
+                                            Icon(
+                                                imageVector = Icons.Filled.PictureInPictureAlt,
+                                                contentDescription = stringResource(R.string.video_pip_cd),
+                                                tint = Color.White,
+                                            )
+                                        }
+                                    }
                                 }
                             }
 
@@ -466,7 +533,8 @@ fun SyncedVideoDialog(
 
                                 IconButton(
                                     onClick = {
-                                        val newPos = (currentPositionMs + 10_000L).coerceAtMost(audioDurationMs)
+                                        val rawForward = currentPositionMs + 10_000L
+                                        val newPos = if (audioDurationMs > 0L) rawForward.coerceAtMost(audioDurationMs) else rawForward
                                         currentPositionMs = newPos
                                         onSeekTo(newPos)
                                     },
@@ -474,7 +542,7 @@ fun SyncedVideoDialog(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Filled.Forward10,
-                                        contentDescription = "Forward 10s",
+                                        contentDescription = stringResource(R.string.video_forward_10_cd),
                                         tint = Color.White,
                                         modifier = Modifier.size(40.dp),
                                     )
@@ -489,14 +557,19 @@ fun SyncedVideoDialog(
                             ) {
                                 val currentMs = if (isSeeking) seekPositionMs.toLong() else currentPositionMs
                                 Slider(
-                                    value = if (audioDurationMs > 0) currentMs.toFloat() / audioDurationMs else 0f,
+                                    value = if (audioDurationMs > 0) (currentMs.toFloat() / audioDurationMs).coerceIn(0f, 1f) else 0f,
+                                    enabled = audioDurationMs > 0L,
                                     onValueChange = { frac ->
-                                        isSeeking = true
-                                        seekPositionMs = frac * audioDurationMs
+                                        if (audioDurationMs > 0L) {
+                                            isSeeking = true
+                                            seekPositionMs = frac * audioDurationMs
+                                        }
                                     },
                                     onValueChangeFinished = {
-                                        onSeekTo(seekPositionMs.toLong())
-                                        currentPositionMs = seekPositionMs.toLong()
+                                        if (audioDurationMs > 0L) {
+                                            onSeekTo(seekPositionMs.toLong())
+                                            currentPositionMs = seekPositionMs.toLong()
+                                        }
                                         isSeeking = false
                                     },
                                     colors = SliderDefaults.colors(

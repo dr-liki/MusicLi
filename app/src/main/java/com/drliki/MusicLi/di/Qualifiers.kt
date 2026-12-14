@@ -36,3 +36,10 @@ annotation class AppScope
 @Qualifier
 @Retention(AnnotationRetention.BINARY)
 annotation class ListenBrainzRetrofit
+
+/**
+ * Qualifier for OkHttpClient dedicated to YouTube stream extraction, SponsorBlock, and video playback.
+ */
+@Qualifier
+@Retention(AnnotationRetention.BINARY)
+annotation class YouTubeOkHttpClient

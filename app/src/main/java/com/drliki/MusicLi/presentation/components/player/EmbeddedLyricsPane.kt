@@ -291,9 +291,9 @@ fun EmbeddedLyricsPane(
     val animatedLyricsBlurEnabled by animatedLyricsBlurEnabledFlow.collectAsStateWithLifecycle(initialValue = true)
 
     val animatedLyricsBlurStrengthFlow = remember(context) {
-        context.dataStore.data.map { it[floatPreferencesKey("animated_lyrics_blur_strength")] ?: 2.5f }
+        context.dataStore.data.map { (it[floatPreferencesKey("animated_lyrics_blur_strength")] ?: 2.0f).coerceIn(0.1f, 2f) }
     }
-    val animatedLyricsBlurStrength by animatedLyricsBlurStrengthFlow.collectAsStateWithLifecycle(initialValue = 2.5f)
+    val animatedLyricsBlurStrength by animatedLyricsBlurStrengthFlow.collectAsStateWithLifecycle(initialValue = 2.0f)
 
     val lyricsWordHighlightStyleFlow = remember(context) {
         context.dataStore.data.map { LyricsWordHighlightStyle.fromStorage(it[LYRICS_WORD_HIGHLIGHT_STYLE_KEY]) }
@@ -379,6 +379,9 @@ fun EmbeddedLyricsPane(
 
     val syncedListState = rememberLazyListState(initialFirstVisibleItemIndex = currentLineIndex)
     val staticListState = rememberLazyListState()
+    LaunchedEffect(stablePlayerState.currentSong?.id) {
+        staticListState.scrollToItem(0)
+    }
 
     val resolvedAutoscrollSpec: AnimationSpec<Float> = remember(autoscrollAnimationSpec) {
         autoscrollAnimationSpec ?: tween(durationMillis = 350, easing = FastOutSlowInEasing)
@@ -694,11 +697,12 @@ fun EmbeddedLyricsPane(
                                         duetLayoutEnabled = lyricsDuetLayoutEnabled,
                                         showBackgroundVocals = showLyricsBackgroundVocals,
                                         footer = {
-                                            if (lyrics.areFromRemote) {
+                                            if (lyrics.areFromRemote || !lyrics.providerLabel.isNullOrBlank()) {
                                                 item(key = "provider_text") {
                                                     ProviderText(
                                                         providerText = context.resources.getString(R.string.lyrics_provided_by),
-                                                        uri = context.resources.getString(R.string.lrclib_uri),
+                                                        uri = lyrics.attributionUrl ?: context.resources.getString(R.string.lrclib_uri),
+                                                        providerName = lyrics.providerLabel ?: "LRCLIB",
                                                         textAlign = TextAlign.Center,
                                                         accentColor = lyricHighlightColor,
                                                         modifier = Modifier

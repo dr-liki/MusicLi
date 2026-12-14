@@ -47,6 +47,7 @@ class BetterLyricsProvider @Inject constructor(
                 rawLyrics = ttml,
                 hasSyncedContent = true,
                 hasWordSync = ttml.contains("<span", ignoreCase = true),
+                isMetadataVerified = false,
             )
         )
     }

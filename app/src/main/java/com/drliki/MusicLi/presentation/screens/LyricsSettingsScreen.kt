@@ -260,6 +260,17 @@ fun LyricsSettingsScreen(
                     )
 
                     SwitchSettingItem(
+                        title = stringResource(R.string.lyrics_now_playing_mini_title),
+                        subtitle = stringResource(R.string.lyrics_now_playing_mini_subtitle),
+                        checked = uiState.nowPlayingMiniLyricsEnabled,
+                        onCheckedChange = settingsViewModel::setNowPlayingMiniLyricsEnabled,
+                        leadingIcon = {
+                            Icon(painterResource(R.drawable.rounded_lyrics_24), null, tint = MaterialTheme.colorScheme.secondary)
+                        },
+                        modifier = Modifier.settingHighlight("item_lyrics_now_playing_mini", highlightKey)
+                    )
+
+                    SwitchSettingItem(
                         title = stringResource(R.string.lyrics_background_vocals_title),
                         subtitle = stringResource(R.string.lyrics_background_vocals_subtitle),
                         checked = uiState.showLyricsBackgroundVocals,

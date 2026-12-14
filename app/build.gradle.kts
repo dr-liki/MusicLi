@@ -37,6 +37,16 @@ val enableComposeCompilerReports = providers.gradleProperty("pixelplayer.enableC
     .getOrElse("false")
     .toBoolean()
 
+val isVivoOrigin = providers.gradleProperty("vivoOrigin")
+    .getOrElse("false")
+    .toBoolean()
+
+val targetApplicationId = if (isVivoOrigin) {
+    "com.tencent.qqmusic"
+} else {
+    "com.drliki.MusicLi"
+}
+
 @Suppress("DEPRECATION")
 android {
     namespace = "com.drliki.MusicLi"
@@ -78,11 +88,15 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.drliki.MusicLi"
+        applicationId = targetApplicationId
         minSdk = 30
         targetSdk = 37
         versionCode = (project.findProperty("APP_VERSION_CODE") as? String)?.toInt() ?: 1
         versionName = (project.findProperty("APP_VERSION_NAME") as? String) ?: "1.0.0"
+
+        buildConfigField("boolean", "VIVO_ORIGIN", isVivoOrigin.toString())
+        resValue("string", "shortcut_target_package", targetApplicationId)
+        resValue("string", "shortcut_action_shuffle_all", "$targetApplicationId.ACTION_SHUFFLE_ALL")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -101,6 +115,8 @@ android {
     buildTypes {
         debug {
             applicationIdSuffix = ".debug"
+            resValue("string", "shortcut_target_package", "$targetApplicationId.debug")
+            resValue("string", "shortcut_action_shuffle_all", "$targetApplicationId.debug.ACTION_SHUFFLE_ALL")
         }
 
         release {
@@ -131,6 +147,7 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+        resValues = true
     }
 
     testOptions {

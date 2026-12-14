@@ -14,7 +14,10 @@ data class Lyrics(
     val plain: List<String>? = null,
     val plainTranslations: List<String?>? = null,
     val synced: List<SyncedLine>? = null,
-    val areFromRemote: Boolean = false
+    val areFromRemote: Boolean = false,
+    val providerId: String? = null,
+    val providerLabel: String? = null,
+    val attributionUrl: String? = null,
 )
 
 @Serializable
