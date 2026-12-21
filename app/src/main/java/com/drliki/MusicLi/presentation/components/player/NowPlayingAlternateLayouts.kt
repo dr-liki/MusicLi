@@ -536,14 +536,16 @@ internal fun StudioDockFullPlayerLayout(state: NowPlayingAlternateLayoutState) {
         val availableHeight = maxHeight
         val isCompactVertical = availableHeight < 680.dp
         val transportHeight = if (state.isPortraitFullBleedVideo) {
-            64.dp
+            80.dp
+        } else if (availableHeight < 620.dp) {
+            72.dp
         } else {
-            (availableHeight * 0.086f).coerceIn(50.dp, 62.dp)
+            80.dp
         }
         val dockHeight = if (state.isPortraitFullBleedVideo) {
             54.dp
         } else {
-            (availableHeight * 0.072f).coerceIn(46.dp, 52.dp)
+            (availableHeight * 0.074f).coerceIn(48.dp, 54.dp)
         }
         val sectionGap = if (state.isPortraitFullBleedVideo) {
             8.dp
@@ -557,7 +559,7 @@ internal fun StudioDockFullPlayerLayout(state: NowPlayingAlternateLayoutState) {
             Row(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(horizontal = 20.dp, vertical = 8.dp),
+                    .padding(horizontal = 20.dp, vertical = 10.dp),
                 horizontalArrangement = Arrangement.spacedBy(20.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -586,12 +588,14 @@ internal fun StudioDockFullPlayerLayout(state: NowPlayingAlternateLayoutState) {
                     CompositionLocalProvider(LocalFallbackAudioMetaLabel provides songInfoFallback) {
                         state.playerProgressSection()
                     }
-                    StudioExpandableQueueButton(
+                    StudioQueueAndInfoRow(
                         queueName = state.queueName,
                         queueSourceType = state.currentQueueSourceType,
                         isQueueLocked = state.currentQueueIsLocked,
+                        isPortraitVideo = state.isPortraitFullBleedVideo,
                         onShowQueue = state.onShowQueue,
                         onLongClickSavedQueues = state.onOpenSavedQueues,
+                        onInfoClick = state.onSongInfoClick,
                         modifier = Modifier.align(Alignment.CenterHorizontally),
                     )
                     StudioTransportRow(
@@ -601,7 +605,7 @@ internal fun StudioDockFullPlayerLayout(state: NowPlayingAlternateLayoutState) {
                         onPrevious = state.onPrevious,
                         onPlayPause = state.onPlayPause,
                         onNext = state.onNext,
-                        height = 54.dp,
+                        height = 68.dp,
                     )
                     StudioBottomDockRow(
                         isFavorite = isFavorite,
@@ -614,29 +618,25 @@ internal fun StudioDockFullPlayerLayout(state: NowPlayingAlternateLayoutState) {
                         onBookmarkClick = state.onBookmarkClick,
                         onFavoriteToggle = state.onFavoriteToggle,
                         onPlayOnClick = state.onPlayOnClick,
-                        onMoreClick = state.onSongInfoClick,
                     )
                 }
             }
-        } else {
+        } else if (state.isPortraitFullBleedVideo) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(horizontal = if (state.isPortraitFullBleedVideo) 20.dp else 24.dp)
-                    .padding(top = 4.dp, bottom = 10.dp),
+                    .padding(horizontal = 20.dp)
+                    .padding(top = 10.dp, bottom = 10.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = if (state.isPortraitFullBleedVideo) Arrangement.Bottom else Arrangement.SpaceBetween
+                verticalArrangement = Arrangement.Bottom
             ) {
-                // Clean top edge: no drag pill and no heavy top bar.
                 Box(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth(),
                     contentAlignment = Alignment.Center
                 ) {
-                    state.albumCoverSection(
-                        if (state.isPortraitFullBleedVideo) Modifier.fillMaxSize() else Modifier
-                    )
+                    state.albumCoverSection(Modifier.fillMaxSize())
                 }
                 Column(
                     modifier = Modifier.fillMaxWidth(),
@@ -644,7 +644,7 @@ internal fun StudioDockFullPlayerLayout(state: NowPlayingAlternateLayoutState) {
                     verticalArrangement = Arrangement.spacedBy(sectionGap)
                 ) {
                     StudioPortraitVideoMiniControls(
-                        visible = state.isPortraitFullBleedVideo && state.showPortraitTopControls,
+                        visible = state.showPortraitTopControls,
                         enterPip = state.enterPip,
                         onExitPortraitVideo = state.onExitPortraitVideo,
                         modifier = Modifier.align(Alignment.End)
@@ -654,17 +654,19 @@ internal fun StudioDockFullPlayerLayout(state: NowPlayingAlternateLayoutState) {
                     CompositionLocalProvider(LocalFallbackAudioMetaLabel provides songInfoFallback) {
                         state.playerProgressSection()
                     }
-                    StudioExpandableQueueButton(
+                    StudioQueueAndInfoRow(
                         queueName = state.queueName,
                         queueSourceType = state.currentQueueSourceType,
                         isQueueLocked = state.currentQueueIsLocked,
+                        isPortraitVideo = true,
                         onShowQueue = state.onShowQueue,
                         onLongClickSavedQueues = state.onOpenSavedQueues,
+                        onInfoClick = state.onSongInfoClick,
                     )
                     StudioTransportRow(
                         isPlaying = isPlaying,
                         isBuffering = state.isBuffering,
-                        isPortraitVideo = state.isPortraitFullBleedVideo,
+                        isPortraitVideo = true,
                         onPrevious = state.onPrevious,
                         onPlayPause = state.onPlayPause,
                         onNext = state.onNext,
@@ -674,14 +676,93 @@ internal fun StudioDockFullPlayerLayout(state: NowPlayingAlternateLayoutState) {
                         isFavorite = isFavorite,
                         isShuffleEnabled = state.isShuffleEnabled,
                         repeatMode = state.repeatMode,
-                        isPortraitVideo = state.isPortraitFullBleedVideo,
+                        isPortraitVideo = true,
                         height = dockHeight,
                         onShuffleToggle = state.onShuffleToggle,
                         onRepeatToggle = state.onRepeatToggle,
                         onBookmarkClick = state.onBookmarkClick,
                         onFavoriteToggle = state.onFavoriteToggle,
                         onPlayOnClick = state.onPlayOnClick,
-                        onMoreClick = state.onSongInfoClick,
+                    )
+                }
+            }
+        } else {
+            // Equal outer top & bottom margin, and equal flexible spacers around Set 2 so
+            // Set 1 (album art / video) and Set 3 (transport + dock) stay equidistant from Set 2.
+            val edgePadding = 12.dp
+            val boundedArtHeight = if (state.isSyncedVideoActive) {
+                ((maxWidth - 48.dp) * 9f / 16f).coerceIn(170.dp, availableHeight * 0.34f)
+            } else {
+                minOf(maxWidth - 48.dp, availableHeight * 0.36f).coerceIn(160.dp, 310.dp)
+            }
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 24.dp, vertical = edgePadding),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                // Set 1: Album art / inline video box
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(boundedArtHeight),
+                    contentAlignment = Alignment.Center
+                ) {
+                    state.albumCoverSection(Modifier.fillMaxSize())
+                }
+
+                Spacer(modifier = Modifier.weight(1f))
+
+                // Set 2: Mini lyrics, Song name, Artist name, Video & Lyrics buttons, Slider, Queue + Info buttons
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(sectionGap)
+                ) {
+                    state.miniLyricsSection()
+                    StudioMetadataAndMediaRow(state = state, compact = isCompactVertical)
+                    CompositionLocalProvider(LocalFallbackAudioMetaLabel provides songInfoFallback) {
+                        state.playerProgressSection()
+                    }
+                    StudioQueueAndInfoRow(
+                        queueName = state.queueName,
+                        queueSourceType = state.currentQueueSourceType,
+                        isQueueLocked = state.currentQueueIsLocked,
+                        isPortraitVideo = false,
+                        onShowQueue = state.onShowQueue,
+                        onLongClickSavedQueues = state.onOpenSavedQueues,
+                        onInfoClick = state.onSongInfoClick,
+                    )
+                }
+
+                Spacer(modifier = Modifier.weight(1f))
+
+                // Set 3: Classic-sized Previous / Play / Next + full-width bottom action dock
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    StudioTransportRow(
+                        isPlaying = isPlaying,
+                        isBuffering = state.isBuffering,
+                        isPortraitVideo = false,
+                        onPrevious = state.onPrevious,
+                        onPlayPause = state.onPlayPause,
+                        onNext = state.onNext,
+                        height = transportHeight,
+                    )
+                    StudioBottomDockRow(
+                        isFavorite = isFavorite,
+                        isShuffleEnabled = state.isShuffleEnabled,
+                        repeatMode = state.repeatMode,
+                        isPortraitVideo = false,
+                        height = dockHeight,
+                        onShuffleToggle = state.onShuffleToggle,
+                        onRepeatToggle = state.onRepeatToggle,
+                        onBookmarkClick = state.onBookmarkClick,
+                        onFavoriteToggle = state.onFavoriteToggle,
+                        onPlayOnClick = state.onPlayOnClick,
                     )
                 }
             }
@@ -1458,6 +1539,51 @@ private fun StudioMetadataAndMediaRow(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
+private fun StudioQueueAndInfoRow(
+    queueName: String,
+    queueSourceType: QueueSourceType,
+    isQueueLocked: Boolean,
+    isPortraitVideo: Boolean,
+    onShowQueue: () -> Unit,
+    onLongClickSavedQueues: () -> Unit,
+    onInfoClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val scheme = LocalMaterialTheme.current
+    val onContainer = scheme.onPrimaryContainer
+    val pillBg = if (isPortraitVideo) Color.White.copy(alpha = 0.16f) else onContainer.copy(alpha = 0.12f)
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        StudioExpandableQueueButton(
+            queueName = queueName,
+            queueSourceType = queueSourceType,
+            isQueueLocked = isQueueLocked,
+            onShowQueue = onShowQueue,
+            onLongClickSavedQueues = onLongClickSavedQueues,
+        )
+        Surface(
+            onClick = onInfoClick,
+            shape = CircleShape,
+            color = pillBg,
+            contentColor = onContainer,
+            modifier = Modifier.size(34.dp),
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = Icons.Rounded.MoreVert,
+                    contentDescription = stringResource(R.string.cd_more_options),
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
 private fun StudioExpandableQueueButton(
     queueName: String,
     queueSourceType: QueueSourceType,
@@ -1553,7 +1679,7 @@ private fun StudioTransportRow(
                 painter = painterResource(R.drawable.rounded_skip_previous_filled_24),
                 contentDescription = stringResource(R.string.previous_track),
                 tint = sideContent,
-                modifier = Modifier.size(28.dp)
+                modifier = Modifier.size(32.dp)
             )
         }
         StudioPillPressButton(
@@ -1568,7 +1694,7 @@ private fun StudioTransportRow(
                 CircularProgressIndicator(
                     color = centerContent,
                     strokeWidth = 3.dp,
-                    modifier = Modifier.size(26.dp)
+                    modifier = Modifier.size(30.dp)
                 )
             } else {
                 Icon(
@@ -1582,7 +1708,7 @@ private fun StudioTransportRow(
                         stringResource(R.string.cd_play)
                     },
                     tint = centerContent,
-                    modifier = Modifier.size(32.dp)
+                    modifier = Modifier.size(36.dp)
                 )
             }
         }
@@ -1598,7 +1724,7 @@ private fun StudioTransportRow(
                 painter = painterResource(R.drawable.rounded_skip_next_filled_24),
                 contentDescription = stringResource(R.string.cd_next_step),
                 tint = sideContent,
-                modifier = Modifier.size(28.dp)
+                modifier = Modifier.size(32.dp)
             )
         }
     }
@@ -1616,7 +1742,6 @@ private fun StudioBottomDockRow(
     onBookmarkClick: () -> Unit,
     onFavoriteToggle: () -> Unit,
     onPlayOnClick: () -> Unit,
-    onMoreClick: () -> Unit,
 ) {
     val scheme = LocalMaterialTheme.current
     val onContainer = scheme.onPrimaryContainer
@@ -1628,91 +1753,70 @@ private fun StudioBottomDockRow(
     val activeBg = if (isPortraitVideo) Color.White.copy(alpha = 0.28f) else scheme.primary
     val activeFg = if (isPortraitVideo) Color.White else scheme.onPrimary
 
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalAlignment = Alignment.CenterVertically
+    Surface(
+        shape = CircleShape,
+        color = capsuleBg,
+        contentColor = onContainer,
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(height)
     ) {
-        Surface(
-            shape = CircleShape,
-            color = capsuleBg,
-            contentColor = onContainer,
+        Row(
             modifier = Modifier
-                .weight(1f)
-                .height(height)
+                .fillMaxSize()
+                .padding(horizontal = 8.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 8.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                StudioDockIconButton(
-                    selected = isShuffleEnabled,
-                    activeBg = activeBg,
-                    activeFg = activeFg,
-                    inactiveFg = onContainer,
-                    contentDescription = stringResource(R.string.presentation_batch_e_cd_toggle_shuffle),
-                    painter = R.drawable.rounded_shuffle_24,
-                    onClick = onShuffleToggle,
-                )
-                StudioDockIconButton(
-                    selected = repeatMode != Player.REPEAT_MODE_OFF,
-                    activeBg = activeBg,
-                    activeFg = activeFg,
-                    inactiveFg = onContainer,
-                    contentDescription = stringResource(R.string.presentation_batch_e_cd_toggle_repeat),
-                    painter = if (repeatMode == Player.REPEAT_MODE_ONE) {
-                        R.drawable.rounded_repeat_one_24
-                    } else {
-                        R.drawable.rounded_repeat_24
-                    },
-                    onClick = onRepeatToggle,
-                )
-                StudioDockIconButton(
-                    selected = false,
-                    activeBg = activeBg,
-                    activeFg = activeFg,
-                    inactiveFg = onContainer,
-                    contentDescription = stringResource(R.string.cd_add_bookmark),
-                    vector = Icons.Rounded.Bookmark,
-                    onClick = onBookmarkClick,
-                )
-                StudioDockIconButton(
-                    selected = isFavorite,
-                    activeBg = activeBg,
-                    activeFg = activeFg,
-                    inactiveFg = onContainer,
-                    contentDescription = stringResource(R.string.cd_favorite),
-                    vector = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                    onClick = onFavoriteToggle,
-                )
-                StudioDockIconButton(
-                    selected = false,
-                    activeBg = activeBg,
-                    activeFg = activeFg,
-                    inactiveFg = onContainer,
-                    contentDescription = stringResource(R.string.player_audio_output_title),
-                    painter = R.drawable.rounded_speaker_24,
-                    onClick = onPlayOnClick,
-                )
-            }
-        }
-        Surface(
-            onClick = onMoreClick,
-            shape = CircleShape,
-            color = capsuleBg,
-            contentColor = onContainer,
-            modifier = Modifier.size(height)
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = Icons.Rounded.MoreVert,
-                    contentDescription = stringResource(R.string.cd_more_options),
-                    modifier = Modifier.size(22.dp)
-                )
-            }
+            StudioDockIconButton(
+                selected = isShuffleEnabled,
+                activeBg = activeBg,
+                activeFg = activeFg,
+                inactiveFg = onContainer,
+                contentDescription = stringResource(R.string.presentation_batch_e_cd_toggle_shuffle),
+                painter = R.drawable.rounded_shuffle_24,
+                onClick = onShuffleToggle,
+            )
+            StudioDockIconButton(
+                selected = repeatMode != Player.REPEAT_MODE_OFF,
+                activeBg = activeBg,
+                activeFg = activeFg,
+                inactiveFg = onContainer,
+                contentDescription = stringResource(R.string.presentation_batch_e_cd_toggle_repeat),
+                painter = if (repeatMode == Player.REPEAT_MODE_ONE) {
+                    R.drawable.rounded_repeat_one_24
+                } else {
+                    R.drawable.rounded_repeat_24
+                },
+                onClick = onRepeatToggle,
+            )
+            StudioDockIconButton(
+                selected = false,
+                activeBg = activeBg,
+                activeFg = activeFg,
+                inactiveFg = onContainer,
+                contentDescription = stringResource(R.string.cd_add_bookmark),
+                vector = Icons.Rounded.Bookmark,
+                onClick = onBookmarkClick,
+            )
+            StudioDockIconButton(
+                selected = isFavorite,
+                activeBg = activeBg,
+                activeFg = activeFg,
+                inactiveFg = onContainer,
+                contentDescription = stringResource(R.string.cd_favorite),
+                vector = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                onClick = onFavoriteToggle,
+            )
+            StudioDockIconButton(
+                selected = false,
+                activeBg = activeBg,
+                activeFg = activeFg,
+                inactiveFg = onContainer,
+                contentDescription = stringResource(R.string.player_audio_output_title),
+                painter = R.drawable.rounded_speaker_24,
+                onClick = onPlayOnClick,
+            )
         }
     }
 }

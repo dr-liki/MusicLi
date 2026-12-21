@@ -1,74 +1,62 @@
 package com.drliki.MusicLi.presentation.components
 
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.res.stringResource
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import coil.size.Size
 import com.drliki.MusicLi.R
 import com.drliki.MusicLi.data.model.Song
+import com.drliki.MusicLi.data.preferences.AlbumArtPaletteStyle
+import com.drliki.MusicLi.presentation.components.explore.LocalExplorePaletteStyle
+import com.drliki.MusicLi.presentation.components.explore.rememberExploreCardColors
+import com.drliki.MusicLi.presentation.components.subcomps.PlayingEqIcon
 import com.drliki.MusicLi.presentation.model.RecentlyPlayedSongUiModel
 import com.drliki.MusicLi.presentation.viewmodel.ThemeStateHolder
 import kotlinx.collections.immutable.ImmutableList
 
-private val HomeRecentlyPlayedPillHeight = 58.dp
-private val HomeRecentlyPlayedPillSpacing = 8.dp
-private const val HomeRecentlyPlayedPillsLimit = 10
-private const val HomeRecentlyPlayedPillsPerColumn = 3
+private const val HomeRecentlyPlayedCardsLimit = 14
 internal const val RecentlyPlayedSectionMinSongsToShow = 4
-private val HomeRecentlyPlayedPillArtSize = 38.dp
-private val HomeRecentlyPlayedWidthSteps = listOf(148.dp, 166.dp, 184.dp, 202.dp, 220.dp)
+private val HomeRecentlyPlayedCardArtSize = 156.dp
 private val HomeRecentlyPlayedDefaultContentPadding = PaddingValues(horizontal = 8.dp)
-
-private data class RecentlyPlayedPillCell(
-    val item: RecentlyPlayedSongUiModel,
-    val width: Dp
-)
-
-private data class RecentlyPlayedPillRow(
-    val pills: List<RecentlyPlayedPillCell>,
-    val contentWidth: Dp
-)
 
 @Composable
 fun RecentlyPlayedSection(
@@ -78,282 +66,186 @@ fun RecentlyPlayedSection(
     onOpenAllClick: () -> Unit,
     themeStateHolder: ThemeStateHolder,
     currentSongId: String? = null,
+    isPlaybackPlaying: Boolean = false,
+    albumArtPaletteStyle: AlbumArtPaletteStyle = AlbumArtPaletteStyle.default,
     contentPadding: PaddingValues = HomeRecentlyPlayedDefaultContentPadding,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
 ) {
-    val visibleSongs = remember(songs) { songs.take(HomeRecentlyPlayedPillsLimit) }
+    val visibleSongs = remember(songs) { songs.take(HomeRecentlyPlayedCardsLimit) }
     if (visibleSongs.size < RecentlyPlayedSectionMinSongsToShow) return
 
+    val listState = rememberLazyListState()
     val layoutDirection = LocalLayoutDirection.current
-    val startContentPadding = remember(contentPadding, layoutDirection) {
-        contentPadding.calculateLeftPadding(layoutDirection)
-    }
-    val endContentPadding = remember(contentPadding, layoutDirection) {
-        contentPadding.calculateRightPadding(layoutDirection)
-    }
-    val songRows = remember(visibleSongs, startContentPadding, endContentPadding) {
-        buildRecentlyPlayedPillRows(
-            visibleSongs = visibleSongs,
-            startContentPadding = startContentPadding,
-            endContentPadding = endContentPadding
-        )
-    }
-    val maxRowContentWidth = remember(songRows) {
-        songRows.maxOfOrNull { it.contentWidth } ?: 0.dp
-    }
-    val sharedScrollState = rememberScrollState()
+    val startPad = maxOf(16.dp, contentPadding.calculateLeftPadding(layoutDirection))
+    val endPad = maxOf(48.dp, contentPadding.calculateRightPadding(layoutDirection))
 
-    val sectionHeight = HomeRecentlyPlayedPillHeight * HomeRecentlyPlayedPillsPerColumn +
-            HomeRecentlyPlayedPillSpacing * (HomeRecentlyPlayedPillsPerColumn - 1)
-
-    Column(
-        modifier = modifier
-            .fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+    CompositionLocalProvider(LocalExplorePaletteStyle provides albumArtPaletteStyle) {
+        Column(
+            modifier = modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text(
-                modifier = Modifier.padding(start = 6.dp),
-                text = stringResource(R.string.presentation_batch_g_recently_played_title),
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.SemiBold
-            )
-            FilledIconButton(
+            Row(
                 modifier = Modifier
-                    .height(40.dp)
-                    .width(64.dp),
-                colors = IconButtonDefaults.filledIconButtonColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    contentColor = MaterialTheme.colorScheme.secondary
-                ),
-                onClick = onOpenAllClick,
-                enabled = visibleSongs.size >= RecentlyPlayedSectionMinSongsToShow
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp)
+                Text(
+                    modifier = Modifier.padding(start = 6.dp),
+                    text = stringResource(R.string.presentation_batch_g_recently_played_title),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.SemiBold,
                 )
+                FilledIconButton(
+                    modifier = Modifier
+                        .height(40.dp)
+                        .width(64.dp),
+                    colors = IconButtonDefaults.filledIconButtonColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        contentColor = MaterialTheme.colorScheme.secondary,
+                    ),
+                    onClick = onOpenAllClick,
+                    enabled = visibleSongs.size >= RecentlyPlayedSectionMinSongsToShow,
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
             }
-        }
 
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(max = sectionHeight)
-                .horizontalScroll(state = sharedScrollState)
-        ) {
-            Column(
-                modifier = Modifier
-                    .width(maxRowContentWidth)
-                    .height(sectionHeight),
-                verticalArrangement = Arrangement.spacedBy(HomeRecentlyPlayedPillSpacing),
-                horizontalAlignment = Alignment.Start
+            LazyRow(
+                state = listState,
+                contentPadding = PaddingValues(start = startPad, end = endPad),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.fillMaxWidth(),
             ) {
-                songRows.forEach { row ->
-                    if (row.pills.isEmpty()) {
-                        Spacer(modifier = Modifier.height(HomeRecentlyPlayedPillHeight))
-                    } else {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(HomeRecentlyPlayedPillHeight),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(HomeRecentlyPlayedPillSpacing)
-                        ) {
-                            if (startContentPadding > 0.dp) {
-                                Spacer(modifier = Modifier.width(startContentPadding))
+                itemsIndexed(
+                    items = visibleSongs,
+                    key = { _, item -> item.song.id },
+                    contentType = { _, _ -> "home_recently_played_square_card" },
+                ) { index, item ->
+                    val isCurrent = currentSongId == item.song.id
+                    RecentlyPlayedSquareCarouselCard(
+                        item = item,
+                        isCurrentSong = isCurrent,
+                        isPlaybackPlaying = isCurrent && isPlaybackPlaying,
+                        onPlayClick = { onSongClick(item.song) },
+                        onLongClick = { onSongLongClick(item.song) },
+                        modifier = Modifier.graphicsLayer {
+                            val layoutInfo = listState.layoutInfo
+                            val itemInfo = layoutInfo.visibleItemsInfo.firstOrNull { it.key == item.song.id }
+                            if (itemInfo != null) {
+                                val viewportWidth = (layoutInfo.viewportEndOffset - layoutInfo.viewportStartOffset).coerceAtLeast(1)
+                                val itemCenter = itemInfo.offset + itemInfo.size / 2f
+                                val fraction = (itemCenter / viewportWidth.toFloat()).coerceIn(0f, 1f)
+                                val scale = if (fraction > 0.6f) 1f - (fraction - 0.6f) * 0.25f else 1f
+                                scaleX = scale
+                                scaleY = scale
+                                alpha = 0.72f + 0.28f * scale
+                            } else {
+                                scaleX = 0.9f
+                                scaleY = 0.9f
+                                alpha = 0.85f
                             }
-                            row.pills.forEach { cell ->
-                                key(cell.item.song.id) {
-                                    RecentlyPlayedPill(
-                                        item = cell.item,
-                                        isCurrentSong = currentSongId == cell.item.song.id,
-                                        themeStateHolder = themeStateHolder,
-                                        modifier = Modifier.width(cell.width),
-                                        onClick = { onSongClick(cell.item.song) },
-                                        onLongClick = { onSongLongClick(cell.item.song) }
-                                    )
-                                }
-                            }
-                            if (endContentPadding > 0.dp) {
-                                Spacer(modifier = Modifier.width(endContentPadding))
-                            }
-                            val trailingGap = (maxRowContentWidth - row.contentWidth).coerceAtLeast(0.dp)
-                            if (trailingGap > 0.dp) {
-                                Spacer(modifier = Modifier.width(trailingGap))
-                            }
-                        }
-                    }
+                        },
+                    )
                 }
             }
         }
     }
 }
 
-private fun buildRecentlyPlayedPillRows(
-    visibleSongs: List<RecentlyPlayedSongUiModel>,
-    startContentPadding: Dp,
-    endContentPadding: Dp
-): List<RecentlyPlayedPillRow> {
-    val rows = MutableList(HomeRecentlyPlayedPillsPerColumn) { mutableListOf<RecentlyPlayedPillCell>() }
-    val rowPillsWidths = MutableList(HomeRecentlyPlayedPillsPerColumn) { 0.dp }
-    val rowTargets = resolveRecentlyPlayedRowTargets(visibleSongs.size)
-
-    var itemIndex = 0
-    for (columnIndex in 0 until rowTargets[0]) {
-        for (rowIndex in 0 until HomeRecentlyPlayedPillsPerColumn) {
-            if (itemIndex >= visibleSongs.size) break
-            if (columnIndex >= rowTargets[rowIndex]) continue
-
-            val item = visibleSongs[itemIndex++]
-            val cellWidth = resolveRecentlyPlayedPillWidth(item = item)
-            val spacingBefore = if (rows[rowIndex].isNotEmpty()) HomeRecentlyPlayedPillSpacing else 0.dp
-            rows[rowIndex] += RecentlyPlayedPillCell(
-                item = item,
-                width = cellWidth
-            )
-            rowPillsWidths[rowIndex] = rowPillsWidths[rowIndex] + spacingBefore + cellWidth
-        }
-    }
-
-    return rows.mapIndexed { rowIndex, pills ->
-        val rowWidth = rowPillsWidths[rowIndex] + startContentPadding + endContentPadding
-        RecentlyPlayedPillRow(
-            pills = pills,
-            contentWidth = rowWidth
-        )
-    }
-}
-
-private fun resolveRecentlyPlayedRowTargets(totalItems: Int): IntArray {
-    val base = totalItems / HomeRecentlyPlayedPillsPerColumn
-    val remainder = totalItems % HomeRecentlyPlayedPillsPerColumn
-    return intArrayOf(
-        base + if (remainder > 0) 1 else 0,
-        base + if (remainder > 1) 1 else 0,
-        base
-    )
-}
-
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun RecentlyPlayedPill(
+private fun RecentlyPlayedSquareCarouselCard(
     item: RecentlyPlayedSongUiModel,
     isCurrentSong: Boolean,
-    themeStateHolder: ThemeStateHolder,
+    isPlaybackPlaying: Boolean,
+    onPlayClick: () -> Unit,
+    onLongClick: () -> Unit,
     modifier: Modifier = Modifier,
-    onClick: () -> Unit,
-    onLongClick: () -> Unit
 ) {
-    val isDark = isSystemInDarkTheme()
-    val albumColorSchemeState by remember(item.song.albumArtUriString, themeStateHolder) {
-        themeStateHolder.getAlbumColorSchemeFlow(item.song.albumArtUriString.orEmpty())
-    }.collectAsStateWithLifecycle()
+    val colors = rememberExploreCardColors(item.song.albumArtUriString)
+    val shape = RoundedCornerShape(if (isCurrentSong) 28.dp else 22.dp)
 
-    val albumColorScheme = remember(albumColorSchemeState, isDark) {
-        albumColorSchemeState?.let { if (isDark) it.dark else it.light }
-    }
-
-    val targetContainerColor = albumColorScheme?.primaryContainer ?: MaterialTheme.colorScheme.primaryContainer
-    val targetTitleColor = albumColorScheme?.onPrimaryContainer ?: MaterialTheme.colorScheme.onPrimaryContainer
-    val targetArtistColor = targetTitleColor.copy(alpha = 0.80f)
-
-    val animatedCorner by animateDpAsState(
-        targetValue = if (isCurrentSong) 14.dp else (HomeRecentlyPlayedPillHeight / 2),
-        animationSpec = tween(durationMillis = 280),
-        label = "pillCorner"
-    )
-    val animatedContainer by animateColorAsState(
-        targetValue = targetContainerColor,
-        animationSpec = tween(durationMillis = 280),
-        label = "pillContainer"
-    )
-    val titleColor by animateColorAsState(
-        targetValue = targetTitleColor,
-        animationSpec = tween(durationMillis = 280),
-        label = "pillTitleColor"
-    )
-    val artistColor by animateColorAsState(
-        targetValue = targetArtistColor,
-        animationSpec = tween(durationMillis = 280),
-        label = "pillArtistColor"
-    )
-    val shape = RoundedCornerShape(animatedCorner)
-    val artStartPadding = (HomeRecentlyPlayedPillHeight - HomeRecentlyPlayedPillArtSize) / 2
-
-    Card(
-        shape = shape,
-        colors = CardDefaults.cardColors(containerColor = animatedContainer),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+    Column(
         modifier = modifier
-            .height(HomeRecentlyPlayedPillHeight)
+            .width(HomeRecentlyPlayedCardArtSize + 16.dp)
             .clip(shape)
-            // Pills have no more-options button, so a long press opens the song options.
-            // combinedClickable performs the long-press haptic itself.
+            .background(colors.container)
             .combinedClickable(
                 onLongClickLabel = stringResource(R.string.presentation_batch_b_more_options),
                 onLongClick = onLongClick,
-                onClick = onClick
+                onClick = onPlayClick,
             )
+            .padding(8.dp),
     ) {
-        Row(
+        Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .height(HomeRecentlyPlayedPillHeight)
-                .padding(start = artStartPadding, end = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                .size(HomeRecentlyPlayedCardArtSize)
+                .clip(RoundedCornerShape(16.dp)),
         ) {
             SmartImage(
                 model = item.song.albumArtUriString,
-                contentDescription = null,
+                contentDescription = item.song.title,
                 contentScale = ContentScale.Crop,
-                shape = CircleShape,
-                targetSize = SmartImageCompactListTargetSize,
-                modifier = Modifier.size(HomeRecentlyPlayedPillArtSize)
+                targetSize = Size(512, 512),
+                allowHardware = false,
+                modifier = Modifier.fillMaxSize(),
             )
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.Center
-            ) {
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 6.dp, top = 8.dp, bottom = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
                 AutoScrollingText(
                     text = item.song.title,
-                    style = MaterialTheme.typography.titleSmall.copy(color = titleColor),
+                    style = MaterialTheme.typography.titleSmall.copy(
+                        fontWeight = FontWeight.Bold,
+                        color = colors.content,
+                    ),
                     role = ScrollingTextRole.CARD,
-                    gradientWidth = 12.dp
+                    gradientWidth = 10.dp,
                 )
                 AutoScrollingText(
                     text = item.song.displayArtist,
-                    style = MaterialTheme.typography.bodySmall.copy(color = artistColor),
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        color = colors.subContent,
+                    ),
                     role = ScrollingTextRole.CARD,
-                    gradientWidth = 12.dp
+                    gradientWidth = 10.dp,
                 )
+            }
+            Spacer(Modifier.width(6.dp))
+            Surface(
+                onClick = onPlayClick,
+                shape = CircleShape,
+                color = colors.accent,
+                contentColor = colors.onAccent,
+                modifier = Modifier.size(38.dp),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    if (isCurrentSong && isPlaybackPlaying) {
+                        PlayingEqIcon(
+                            modifier = Modifier.size(width = 14.dp, height = 12.dp),
+                            color = colors.onAccent,
+                            isPlaying = true,
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Rounded.PlayArrow,
+                            contentDescription = stringResource(R.string.cd_play),
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                }
             }
         }
     }
-}
-
-private fun resolveRecentlyPlayedPillWidth(
-    item: RecentlyPlayedSongUiModel
-): Dp {
-    val titleLength = item.song.title.trim().length
-    val artistLength = item.song.displayArtist.trim().length
-    val weightedTextLength = titleLength + (artistLength * 0.55f)
-
-    val baseStep = when {
-        weightedTextLength < 18f -> 0
-        weightedTextLength < 28f -> 1
-        weightedTextLength < 40f -> 2
-        weightedTextLength < 54f -> 3
-        else -> 4
-    }
-
-    val resolvedStep = baseStep.coerceIn(0, HomeRecentlyPlayedWidthSteps.lastIndex)
-    return HomeRecentlyPlayedWidthSteps[resolvedStep]
 }

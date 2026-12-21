@@ -330,6 +330,7 @@ constructor(
         val REPLAYGAIN_USE_ALBUM_GAIN = booleanPreferencesKey("replaygain_use_album_gain")
         val SYNCED_VIDEO_ENABLED = booleanPreferencesKey("enable_synced_video")
         val PREFERRED_VIDEO_QUALITY = intPreferencesKey("preferred_video_quality")
+        val PREFERRED_VIDEO_RESIZE_MODE = stringPreferencesKey("preferred_video_resize_mode")
         val SYNCED_VIDEO_RANKING_MODE = stringPreferencesKey("synced_video_ranking_mode")
         val HIDE_STILL_ART_VIDEOS = booleanPreferencesKey("hide_still_art_videos")
         val PIP_AUTO_ENTER_MODE = stringPreferencesKey("pip_auto_enter_mode")
@@ -1284,6 +1285,18 @@ constructor(
             } else {
                 preferences[PreferencesKeys.PREFERRED_VIDEO_QUALITY] = height
             }
+        }
+    }
+
+    val preferredVideoResizeModeFlow: Flow<com.drliki.MusicLi.data.video.VideoResizeMode> = dataStore.data.map { preferences ->
+        com.drliki.MusicLi.data.video.VideoResizeMode.fromStorageKey(
+            preferences[PreferencesKeys.PREFERRED_VIDEO_RESIZE_MODE],
+        )
+    }
+
+    suspend fun setPreferredVideoResizeMode(mode: com.drliki.MusicLi.data.video.VideoResizeMode) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.PREFERRED_VIDEO_RESIZE_MODE] = mode.storageKey
         }
     }
 

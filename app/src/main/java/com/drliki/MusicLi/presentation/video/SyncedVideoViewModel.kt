@@ -5,34 +5,50 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
+import android.os.SystemClock
 import android.util.Log
 import androidx.annotation.OptIn
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.TransferListener
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.SeekParameters
+import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
+import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter
 import com.drliki.MusicLi.data.preferences.SyncedVideoRankingMode
 import com.drliki.MusicLi.data.preferences.UserPreferencesRepository
 import com.drliki.MusicLi.data.video.ANDROID_VR_USER_AGENT
 import com.drliki.MusicLi.data.video.ChunkedRangeDataSource
+import com.drliki.MusicLi.data.video.ClientGateTracker
+import com.drliki.MusicLi.data.video.FlowVideoExtractor
 import com.drliki.MusicLi.data.video.SyncedVideoRepository
 import com.drliki.MusicLi.data.video.SyncedVideoStreamBundle
+import com.drliki.MusicLi.data.video.VideoCodecUtils
+import com.drliki.MusicLi.data.video.VideoDecoderRecoveryPolicy
+import com.drliki.MusicLi.data.video.VideoResizeMode
+import com.drliki.MusicLi.data.video.VideoRuntimeContext
 import com.drliki.MusicLi.data.video.VideoSearchCandidate
 import com.drliki.MusicLi.data.video.YOUTUBE_ORIGIN
 import com.drliki.MusicLi.data.video.YouTubeRateLimitedException
 import com.drliki.MusicLi.data.video.YouTubeVideoStream
 import com.drliki.MusicLi.data.video.extractYoutubeVideoId
+import com.drliki.MusicLi.data.video.innertube.FlowInnerTubeApi
+import com.drliki.MusicLi.data.video.sabr.integration.SabrMediaSourceFactory
+import com.drliki.MusicLi.data.video.sabr.integration.SabrOrchestrator
 import com.drliki.MusicLi.data.video.selectBestUhdAutoVideoStream
 import com.drliki.MusicLi.di.YouTubeOkHttpClient
 import java.io.IOException
@@ -159,10 +175,25 @@ class SyncedVideoViewModel @Inject constructor(
     val hideStillArtVideos: StateFlow<Boolean> = userPreferencesRepository.hideStillArtVideosFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), true)
 
+    val resizeMode: StateFlow<VideoResizeMode> = userPreferencesRepository.preferredVideoResizeModeFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), VideoResizeMode.FIT)
+
     private var currentKey: String? = null
     private var loadJob: Job? = null
     private var videoSearchJob: Job? = null
     private var linkRefreshesLeft = 0
+    private val videoSpeedHold = VideoSpeedHold()
+    private val decoderRecoveryPolicy = VideoDecoderRecoveryPolicy()
+    private val failedStreamUrls = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+    @Volatile
+    private var activeSabrOrchestrator: SabrOrchestrator? = null
+    private var droppedFramesWindowCount = 0
+    private var droppedFramesWindowStartMs = 0L
+
+    init {
+        VideoRuntimeContext.ensureInitialized(appContext)
+        FlowInnerTubeApi.initialize(appContext, okHttpClient)
+    }
     @Volatile
     private var isHostVisible = true
     @Volatile
@@ -217,17 +248,37 @@ class SyncedVideoViewModel @Inject constructor(
         val chunkedFactory = DataSource.Factory {
             ChunkedRangeDataSource(
                 upstream = headerAwareUpstreamFactory.createDataSource(),
-                chunkSize = 2 * 1024 * 1024L,
+                chunkSize = 6 * 1024 * 1024L,
                 refresher = { failedUri -> refreshStreamUrlSync(failedUri) },
             )
         }
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(15_000, 50_000, 2_000, 4_000)
+            .setBackBuffer(10_000, true)
             .build()
 
-        ExoPlayer.Builder(appContext)
+        val trackSelector = DefaultTrackSelector(appContext).apply {
+            setParameters(
+                buildUponParameters()
+                    .setViewportSizeToPhysicalDisplaySize(appContext, true)
+                    .setAllowVideoMixedMimeTypeAdaptiveness(false)
+                    .setPreferredVideoMimeTypes(*VideoCodecUtils.preferredVideoMimeTypes())
+                    .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true)
+                    .build(),
+            )
+        }
+
+        val bandwidthMeter = DefaultBandwidthMeter.Builder(appContext)
+            .setInitialBitrateEstimate(5_000_000L)
+            .build()
+
+        ExoPlayer.Builder(appContext, VideoRenderersFactory(appContext, videoSpeedHold))
             .setMediaSourceFactory(DefaultMediaSourceFactory(chunkedFactory))
+            .setTrackSelector(trackSelector)
+            .setBandwidthMeter(bandwidthMeter)
             .setLoadControl(loadControl)
+            .setSeekParameters(SeekParameters.CLOSEST_SYNC)
+            .experimentalSetDynamicSchedulingEnabled(true)
             .build()
             .apply {
                 volume = 0f
@@ -235,6 +286,45 @@ class SyncedVideoViewModel @Inject constructor(
                 trackSelectionParameters = trackSelectionParameters.buildUpon()
                     .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true)
                     .build()
+                addAnalyticsListener(object : AnalyticsListener {
+                    override fun onRenderedFirstFrame(
+                        eventTime: AnalyticsListener.EventTime,
+                        output: Any,
+                        renderTimeMs: Long,
+                    ) {
+                        decoderRecoveryPolicy.onFirstFrameRendered()
+                    }
+
+                    override fun onVideoInputFormatChanged(
+                        eventTime: AnalyticsListener.EventTime,
+                        format: androidx.media3.common.Format,
+                        decoderReuseEvaluation: androidx.media3.exoplayer.DecoderReuseEvaluation?,
+                    ) {
+                        droppedFramesWindowCount = 0
+                        droppedFramesWindowStartMs = SystemClock.elapsedRealtime()
+                    }
+
+                    override fun onDroppedVideoFrames(
+                        eventTime: AnalyticsListener.EventTime,
+                        droppedFrames: Int,
+                        elapsedMs: Long,
+                    ) {
+                        val nowMs = SystemClock.elapsedRealtime()
+                        if (nowMs - droppedFramesWindowStartMs > 4_000L) {
+                            droppedFramesWindowStartMs = nowMs
+                            droppedFramesWindowCount = droppedFrames
+                        } else {
+                            droppedFramesWindowCount += droppedFrames
+                        }
+                        if (droppedFramesWindowCount >= 30) {
+                            droppedFramesWindowCount = 0
+                            droppedFramesWindowStartMs = nowMs
+                            viewModelScope.launch(Dispatchers.Main) {
+                                handleExcessiveFrameDrops()
+                            }
+                        }
+                    }
+                })
                 addListener(object : Player.Listener {
                     override fun onVideoSizeChanged(videoSize: androidx.media3.common.VideoSize) {
                         if (videoSize.width > 0 && videoSize.height > 0) {
@@ -322,6 +412,7 @@ class SyncedVideoViewModel @Inject constructor(
         if (!visible) {
             loadJob?.cancel()
             loadJob = null
+            releaseSabrOrchestrator()
             if (_playerInitialized) {
                 player.pause()
                 player.stop()
@@ -345,6 +436,7 @@ class SyncedVideoViewModel @Inject constructor(
             loadJob?.cancel()
             loadJob = null
             currentKey = null
+            releaseSabrOrchestrator()
             if (_playerInitialized) {
                 player.pause()
                 player.stop()
@@ -359,6 +451,41 @@ class SyncedVideoViewModel @Inject constructor(
 
     fun setPortraitBackground(enabled: Boolean) {
         _isPortraitBackground.value = enabled
+    }
+
+    fun setVideoResizeMode(mode: VideoResizeMode) {
+        viewModelScope.launch {
+            userPreferencesRepository.setPreferredVideoResizeMode(mode)
+        }
+    }
+
+    fun cycleVideoResizeMode(): VideoResizeMode {
+        val next = resizeMode.value.next()
+        setVideoResizeMode(next)
+        return next
+    }
+
+    fun updateBasePlaybackSpeed(speed: Float) {
+        videoSpeedHold.baseSpeed = speed.coerceIn(0.25f, 3.0f)
+    }
+
+    fun updateSabrPlayhead(positionMs: Long) {
+        activeSabrOrchestrator?.updatePlayhead(positionMs.coerceAtLeast(0L))
+    }
+
+    fun resyncSurfaceOutput() {
+        if (!_playerInitialized) return
+        if (player.playbackState == Player.STATE_READY || player.playbackState == Player.STATE_BUFFERING) {
+            val pos = (player.currentPosition - 1L).coerceAtLeast(0L)
+            if (!player.isPlaying) {
+                player.seekTo(pos)
+            }
+        }
+    }
+
+    private fun releaseSabrOrchestrator() {
+        activeSabrOrchestrator?.release()
+        activeSabrOrchestrator = null
     }
 
     fun toggleVideo() {
@@ -387,6 +514,7 @@ class SyncedVideoViewModel @Inject constructor(
         loadJob?.cancel()
         if (currentKey != null && currentKey != key) {
             _isPortraitBackground.value = false
+            releaseSabrOrchestrator()
             if (_playerInitialized) {
                 player.stop()
                 player.clearMediaItems()
@@ -395,6 +523,8 @@ class SyncedVideoViewModel @Inject constructor(
         currentKey = key
         isFreeRunAfterEnd = false
         linkRefreshesLeft = MAX_LINK_REFRESHES_PER_SONG
+        decoderRecoveryPolicy.reset()
+        failedStreamUrls.clear()
         resolveStream(title, artist, genre, durationMs, selectedVideoId)
     }
 
@@ -481,19 +611,57 @@ class SyncedVideoViewModel @Inject constructor(
         }
     }
 
+    @OptIn(UnstableApi::class)
     private fun prepareMediaItem(stream: YouTubeVideoStream, startPositionMs: Long = 0L) {
         if (!isHostVisible) return
         if (_playerInitialized || _isVideoActive.value) {
+            releaseSabrOrchestrator()
+            droppedFramesWindowCount = 0
+            droppedFramesWindowStartMs = SystemClock.elapsedRealtime()
             if (stream.requestHeaders.isNotEmpty()) {
                 activeRequestHeaders = stream.requestHeaders
             }
-            val mediaItem = MediaItem.Builder().setUri(stream.url).build()
-            if (startPositionMs > 0L) {
-                player.setMediaItem(mediaItem, startPositionMs)
+            val safeStart = startPositionMs.coerceAtLeast(0L)
+            val sabrInfo = stream.sabrInfo
+            if (sabrInfo != null) {
+                val result = SabrMediaSourceFactory.create(
+                    info = sabrInfo,
+                    videoId = stream.videoId,
+                    durationMs = stream.durationMs ?: currentDurationMs ?: 0L,
+                    startPositionMs = safeStart,
+                    videoOnlyMode = true,
+                    onResolveReload = { reloadToken, reloadHeight, reloadCodec, sessionCpn, reloadClient ->
+                        FlowVideoExtractor.resolveSabrReload(
+                            videoId = stream.videoId,
+                            targetHeight = reloadHeight,
+                            preferredCodec = reloadCodec,
+                            reloadToken = reloadToken,
+                            cpn = sessionCpn,
+                            client = reloadClient,
+                        )
+                    },
+                )
+                result.orchestrator.onError = { code, message, recoverable ->
+                    if (!recoverable) {
+                        viewModelScope.launch(Dispatchers.Main) {
+                            Log.w(TAG, "SABR error ($code): $message")
+                            onVideoPlaybackError(IOException("SABR error $code: $message"))
+                        }
+                    }
+                }
+                activeSabrOrchestrator = result.orchestrator
+                player.setMediaSource(result.mediaSource, safeStart)
+                result.orchestrator.start()
+                player.prepare()
             } else {
-                player.setMediaItem(mediaItem)
+                val mediaItem = MediaItem.Builder().setUri(stream.url).build()
+                if (safeStart > 0L) {
+                    player.setMediaItem(mediaItem, safeStart)
+                } else {
+                    player.setMediaItem(mediaItem)
+                }
+                player.prepare()
             }
-            player.prepare()
         }
     }
 
@@ -517,21 +685,25 @@ class SyncedVideoViewModel @Inject constructor(
         } else {
             null
         }
-        if (targetStream.requestHeaders.isNotEmpty()) {
-            activeRequestHeaders = targetStream.requestHeaders
-        }
+        switchToStream(current, targetStream, effectiveHeight)
+    }
+
+    private fun switchToStream(
+        current: SyncedVideoUiState.Ready,
+        targetStream: YouTubeVideoStream,
+        selectedHeight: Int?,
+    ) {
         _uiState.value = current.copy(
             activeStream = targetStream,
-            selectedHeight = effectiveHeight,
+            selectedHeight = selectedHeight,
         )
         if (_playerInitialized && isHostVisible) {
-            val currentPos = player.currentPosition
+            val currentPos = player.currentPosition.coerceAtLeast(0L)
             val isPlaying = player.playWhenReady
-            val mediaItem = MediaItem.Builder().setUri(targetStream.url).build()
+            releaseSabrOrchestrator()
             player.stop()
             player.clearMediaItems()
-            player.setMediaItem(mediaItem, currentPos.coerceAtLeast(0L))
-            player.prepare()
+            prepareMediaItem(targetStream, currentPos)
             if (isPlaying) player.play()
         }
     }
@@ -539,6 +711,7 @@ class SyncedVideoViewModel @Inject constructor(
     fun refreshCurrentVideoLink(
         currentPositionMs: Long? = null,
         fromErrorRecovery: Boolean = false,
+        forceSabr: Boolean = false,
     ) {
         val title = currentTitle ?: return
         val artist = currentArtist ?: return
@@ -558,8 +731,11 @@ class SyncedVideoViewModel @Inject constructor(
         currentKey = null
         if (!fromErrorRecovery) {
             linkRefreshesLeft = MAX_LINK_REFRESHES_PER_SONG
+            decoderRecoveryPolicy.reset()
+            failedStreamUrls.clear()
         }
         loadJob?.cancel()
+        releaseSabrOrchestrator()
         if (_playerInitialized) {
             player.stop()
             player.clearMediaItems()
@@ -585,6 +761,7 @@ class SyncedVideoViewModel @Inject constructor(
                 forceRefresh = true,
                 rankingMode = mode,
                 hideStillArtVideos = hideStillArt,
+                forceSabr = forceSabr,
             ).onSuccess { bundle ->
                 val preferredHeight = userPreferencesRepository.preferredVideoQualityFlow.first()
                 val autoStream = defaultAutoStreamFor(bundle, mode)
@@ -606,12 +783,7 @@ class SyncedVideoViewModel @Inject constructor(
                 )
 
                 if (isHostVisible && (_playerInitialized || _isVideoActive.value)) {
-                    if (activeStream.requestHeaders.isNotEmpty()) {
-                        activeRequestHeaders = activeStream.requestHeaders
-                    }
-                    val mediaItem = MediaItem.Builder().setUri(activeStream.url).build()
-                    player.setMediaItem(mediaItem, targetPos.coerceAtLeast(0L))
-                    player.prepare()
+                    prepareMediaItem(activeStream, targetPos.coerceAtLeast(0L))
                     if (wasPlaying) {
                         player.play()
                     }
@@ -659,16 +831,89 @@ class SyncedVideoViewModel @Inject constructor(
         isFreeRunAfterEnd = false
     }
 
+    private fun handleExcessiveFrameDrops() {
+        val ready = _uiState.value as? SyncedVideoUiState.Ready ?: return
+        val currentHeight = ready.activeStream.height ?: 720
+        val currentFps = ready.activeStream.fps ?: 30
+        val isH264 = ready.activeStream.codec.orEmpty().lowercase().startsWith("avc")
+        if (currentHeight <= 480 && currentFps <= 30 && isH264) return
+
+        val fallback = findSaferFallbackStream(ready, preferLowerQuality = currentFps > 30 || isH264)
+            ?: return
+        Log.w(TAG, "Auto-downgrading due to dropped frames: ${ready.activeStream.displayQuality} -> ${fallback.displayQuality}")
+        failedStreamUrls.add(ready.activeStream.url)
+        switchToStream(ready, fallback, fallback.height)
+    }
+
+    private fun findSaferFallbackStream(
+        ready: SyncedVideoUiState.Ready,
+        preferLowerQuality: Boolean = false,
+    ): YouTubeVideoStream? {
+        val currentHeight = ready.activeStream.height ?: 720
+        val candidates = ready.bundle.availableStreams
+            .filter { it.url != ready.activeStream.url && it.url !in failedStreamUrls }
+        if (candidates.isEmpty()) return null
+
+        val h264SameOrLower = candidates
+            .filter { it.codec.orEmpty().lowercase().startsWith("avc") && (it.height ?: 0) <= currentHeight && (it.fps ?: 30) <= 30 }
+            .maxByOrNull { it.height ?: 0 }
+        if (!preferLowerQuality && h264SameOrLower != null) return h264SameOrLower
+
+        val smoothLower = candidates
+            .filter { (it.height ?: 0) < currentHeight && (it.fps ?: 30) <= 30 }
+            .maxWithOrNull(compareBy<YouTubeVideoStream> { it.height ?: 0 }.thenBy { if (it.codec.orEmpty().startsWith("avc")) 1 else 0 })
+        return smoothLower ?: h264SameOrLower ?: candidates.minByOrNull { it.height ?: Int.MAX_VALUE }
+    }
+
     fun onVideoPlaybackError(error: Throwable? = null) {
         val ready = _uiState.value as? SyncedVideoUiState.Ready ?: return
-        if (shouldFallbackToAutoStreamOnError(ready)) {
-            // Fall back to Auto for this song only without overwriting the saved default preference
+        val playbackError = error as? PlaybackException
+        val httpCode = extractHttpStatusCode(error)
+        if (httpCode == 403 || httpCode == 410) {
+            ClientGateTracker.reportDenied(ready.activeStream.url, ready.bundle.clientName)
+        }
+
+        if (playbackError != null) {
+            val code = playbackError.errorCode
+            if ((code == PlaybackException.ERROR_CODE_DECODING_FAILED ||
+                    code == PlaybackException.ERROR_CODE_DECODER_INIT_FAILED) &&
+                decoderRecoveryPolicy.onDecoderError(code, formatHandled = true) ==
+                VideoDecoderRecoveryPolicy.Decision.REPREPARE &&
+                _playerInitialized
+            ) {
+                val pos = (player.currentPosition - 1L).coerceAtLeast(0L)
+                val wasPlaying = player.playWhenReady
+                player.seekTo(pos)
+                player.prepare()
+                if (wasPlaying) player.play()
+                return
+            }
+
+            val isDecoderOrFormatError = code == PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES ||
+                code == PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED ||
+                code == PlaybackException.ERROR_CODE_DECODING_FAILED ||
+                code == PlaybackException.ERROR_CODE_DECODER_INIT_FAILED ||
+                code == PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED ||
+                code == PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED ||
+                code == PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED
+            if (isDecoderOrFormatError) {
+                failedStreamUrls.add(ready.activeStream.url)
+                findSaferFallbackStream(ready)?.let { safer ->
+                    switchToStream(ready, safer, selectedHeight = null)
+                    return
+                }
+            }
+        }
+
+        if (shouldFallbackToAutoStreamOnError(ready) && ready.bundle.defaultStream.url !in failedStreamUrls) {
+            failedStreamUrls.add(ready.activeStream.url)
             selectQuality(null, persistPreference = false)
             return
         }
         if (linkRefreshesLeft > 0) {
             linkRefreshesLeft--
-            refreshCurrentVideoLink(fromErrorRecovery = true)
+            val escalateToSabr = (httpCode == 403 || httpCode == 410) && !ready.activeStream.isSabr
+            refreshCurrentVideoLink(fromErrorRecovery = true, forceSabr = escalateToSabr)
         } else {
             _uiState.value = if (!hasInternetConnection(appContext)) {
                 SyncedVideoUiState.Error(VIDEO_ERROR_OFFLINE)
@@ -676,6 +921,17 @@ class SyncedVideoViewModel @Inject constructor(
                 mapFetchError(error, "Video stream unavailable")
             }
         }
+    }
+
+    private fun extractHttpStatusCode(error: Throwable?): Int {
+        var current = error
+        while (current != null) {
+            if (current is HttpDataSource.InvalidResponseCodeException) {
+                return current.responseCode
+            }
+            current = current.cause
+        }
+        return 0
     }
 
     internal companion object {
@@ -861,6 +1117,7 @@ class SyncedVideoViewModel @Inject constructor(
     @OptIn(UnstableApi::class)
     override fun onCleared() {
         super.onCleared()
+        releaseSabrOrchestrator()
         if (_playerInitialized) {
             player.release()
         }

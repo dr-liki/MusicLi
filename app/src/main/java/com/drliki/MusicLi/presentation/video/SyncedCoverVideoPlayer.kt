@@ -1,7 +1,6 @@
 package com.drliki.MusicLi.presentation.video
 
 import android.os.SystemClock
-import android.view.TextureView
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -62,7 +61,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.drliki.MusicLi.R
 import com.drliki.MusicLi.data.video.YouTubeVideoStream
@@ -196,30 +194,13 @@ fun SyncedCoverVideoPlayer(
                 is SyncedVideoUiState.Ready -> {
                     val player = viewModel.player
 
-                    // High-frame-rate TextureView fitted directly to container aspect ratio (zero black bars)
+                    // SurfaceView on API 34+, TextureView on older APIs, with resync flush on attach
                     if (!isFullscreen && !isPortraitBackground && !isInPip) {
-                        val inlineTextureView = remember { mutableStateOf<TextureView?>(null) }
-                        AndroidView(
-                            factory = { ctx ->
-                                TextureView(ctx).also { tv ->
-                                    inlineTextureView.value = tv
-                                    player.setVideoTextureView(tv)
-                                }
-                            },
-                            update = { tv ->
-                                inlineTextureView.value = tv
-                                player.setVideoTextureView(tv)
-                            },
+                        AdaptiveSyncedVideoSurface(
+                            player = player,
                             modifier = Modifier.fillMaxSize(),
+                            onSurfaceAttached = { viewModel.resyncSurfaceOutput() },
                         )
-                        DisposableEffect(player) {
-                            onDispose {
-                                inlineTextureView.value?.let { tv ->
-                                    player.clearVideoTextureView(tv)
-                                }
-                                inlineTextureView.value = null
-                            }
-                        }
                     }
 
                     if (state.isStreamEnded) {

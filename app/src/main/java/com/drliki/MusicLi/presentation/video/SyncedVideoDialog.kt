@@ -4,14 +4,22 @@ import android.app.Activity
 import android.content.ContextWrapper
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
-import android.view.TextureView
+import android.os.Build
+import android.view.LayoutInflater
+import android.view.View
+import android.view.ViewGroup
+import android.widget.FrameLayout
 import androidx.activity.compose.BackHandler
+import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -19,9 +27,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.displayCutout
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -44,10 +50,10 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.ScreenRotation
 import androidx.compose.material.icons.filled.Search
-import com.drliki.MusicLi.presentation.pip.LocalIsInPictureInPictureMode
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material.icons.rounded.AspectRatio
+import androidx.compose.material.icons.rounded.Fullscreen
+import androidx.compose.material.icons.rounded.ZoomIn
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Slider
@@ -59,16 +65,24 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -80,12 +94,21 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.media3.common.Player
+import androidx.media3.common.VideoSize
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.PlayerView
 import com.drliki.MusicLi.R
+import com.drliki.MusicLi.data.video.VideoResizeMode
+import com.drliki.MusicLi.presentation.pip.LocalIsInPictureInPictureMode
 import com.drliki.MusicLi.utils.PhoneOrientationPolicy
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import java.util.Locale
+import kotlin.math.abs
 
+@OptIn(UnstableApi::class)
 @Composable
 fun SyncedVideoDialog(
     viewModel: SyncedVideoViewModel,
@@ -111,18 +134,33 @@ fun SyncedVideoDialog(
     if (!isFullscreen || isInPip) return
 
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val resizeMode by viewModel.resizeMode.collectAsStateWithLifecycle()
     val view = LocalView.current
+    val haptics = LocalHapticFeedback.current
+
     var showControls by remember { mutableStateOf(true) }
+    var hudInteractionTick by remember { mutableIntStateOf(0) }
     var showQualityDialog by remember { mutableStateOf(false) }
     var isSeeking by remember { mutableStateOf(false) }
     var seekPositionMs by remember { mutableFloatStateOf(0f) }
     var currentPositionMs by remember { mutableLongStateOf(currentPositionProvider()) }
     var isPlaying by remember { mutableStateOf(isPlayingProvider()) }
 
+    var zoomScale by remember { mutableFloatStateOf(1f) }
+    var zoomOffsetX by remember { mutableFloatStateOf(0f) }
+    var zoomOffsetY by remember { mutableFloatStateOf(0f) }
+    var statusBadgeText by remember { mutableStateOf<String?>(null) }
+    var statusBadgeSeq by remember { mutableIntStateOf(0) }
+
+    val latestAudioDurationMs by rememberUpdatedState(audioDurationMs)
+    val latestCurrentPositionProvider by rememberUpdatedState(currentPositionProvider)
+    val latestOnSeekTo by rememberUpdatedState(onSeekTo)
+    val latestResizeMode by rememberUpdatedState(resizeMode)
+
     val readyState = uiState as? SyncedVideoUiState.Ready
     var videoAspectRatio by remember(readyState?.bundle?.videoId, readyState?.activeStream?.itag) {
         mutableFloatStateOf(
-            if (readyState != null) computeVideoAspectRatio(viewModel.player, readyState.activeStream) else 16f / 9f
+            if (readyState != null) computeVideoAspectRatio(viewModel.player, readyState.activeStream) else 16f / 9f,
         )
     }
 
@@ -130,8 +168,8 @@ fun SyncedVideoDialog(
         DisposableEffect(readyState.bundle.videoId, readyState.activeStream.itag) {
             val player = viewModel.player
             videoAspectRatio = computeVideoAspectRatio(player, readyState.activeStream)
-            val listener = object : androidx.media3.common.Player.Listener {
-                override fun onVideoSizeChanged(videoSize: androidx.media3.common.VideoSize) {
+            val listener = object : Player.Listener {
+                override fun onVideoSizeChanged(videoSize: VideoSize) {
                     if (videoSize.width > 0 && videoSize.height > 0) {
                         val ratio = (videoSize.width.toFloat() * videoSize.pixelWidthHeightRatio) / videoSize.height.toFloat()
                         if (ratio > 0f && ratio.isFinite()) {
@@ -157,10 +195,19 @@ fun SyncedVideoDialog(
         }
     }
 
-    LaunchedEffect(showControls, isSeeking) {
-        if (showControls && !isSeeking) {
-            delay(4500)
+    // Auto-hide controls after 3 seconds of inactivity when not scrubbing or choosing quality
+    LaunchedEffect(showControls, isSeeking, showQualityDialog, hudInteractionTick) {
+        if (showControls && !isSeeking && !showQualityDialog) {
+            delay(3_000L)
             showControls = false
+        }
+    }
+
+    // Fade out floating Video Size / Zoom / Double-tap seek pill after 1.1s
+    LaunchedEffect(statusBadgeSeq) {
+        if (statusBadgeSeq > 0) {
+            delay(1_100L)
+            statusBadgeText = null
         }
     }
 
@@ -190,6 +237,11 @@ fun SyncedVideoDialog(
             if (prevBehavior != null) insetsController.systemBarsBehavior = prevBehavior
             insetsController?.show(WindowInsetsCompat.Type.systemBars())
         }
+    }
+
+    fun showBadge(label: String) {
+        statusBadgeText = label
+        statusBadgeSeq++
     }
 
     Dialog(
@@ -256,7 +308,7 @@ fun SyncedVideoDialog(
                             onChooseVideo = { viewModel.openVideoPicker(trackTitle, trackArtist, genre, audioDurationMs) },
                             chooseVideoLabel = stringResource(R.string.video_choose_video),
                         )
-                        Spacer(Modifier.height(8.dp))
+                        Spacer(Modifier.height(16.dp))
                         IconButton(onClick = { viewModel.setFullscreen(false) }) {
                             Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.video_close_cd), tint = Color.White)
                         }
@@ -272,35 +324,61 @@ fun SyncedVideoDialog(
                         isRemotePlaybackActive = isRemotePlaybackActive,
                     )
                     val player = viewModel.player
-                    val fullscreenTextureView = remember { mutableStateOf<TextureView?>(null) }
+                    val layoutRes = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                        R.layout.synced_video_player_surface
+                    } else {
+                        R.layout.synced_video_player_texture
+                    }
+                    val latestAspect by rememberUpdatedState(videoAspectRatio)
 
                     BoxWithConstraints(
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clipToBounds(),
                         contentAlignment = Alignment.Center,
                     ) {
-                        val containerAspect = if (maxHeight > 0.dp) maxWidth / maxHeight else 16f / 9f
-                        val videoModifier = if (containerAspect > videoAspectRatio) {
-                            Modifier
-                                .fillMaxHeight()
-                                .aspectRatio(videoAspectRatio)
-                        } else {
-                            Modifier
-                                .fillMaxWidth()
-                                .aspectRatio(videoAspectRatio)
-                        }
-
                         AndroidView(
                             factory = { ctx ->
-                                TextureView(ctx).also { tv ->
-                                    fullscreenTextureView.value = tv
-                                    player.setVideoTextureView(tv)
+                                (LayoutInflater.from(ctx).inflate(layoutRes, null) as PlayerView).apply {
+                                    layoutParams = FrameLayout.LayoutParams(
+                                        ViewGroup.LayoutParams.MATCH_PARENT,
+                                        ViewGroup.LayoutParams.MATCH_PARENT,
+                                    )
+                                    useController = false
+                                    subtitleView?.visibility = View.GONE
+                                    setKeepContentOnPlayerReset(true)
+                                    setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER)
+                                    setBackgroundColor(android.graphics.Color.BLACK)
+                                    this.player = player
+                                    viewModel.resyncSurfaceOutput()
                                 }
                             },
-                            update = { tv ->
-                                fullscreenTextureView.value = tv
-                                player.setVideoTextureView(tv)
+                            update = { pv ->
+                                if (pv.player !== player) {
+                                    pv.player = player
+                                    viewModel.resyncSurfaceOutput()
+                                }
+                                pv.subtitleView?.visibility = View.GONE
+                                val desiredMode = when (resizeMode) {
+                                    VideoResizeMode.FIT -> AspectRatioFrameLayout.RESIZE_MODE_FIT
+                                    VideoResizeMode.FILL -> AspectRatioFrameLayout.RESIZE_MODE_FILL
+                                    VideoResizeMode.ZOOM -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                                }
+                                if (pv.resizeMode != desiredMode) {
+                                    pv.resizeMode = desiredMode
+                                }
                             },
-                            modifier = videoModifier,
+                            onRelease = { pv ->
+                                pv.player = null
+                            },
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer {
+                                    scaleX = zoomScale
+                                    scaleY = zoomScale
+                                    translationX = zoomOffsetX
+                                    translationY = zoomOffsetY
+                                },
                         )
                     }
 
@@ -316,7 +394,7 @@ fun SyncedVideoDialog(
                                 color = Color.White,
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.Medium,
-                                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                textAlign = TextAlign.Center,
                                 modifier = Modifier.padding(horizontal = 24.dp),
                             )
                         }
@@ -339,25 +417,113 @@ fun SyncedVideoDialog(
                         }
                     }
 
-                    DisposableEffect(player, state.bundle.videoId, state.activeStream.itag) {
-                        onDispose {
-                            fullscreenTextureView.value?.let { tv ->
-                                player.clearVideoTextureView(tv)
-                            }
-                            fullscreenTextureView.value = null
-                        }
-                    }
-
-                    // Touch surface
+                    // Pinch-to-Zoom & Pan + Single Tap (HUD) + Double Tap (±10s seek)
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .clickable(
-                                indication = null,
-                                interactionSource = remember { MutableInteractionSource() },
-                            ) {
-                                showControls = !showControls
+                            .pointerInput(Unit) {
+                                awaitEachGesture {
+                                    awaitFirstDown(requireUnconsumed = false)
+                                    val startScale = zoomScale
+                                    val startMode = latestResizeMode
+                                    var didTransform = false
+                                    var crossedFillSnap = false
+
+                                    while (true) {
+                                        val event = awaitPointerEvent()
+                                        val pressedCount = event.changes.count { it.pressed }
+                                        if (pressedCount == 0) break
+
+                                        if (pressedCount >= 2 || (zoomScale > 1.02f && didTransform)) {
+                                            val zoomChange = event.calculateZoom()
+                                            val panChange = event.calculatePan()
+                                            if (zoomChange != 1f || panChange != androidx.compose.ui.geometry.Offset.Zero) {
+                                                didTransform = true
+                                                val nextScale = (zoomScale * zoomChange).coerceIn(0.75f, 4.0f)
+                                                val fillTarget = computeFillScale(
+                                                    width = size.width,
+                                                    height = size.height,
+                                                    videoAspectRatio = latestAspect,
+                                                )
+                                                if (startMode == VideoResizeMode.FIT &&
+                                                    fillTarget != null &&
+                                                    !crossedFillSnap &&
+                                                    abs(nextScale - fillTarget) / fillTarget <= 0.05f
+                                                ) {
+                                                    crossedFillSnap = true
+                                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                }
+                                                zoomScale = nextScale
+                                                val maxPanX = ((size.width * (nextScale - 1f)) / 2f).coerceAtLeast(0f)
+                                                val maxPanY = ((size.height * (nextScale - 1f)) / 2f).coerceAtLeast(0f)
+                                                zoomOffsetX = (zoomOffsetX + panChange.x).coerceIn(-maxPanX, maxPanX)
+                                                zoomOffsetY = (zoomOffsetY + panChange.y).coerceIn(-maxPanY, maxPanY)
+                                                showBadge(String.format(Locale.getDefault(), "%.1f×", nextScale))
+                                                event.changes.forEach { it.consume() }
+                                            }
+                                        }
+                                    }
+
+                                    if (didTransform) {
+                                        val fillTarget = computeFillScale(
+                                            width = size.width,
+                                            height = size.height,
+                                            videoAspectRatio = latestAspect,
+                                        )
+                                        when {
+                                            startMode == VideoResizeMode.FIT &&
+                                                fillTarget != null &&
+                                                zoomScale in (fillTarget * 0.90f)..(fillTarget * 1.25f) &&
+                                                startScale <= 1.05f -> {
+                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                viewModel.setVideoResizeMode(VideoResizeMode.ZOOM)
+                                                zoomScale = 1f
+                                                zoomOffsetX = 0f
+                                                zoomOffsetY = 0f
+                                                showBadge(VideoResizeMode.ZOOM.label)
+                                            }
+                                            startMode != VideoResizeMode.FIT &&
+                                                startScale <= 1.05f &&
+                                                zoomScale < 0.88f -> {
+                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                viewModel.setVideoResizeMode(VideoResizeMode.FIT)
+                                                zoomScale = 1f
+                                                zoomOffsetX = 0f
+                                                zoomOffsetY = 0f
+                                                showBadge(VideoResizeMode.FIT.label)
+                                            }
+                                            zoomScale < 1.05f -> {
+                                                zoomScale = 1f
+                                                zoomOffsetX = 0f
+                                                zoomOffsetY = 0f
+                                            }
+                                        }
+                                    }
+                                }
                             }
+                            .pointerInput(Unit) {
+                                detectTapGestures(
+                                    onTap = {
+                                        showControls = !showControls
+                                        if (showControls) hudInteractionTick++
+                                    },
+                                    onDoubleTap = { offset ->
+                                        val duration = latestAudioDurationMs
+                                        val currentPos = latestCurrentPositionProvider()
+                                        val isBackward = offset.x < size.width / 2f
+                                        val nextPos = if (isBackward) {
+                                            (currentPos - 10_000L).coerceAtLeast(0L)
+                                        } else {
+                                            val rawForward = currentPos + 10_000L
+                                            if (duration > 0L) rawForward.coerceAtMost(duration) else rawForward
+                                        }
+                                        currentPositionMs = nextPos
+                                        latestOnSeekTo(nextPos)
+                                        showBadge(if (isBackward) "-10s" else "+10s")
+                                        if (showControls) hudInteractionTick++
+                                    },
+                                )
+                            },
                     )
 
                     AnimatedVisibility(
@@ -416,7 +582,7 @@ fun SyncedVideoDialog(
 
                                 Spacer(Modifier.height(8.dp))
 
-                                // Line 3: Control buttons row below song name and artist name
+                                // Line 3: Quality pill + Video Size pill + Rotate + Refresh + Search + PiP
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     verticalAlignment = Alignment.CenterVertically,
@@ -424,7 +590,10 @@ fun SyncedVideoDialog(
                                 ) {
                                     // Quality Badge Pill
                                     Surface(
-                                        onClick = { showQualityDialog = true },
+                                        onClick = {
+                                            hudInteractionTick++
+                                            showQualityDialog = true
+                                        },
                                         shape = CircleShape,
                                         color = Color.White.copy(alpha = 0.2f),
                                     ) {
@@ -448,9 +617,47 @@ fun SyncedVideoDialog(
                                         }
                                     }
 
-                                    // Screen Rotation Button (forces sensor landscape or portrait)
+                                    // Video Size Pill (Fit -> Fill -> Zoom)
+                                    Surface(
+                                        onClick = {
+                                            hudInteractionTick++
+                                            zoomScale = 1f
+                                            zoomOffsetX = 0f
+                                            zoomOffsetY = 0f
+                                            val nextMode = viewModel.cycleVideoResizeMode()
+                                            showBadge(nextMode.label)
+                                        },
+                                        shape = CircleShape,
+                                        color = Color.White.copy(alpha = 0.2f),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Icon(
+                                                imageVector = when (resizeMode) {
+                                                    VideoResizeMode.FIT -> Icons.Rounded.AspectRatio
+                                                    VideoResizeMode.FILL -> Icons.Rounded.Fullscreen
+                                                    VideoResizeMode.ZOOM -> Icons.Rounded.ZoomIn
+                                                },
+                                                contentDescription = "Video size",
+                                                tint = Color.White,
+                                                modifier = Modifier.size(16.dp),
+                                            )
+                                            Spacer(Modifier.width(4.dp))
+                                            Text(
+                                                text = resizeMode.label,
+                                                color = Color.White,
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                            )
+                                        }
+                                    }
+
+                                    // Screen Rotation Button
                                     IconButton(
                                         onClick = {
+                                            hudInteractionTick++
                                             val activity = (view.context as? Activity)
                                                 ?: generateSequence(view.context) { (it as? ContextWrapper)?.baseContext }
                                                     .filterIsInstance<Activity>().firstOrNull()
@@ -461,7 +668,7 @@ fun SyncedVideoDialog(
                                                 ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
                                             }
                                             activity?.requestedOrientation = targetOrientation
-                                        }
+                                        },
                                     ) {
                                         Icon(
                                             imageVector = Icons.Filled.ScreenRotation,
@@ -472,7 +679,10 @@ fun SyncedVideoDialog(
 
                                     // Refresh Link Button
                                     IconButton(
-                                        onClick = { viewModel.refreshCurrentVideoLink(currentPositionProvider()) }
+                                        onClick = {
+                                            hudInteractionTick++
+                                            viewModel.refreshCurrentVideoLink(currentPositionProvider())
+                                        },
                                     ) {
                                         Icon(
                                             imageVector = Icons.Filled.Refresh,
@@ -483,7 +693,10 @@ fun SyncedVideoDialog(
 
                                     // Search / Choose Video Button
                                     IconButton(
-                                        onClick = { viewModel.openVideoPicker(trackTitle, trackArtist, genre, audioDurationMs) }
+                                        onClick = {
+                                            hudInteractionTick++
+                                            viewModel.openVideoPicker(trackTitle, trackArtist, genre, audioDurationMs)
+                                        },
                                     ) {
                                         Icon(
                                             imageVector = Icons.Filled.Search,
@@ -493,7 +706,12 @@ fun SyncedVideoDialog(
                                     }
 
                                     if (onEnterPip != null) {
-                                        IconButton(onClick = onEnterPip) {
+                                        IconButton(
+                                            onClick = {
+                                                hudInteractionTick++
+                                                onEnterPip()
+                                            },
+                                        ) {
                                             Icon(
                                                 imageVector = Icons.Filled.PictureInPictureAlt,
                                                 contentDescription = stringResource(R.string.video_pip_cd),
@@ -512,6 +730,7 @@ fun SyncedVideoDialog(
                             ) {
                                 IconButton(
                                     onClick = {
+                                        hudInteractionTick++
                                         val newPos = (currentPositionMs - 10_000L).coerceAtLeast(0L)
                                         currentPositionMs = newPos
                                         onSeekTo(newPos)
@@ -528,6 +747,7 @@ fun SyncedVideoDialog(
 
                                 IconButton(
                                     onClick = {
+                                        hudInteractionTick++
                                         onPlayPause()
                                         isPlaying = !isPlaying
                                     },
@@ -543,6 +763,7 @@ fun SyncedVideoDialog(
 
                                 IconButton(
                                     onClick = {
+                                        hudInteractionTick++
                                         val rawForward = currentPositionMs + 10_000L
                                         val newPos = if (audioDurationMs > 0L) rawForward.coerceAtMost(audioDurationMs) else rawForward
                                         currentPositionMs = newPos
@@ -581,6 +802,7 @@ fun SyncedVideoDialog(
                                             currentPositionMs = seekPositionMs.toLong()
                                         }
                                         isSeeking = false
+                                        hudInteractionTick++
                                     },
                                     colors = SliderDefaults.colors(
                                         thumbColor = Color.White,
@@ -608,12 +830,39 @@ fun SyncedVideoDialog(
                         }
                     }
 
+                    // Transient floating Resize / Zoom / Seek badge
+                    AnimatedVisibility(
+                        visible = statusBadgeText != null,
+                        enter = fadeIn(),
+                        exit = fadeOut(),
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .windowInsetsPadding(WindowInsets.safeDrawing.union(WindowInsets.displayCutout))
+                            .padding(top = 24.dp),
+                    ) {
+                        Surface(
+                            shape = CircleShape,
+                            color = Color.Black.copy(alpha = 0.72f),
+                        ) {
+                            Text(
+                                text = statusBadgeText.orEmpty(),
+                                color = Color.White,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                            )
+                        }
+                    }
+
                     if (showQualityDialog) {
                         VideoQualityDialog(
                             bundle = state.bundle,
                             selectedHeight = state.selectedHeight,
                             onSelectQuality = { viewModel.selectQuality(it) },
-                            onDismiss = { showQualityDialog = false },
+                            onDismiss = {
+                                showQualityDialog = false
+                                hudInteractionTick++
+                            },
                         )
                     }
                 }
@@ -627,6 +876,13 @@ fun SyncedVideoDialog(
             )
         }
     }
+}
+
+private fun computeFillScale(width: Int, height: Int, videoAspectRatio: Float): Float? {
+    if (width <= 0 || height <= 0 || videoAspectRatio <= 0f) return null
+    val containerAspect = width.toFloat() / height.toFloat()
+    val fill = maxOf(containerAspect / videoAspectRatio, videoAspectRatio / containerAspect)
+    return fill.takeIf { it >= 1.03f }
 }
 
 private fun formatTime(ms: Long): String {

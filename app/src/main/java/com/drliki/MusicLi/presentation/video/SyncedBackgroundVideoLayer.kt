@@ -132,6 +132,7 @@ internal fun SyncedVideoClockEffect(
     val latestSpeed by rememberUpdatedState(effectivePlaybackSpeed.coerceIn(0.25f, 3.0f))
     val latestIsRemote by rememberUpdatedState(isRemotePlaybackActive)
     var lastSeekTimeMs by remember { mutableLongStateOf(0L) }
+    var lastParamUpdateMs by remember { mutableLongStateOf(0L) }
 
     LaunchedEffect(state.bundle.videoId) {
         val player = viewModel.player
@@ -146,6 +147,7 @@ internal fun SyncedVideoClockEffect(
             val now = SystemClock.elapsedRealtime()
             val isPlaying = isPlayingProvider()
             val speed = latestSpeed
+            viewModel.updateBasePlaybackSpeed(speed)
 
             if (rawAudioMs != lastRawAudioMs ||
                 !isPlaying ||
@@ -163,6 +165,7 @@ internal fun SyncedVideoClockEffect(
             }
 
             val targetVideoPos = (interpolatedAudioMs + introOffset).coerceAtLeast(0L)
+            viewModel.updateSabrPlayhead(targetVideoPos)
             val videoDurationMs = player.duration.takeIf { it > 0L && it != C.TIME_UNSET }
                 ?: state.activeStream.durationMs
                 ?: 0L
@@ -207,24 +210,30 @@ internal fun SyncedVideoClockEffect(
             }
 
             val isBuffering = player.playbackState == Player.STATE_BUFFERING
-            val hardSeekThresholdMs = if (latestIsRemote) 2_500L else 1_800L
-            val seekCooldownMs = if (latestIsRemote) 4_000L else 3_000L
+            val hardSeekThresholdMs = if (latestIsRemote) 2_200L else 1_400L
+            val seekCooldownMs = if (latestIsRemote) 3_500L else 2_500L
             if (!isBuffering && absDrift > hardSeekThresholdMs && now - lastSeekTimeMs > seekCooldownMs) {
                 lastSeekTimeMs = now
+                lastParamUpdateMs = now
                 player.seekTo(targetVideoPos)
-                player.playbackParameters = PlaybackParameters(speed)
+                if (abs(player.playbackParameters.speed - speed) > 0.01f) {
+                    player.playbackParameters = PlaybackParameters(speed)
+                }
             } else if (!isBuffering && absDrift <= hardSeekThresholdMs) {
+                // Wide 180 ms zero-churn deadband prevents hardware MediaCodec operating-rate
+                // reconfiguration stutter on minor clock jitter.
                 val targetMultiplier = when {
-                    driftMs > 450L -> 0.80f
-                    driftMs < -450L -> 1.25f
-                    driftMs > 180L -> 0.90f
-                    driftMs < -180L -> 1.12f
-                    driftMs > 50L -> 0.96f
-                    driftMs < -50L -> 1.05f
+                    driftMs > 450L -> 0.88f
+                    driftMs < -450L -> 1.14f
+                    driftMs > 180L -> 0.94f
+                    driftMs < -180L -> 1.06f
                     else -> 1.0f
                 }
                 val tunedSpeed = (speed * targetMultiplier).coerceIn(0.25f, 3.0f)
-                if (abs(player.playbackParameters.speed - tunedSpeed) > 0.01f) {
+                val delta = abs(player.playbackParameters.speed - tunedSpeed)
+                val returningToBase = targetMultiplier == 1.0f && delta > 0.01f
+                if ((returningToBase || (delta > 0.025f && now - lastParamUpdateMs >= 250L))) {
+                    lastParamUpdateMs = now
                     player.playbackParameters = PlaybackParameters(tunedSpeed)
                 }
             }

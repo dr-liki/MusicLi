@@ -60,6 +60,8 @@ class ChunkedRangeDataSource(
             host.contains("googlevideo.com") || host.contains("youtube.com")
         } == true
 
+        // Only split into HTTP Range chunks for URLs where chunking is needed (iOS/visionOS/small ranges);
+        // use larger 6 MB chunks by default so 1080p/4K streams avoid frequent TLS/HTTP connection teardown.
         chunked = isYouTube && (dataSpec.length == C.LENGTH_UNSET.toLong() || dataSpec.length > chunkSize)
         if (!chunked) {
             return if (isYouTube) {
@@ -119,6 +121,9 @@ class ChunkedRangeDataSource(
                 val refreshable = error.responseCode == 403 || error.responseCode == 410
                 val activeRefresher = refresher
                 if (!refreshable || activeRefresher == null || refreshesThisOpen >= MAX_REFRESHES_PER_OPEN) throw error
+                if (error.responseCode == 403) {
+                    ClientGateTracker.reportDenied(spec.uri.toString())
+                }
                 refreshesThisOpen++
                 val replacement = runCatching { activeRefresher.refresh(spec.uri) }.getOrNull() ?: throw error
                 spec = spec.buildUpon()

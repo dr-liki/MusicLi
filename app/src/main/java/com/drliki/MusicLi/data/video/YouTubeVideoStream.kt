@@ -1,8 +1,28 @@
 package com.drliki.MusicLi.data.video
 
-/**
- * Metadata and signed direct playback URL for an extracted YouTube video stream.
- */
+import com.drliki.MusicLi.data.video.innertube.VideoInnerTubeClient
+import com.drliki.MusicLi.data.video.sabr.integration.SabrStreamInfo
+
+enum class VideoResizeMode(
+    val storageKey: String,
+    val label: String,
+) {
+    FIT("fit", "Fit"),
+    FILL("fill", "Fill"),
+    ZOOM("zoom", "Zoom");
+
+    fun next(): VideoResizeMode = when (this) {
+        FIT -> FILL
+        FILL -> ZOOM
+        ZOOM -> FIT
+    }
+
+    companion object {
+        fun fromStorageKey(key: String?): VideoResizeMode =
+            entries.firstOrNull { it.storageKey == key } ?: FIT
+    }
+}
+
 data class YouTubeVideoStream(
     val videoId: String,
     val url: String,
@@ -19,7 +39,11 @@ data class YouTubeVideoStream(
     val expiresAtEpochMs: Long? = null,
     val initRange: String? = null,
     val indexRange: String? = null,
+    val isMuxed: Boolean = false,
+    val sabrInfo: SabrStreamInfo? = null,
 ) {
+    val isSabr: Boolean get() = sabrInfo != null
+
     val displayQuality: String
         get() = when (height) {
             2160 -> "2160p (4K)"
@@ -35,10 +59,6 @@ data class YouTubeVideoStream(
         }
 }
 
-/**
- * A bundle of all available streams extracted for a YouTube video,
- * allowing instant user quality selection from 144p up to 2160p (4K).
- */
 data class SyncedVideoStreamBundle(
     val videoId: String,
     val defaultStream: YouTubeVideoStream,
@@ -50,4 +70,6 @@ data class SyncedVideoStreamBundle(
     val introOffsetMs: Long = 0L,
     val isDirectOmv: Boolean = false,
     val adaptiveManifestUri: String? = null,
+    val sabrInfo: SabrStreamInfo? = null,
+    val sabrClient: VideoInnerTubeClient? = null,
 )

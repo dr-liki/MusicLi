@@ -206,6 +206,7 @@ class SyncedVideoRepository @Inject constructor(
         rankingMode: SyncedVideoRankingMode = SyncedVideoRankingMode.default,
         hideStillArtVideos: Boolean = true,
         ignoreAutoCache: Boolean = false,
+        forceSabr: Boolean = false,
     ): Result<SyncedVideoStreamBundle> = withContext(Dispatchers.IO) {
         runCatching {
             val songKey = videoOverrideKey(trackTitle, trackArtist)
@@ -285,7 +286,7 @@ class SyncedVideoRepository @Inject constructor(
                 val introOffsetMs = async {
                     withTimeoutOrNull(1_500L) { fetchIntroOffsetMs(targetVideoId) } ?: 0L
                 }
-                val rawBundle = streamExtractor.resolveVideoStreamBundle(targetVideoId)
+                val rawBundle = streamExtractor.resolveVideoStreamBundle(targetVideoId, forceSabr = forceSabr)
                 rawBundle.copy(
                     introOffsetMs = introOffsetMs.await(),
                     isDirectOmv = isDirectOmv,

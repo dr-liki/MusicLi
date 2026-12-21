@@ -1,6 +1,5 @@
 package com.drliki.MusicLi.presentation.pip
 
-import android.view.TextureView
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -97,16 +96,6 @@ fun PipPlayerOverlay(
             )
 
             val player = syncedVideoViewModel.player
-            var pipTextureView by remember { mutableStateOf<TextureView?>(null) }
-
-            DisposableEffect(player, readyState.bundle.videoId, readyState.activeStream.itag) {
-                onDispose {
-                    pipTextureView?.let { tv ->
-                        player.clearVideoTextureView(tv)
-                    }
-                    pipTextureView = null
-                }
-            }
 
             val safeAspect = videoAspectRatio.coerceIn(
                 PipParamsHelper.MIN_PIP_ASPECT_RATIO,
@@ -126,18 +115,10 @@ fun PipPlayerOverlay(
                         .fillMaxWidth()
                         .aspectRatio(safeAspect)
                 }
-                AndroidView(
-                    factory = { ctx ->
-                        TextureView(ctx).also { tv ->
-                            pipTextureView = tv
-                            player.setVideoTextureView(tv)
-                        }
-                    },
-                    update = { tv ->
-                        pipTextureView = tv
-                        player.setVideoTextureView(tv)
-                    },
+                com.drliki.MusicLi.presentation.video.AdaptiveSyncedVideoSurface(
+                    player = player,
                     modifier = videoModifier,
+                    onSurfaceAttached = { syncedVideoViewModel.resyncSurfaceOutput() },
                 )
             }
         } else {

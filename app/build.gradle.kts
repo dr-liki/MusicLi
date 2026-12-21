@@ -265,6 +265,7 @@ dependencies {
     implementation(libs.androidx.media)
     implementation(libs.google.play.services.cast.framework)
     implementation(libs.newpipe.extractor)
+    implementation(libs.brotli)
     implementation(libs.coil.compose)
     implementation(libs.taglib)
     implementation(libs.jaudiotagger)

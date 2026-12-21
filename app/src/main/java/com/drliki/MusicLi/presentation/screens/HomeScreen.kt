@@ -505,6 +505,7 @@ fun HomeScreen(
                             onTogglePin = { summary -> playerViewModel.togglePinQueue(summary.queueId) },
                             onToggleLock = { summary -> playerViewModel.toggleLockQueue(summary.queueId) },
                             onDeleteQueue = { summary -> playerViewModel.deleteQueue(summary.queueId) },
+                            albumArtPaletteStyle = albumArtPaletteStyle,
                         )
                     }
                 }
@@ -526,6 +527,8 @@ fun HomeScreen(
                                 },
                                 themeStateHolder = playerViewModel.themeStateHolder,
                                 currentSongId = currentSong?.id,
+                                isPlaybackPlaying = isPlaybackPlaying,
+                                albumArtPaletteStyle = albumArtPaletteStyle,
                                 contentPadding = PaddingValues(start = 8.dp, end = 24.dp)
                             )
                         }
@@ -659,6 +662,8 @@ fun HomeScreen(
                                 },
                                 themeStateHolder = playerViewModel.themeStateHolder,
                                 currentSongId = currentSong?.id,
+                                isPlaybackPlaying = isPlaybackPlaying,
+                                albumArtPaletteStyle = albumArtPaletteStyle,
                                 contentPadding = PaddingValues(start = 8.dp, end = 24.dp)
                             )
                         }

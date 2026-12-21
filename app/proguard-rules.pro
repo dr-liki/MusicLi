@@ -94,3 +94,19 @@
 -dontwarn org.mozilla.classfile.**
 -dontwarn javax.script.**
 
+# Video extraction WebView JS bridges, InnerTube kotlinx.serialization models, and Brotli SABR decoding.
+-keepclassmembers class com.drliki.MusicLi.data.video.cipher.CipherWebView {
+    @android.webkit.JavascriptInterface <methods>;
+}
+-keepclassmembers class com.drliki.MusicLi.data.video.potoken.PoTokenWebView {
+    @android.webkit.JavascriptInterface <methods>;
+}
+-keepclasseswithmembers class com.drliki.MusicLi.data.video.innertube.** {
+    kotlinx.serialization.KSerializer serializer(...);
+}
+-keepclassmembers class com.drliki.MusicLi.data.video.innertube.** {
+    *** Companion;
+}
+-keep class com.drliki.MusicLi.data.video.innertube.** { *; }
+-dontwarn org.brotli.**
+
