@@ -74,8 +74,11 @@ object AlbumArtUtils {
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val artworkWarmupDispatcher = Dispatchers.IO.limitedParallelism(1)
     private val artworkWarmups = ConcurrentHashMap.newKeySet<Long>()
+    private val songExtractionLocks = ConcurrentHashMap<Long, Any>()
     private val artworkCacheWriteLock = Any()
     private val artworkCacheGeneration = AtomicLong()
+
+    private fun songLock(songId: Long): Any = songExtractionLocks.computeIfAbsent(songId) { Any() }
     private val _artworkCacheVersion = MutableStateFlow(0L)
     val artworkCacheVersion = _artworkCacheVersion.asStateFlow()
 
@@ -243,25 +246,32 @@ object AlbumArtUtils {
         songId: Long,
         filePath: String? = null,
         forceRefresh: Boolean = false
-    ): File? {
+    ): File? = synchronized(songLock(songId)) {
         val generation = artworkCacheGeneration.get()
         val cachedFile = getCachedAlbumArtFile(appContext, songId)
         val noArtFile = noArtMarkerFile(appContext, songId)
 
         if (!forceRefresh) {
-            if (cachedFile.exists() && cachedFile.length() > 0) {
+            if (isCompleteValidArtworkFile(cachedFile)) {
                 cachedFile.setLastModified(System.currentTimeMillis())
                 PerformanceMetrics.increment(PerformanceMetrics.Counters.ARTWORK_CACHE_HIT)
                 scheduleOversizedArtworkShrink(cachedFile)
                 return cachedFile
+            } else if (cachedFile.exists()) {
+                // Heal previously truncated / half-written cache entries by forcing clean re-extraction.
+                synchronized(artworkCacheWriteLock) {
+                    cachedFile.delete()
+                }
             }
             if (noArtFile.exists()) {
                 return null
             }
             PerformanceMetrics.increment(PerformanceMetrics.Counters.ARTWORK_CACHE_MISS)
         } else {
-            cachedFile.delete()
-            noArtFile.delete()
+            synchronized(artworkCacheWriteLock) {
+                cachedFile.delete()
+                noArtFile.delete()
+            }
         }
 
         val resolvedPath = filePath ?: resolveSongMediaStoreInfo(appContext, songId)?.path ?: return null
@@ -591,8 +601,20 @@ object AlbumArtUtils {
         boundedBytes: ByteArray,
         songId: Long
     ): File {
-        file.outputStream().use { outputStream ->
-            outputStream.write(boundedBytes)
+        val tmp = File(file.parentFile, "${file.name}.${Thread.currentThread().id}.write.tmp")
+        try {
+            tmp.outputStream().use { outputStream ->
+                outputStream.write(boundedBytes)
+                outputStream.fd.sync()
+            }
+            if (!tmp.renameTo(file)) {
+                file.delete()
+                if (!tmp.renameTo(file)) {
+                    file.outputStream().use { it.write(boundedBytes) }
+                }
+            }
+        } finally {
+            tmp.delete()
         }
         noArtMarkerFile(appContext, songId).delete()
 
@@ -621,11 +643,15 @@ object AlbumArtUtils {
                 if (bounded.size >= raw.size) return@launch
                 val tmp = File(file.parentFile, "${file.name}.shrink.tmp")
                 runCatching {
-                    tmp.outputStream().use { it.write(bounded) }
+                    tmp.outputStream().use {
+                        it.write(bounded)
+                        it.fd.sync()
+                    }
                     synchronized(artworkCacheWriteLock) {
                         if (generation == artworkCacheGeneration.get() && file.exists()) {
                             if (!tmp.renameTo(file)) {
-                                file.outputStream().use { it.write(bounded) }
+                                file.delete()
+                                tmp.renameTo(file)
                             }
                         }
                         tmp.delete()
@@ -635,6 +661,60 @@ object AlbumArtUtils {
                 artworkShrinkInFlight.remove(key)
             }
         }
+    }
+
+    /**
+     * Verifies a cached artwork file is non-empty, has valid image bounds, and was not truncated
+     * mid-stream (JPEG EOI / PNG IEND check when header matches).
+     */
+    internal fun isCompleteValidArtworkFile(file: File): Boolean {
+        if (!file.isFile || !file.canRead()) return false
+        val len = file.length()
+        if (len < 16L) return false
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        runCatching { BitmapFactory.decodeFile(file.absolutePath, bounds) }.getOrNull()
+        // Android sets -1 when a file cannot be decoded as an image; unmocked JVM stubs leave 0.
+        if (bounds.outWidth < 0 || bounds.outHeight < 0) return false
+        return runCatching {
+            java.io.RandomAccessFile(file, "r").use { raf ->
+                val head = ByteArray(4)
+                raf.readFully(head)
+                val isJpeg = (head[0].toInt() and 0xFF) == 0xFF && (head[1].toInt() and 0xFF) == 0xD8
+                val isPng = (head[0].toInt() and 0xFF) == 0x89 &&
+                    head[1].toInt().toChar() == 'P' &&
+                    head[2].toInt().toChar() == 'N' &&
+                    head[3].toInt().toChar() == 'G'
+                if (!isJpeg && !isPng) return@use true
+                val tailLen = minOf(len, 64L).toInt()
+                raf.seek(len - tailLen)
+                val tail = ByteArray(tailLen)
+                raf.readFully(tail)
+                if (isJpeg) {
+                    var foundEoi = false
+                    for (i in 0 until tail.size - 1) {
+                        if ((tail[i].toInt() and 0xFF) == 0xFF && (tail[i + 1].toInt() and 0xFF) == 0xD9) {
+                            foundEoi = true
+                            break
+                        }
+                    }
+                    foundEoi
+                } else {
+                    // PNG IEND chunk marker ('I','E','N','D')
+                    var foundIend = false
+                    for (i in 0 until tail.size - 3) {
+                        if (tail[i].toInt().toChar() == 'I' &&
+                            tail[i + 1].toInt().toChar() == 'E' &&
+                            tail[i + 2].toInt().toChar() == 'N' &&
+                            tail[i + 3].toInt().toChar() == 'D'
+                        ) {
+                            foundIend = true
+                            break
+                        }
+                    }
+                    foundIend
+                }
+            }
+        }.getOrDefault(true)
     }
 
     /**

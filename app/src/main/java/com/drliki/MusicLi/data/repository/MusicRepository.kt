@@ -367,4 +367,10 @@ interface MusicRepository {
      * Resolves ordered tracks for a local user playlist ID for Live Sync queue reconciliation.
      */
     suspend fun resolvePlaylistSongsForQueue(playlistId: String): List<Song>? = null
+
+    /**
+     * Persists metadata snapshots for non-MediaStore streamed songs (e.g. Explore / Saavn tracks)
+     * so playlists and queues can hydrate metadata immediately and after restarts.
+     */
+    suspend fun saveStreamedSongSnapshots(songs: Collection<Song>) {}
 }

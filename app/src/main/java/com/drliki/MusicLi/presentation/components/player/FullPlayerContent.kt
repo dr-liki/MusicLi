@@ -160,6 +160,9 @@ import com.drliki.MusicLi.data.model.Song
 import com.drliki.MusicLi.data.preferences.AlbumArtQuality
 import com.drliki.MusicLi.data.preferences.CarouselStyle
 import com.drliki.MusicLi.data.preferences.FullPlayerLoadingTweaks
+import com.drliki.MusicLi.data.preferences.NowPlayingLayout
+import com.drliki.MusicLi.presentation.components.PlaylistBottomSheet
+import com.drliki.MusicLi.presentation.viewmodel.PlaylistViewModel
 import com.drliki.MusicLi.presentation.components.AlbumCarouselSection
 import com.drliki.MusicLi.presentation.components.AutoScrollingTextOnDemand
 import com.drliki.MusicLi.presentation.components.LocalMaterialTheme
@@ -292,6 +295,11 @@ fun FullPlayerContent(
     var showSaveBookmarkDialog by rememberSaveable { mutableStateOf(false) }
     var showAudioOutputSheet by rememberSaveable { mutableStateOf(false) }
     var showAudioDetailsDialog by rememberSaveable { mutableStateOf(false) }
+    var showPlaylistPickerSheet by rememberSaveable { mutableStateOf(false) }
+    val nowPlayingLayout by playerViewModel.nowPlayingLayout.collectAsStateWithLifecycle()
+    val fullscreenPlayerEnabled by playerViewModel.fullscreenPlayerEnabled.collectAsStateWithLifecycle()
+    val playlistViewModel: PlaylistViewModel = hiltViewModel()
+    val playlistUiState by playlistViewModel.uiState.collectAsStateWithLifecycle()
     val bookmarksViewModel: AudioBookmarksViewModel = hiltViewModel()
     val syncedVideoViewModel: SyncedVideoViewModel = hiltViewModel()
     val exploreViewModel: ExploreViewModel = hiltViewModel()
@@ -466,6 +474,12 @@ fun FullPlayerContent(
 
     val isPortraitFullBleedVideo =
         syncedVideoEnabled && isSyncedVideoActive && isPortraitBackground && !useTwoPaneLayout
+
+    FullscreenSystemBarsEffect(
+        enabled = fullscreenPlayerEnabled &&
+            currentSheetState == PlayerSheetState.EXPANDED &&
+            !isInPip
+    )
 
     LaunchedEffect(useTwoPaneLayout, syncedVideoEnabled) {
         if (useTwoPaneLayout || !syncedVideoEnabled) {
@@ -1008,8 +1022,11 @@ fun FullPlayerContent(
             }
         },
         topBar = {
+            val useClassicTopBar = isFoldableTwoPane || nowPlayingLayout == NowPlayingLayout.CLASSIC
             AnimatedVisibility(
-                visible = !isCompactHeight && (!isPortraitFullBleedVideo || showPortraitTopControls),
+                visible = useClassicTopBar &&
+                    !isCompactHeight &&
+                    (!isPortraitFullBleedVideo || showPortraitTopControls),
                 enter = fadeIn(animationSpec = tween(350, easing = FastOutSlowInEasing)) +
                         slideInVertically(
                             initialOffsetY = { -it / 2 },
@@ -1366,6 +1383,54 @@ fun FullPlayerContent(
                         }
                     }
                 )
+            } else if (nowPlayingLayout != NowPlayingLayout.CLASSIC) {
+                val altLayoutState = NowPlayingAlternateLayoutState(
+                    song = song,
+                    artistsText = song.displayArtist,
+                    queueName = currentQueueSourceName,
+                    currentQueueSourceType = currentQueueSourceType,
+                    currentQueueIsLocked = currentQueueIsLocked,
+                    isLandscape = isLandscape,
+                    isCompactHeight = isCompactHeight,
+                    isPortraitFullBleedVideo = isPortraitFullBleedVideo,
+                    showPortraitTopControls = showPortraitTopControls,
+                    syncedVideoEnabled = syncedVideoEnabled,
+                    isSyncedVideoActive = isSyncedVideoActive,
+                    isBuffering = stablePlayerState.isBuffering,
+                    isPlayingProvider = isPlayingProvider,
+                    isFavoriteProvider = isFavoriteProvider,
+                    isShuffleEnabled = isShuffleEnabled,
+                    repeatMode = repeatMode,
+                    expansionFractionProvider = expansionFractionProvider,
+                    enterPip = enterPip,
+                    paddingValues = paddingValues,
+                    albumCoverSection = albumCoverSection,
+                    miniLyricsSection = miniLyricsSection,
+                    playerProgressSection = playerProgressSection,
+                    onCollapse = onCollapse,
+                    onOpenSavedQueues = { playerViewModel.openSavedQueuesOrSwitcher() },
+                    onShowQueue = onShowQueueClicked,
+                    onVideoClick = onVideoClick,
+                    onExitPortraitVideo = { syncedVideoViewModel.setPortraitBackground(false) },
+                    onLyricsClick = onLyricsClick,
+                    onArtistClick = onSongMetadataArtistClick,
+                    onPlayPause = onPlayPause,
+                    onPrevious = onPrevious,
+                    onNext = onNext,
+                    onShuffleToggle = onShuffleToggle,
+                    onRepeatToggle = onRepeatToggle,
+                    onFavoriteToggle = onFavoriteToggle,
+                    onBookmarkClick = { showSaveBookmarkDialog = true },
+                    onPlayOnClick = { showAudioOutputSheet = true },
+                    onAddToPlaylistClick = { showPlaylistPickerSheet = true },
+                    onSongInfoClick = { onSongInfoClick(song) },
+                )
+                when (nowPlayingLayout) {
+                    NowPlayingLayout.EXPRESSIVE -> ExpressiveFullPlayerLayout(altLayoutState)
+                    NowPlayingLayout.KINETIC -> KineticFullPlayerLayout(altLayoutState)
+                    NowPlayingLayout.STUDIO_DOCK -> StudioDockFullPlayerLayout(altLayoutState)
+                    NowPlayingLayout.CLASSIC -> Unit
+                }
             } else if (isCompactLandscape) {
                 FullPlayerLandscapeContent(
                     paddingValues = paddingValues,
@@ -1504,6 +1569,17 @@ fun FullPlayerContent(
                 audioDurationMs = song.duration,
             )
         }
+    }
+
+    if (showPlaylistPickerSheet) {
+        PlaylistBottomSheet(
+            playlistUiState = playlistUiState,
+            songs = persistentListOf(song),
+            onDismiss = { showPlaylistPickerSheet = false },
+            bottomBarHeight = 0.dp,
+            playerViewModel = playerViewModel,
+            playlistViewModel = playlistViewModel,
+        )
     }
 }
 
@@ -2579,12 +2655,13 @@ private fun PlayerProgressBarSection(
                 )
             }
 
+            val fallbackMetaLabel = LocalFallbackAudioMetaLabel.current
             EfficientTimeLabels(
                 positionState = effectivePositionState,
                 duration = displayDurationValue,
                 isVisible = isVisible,
                 textColor = timeTextColor,
-                audioMetaLabel = displayAudioMetaLabel,
+                audioMetaLabel = displayAudioMetaLabel ?: fallbackMetaLabel,
                 onAudioMetaClick = onAudioMetaClick,
                 horizontalTrackInset = progressSectionHorizontalInset
             )

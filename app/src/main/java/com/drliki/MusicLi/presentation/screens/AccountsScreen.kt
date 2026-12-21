@@ -53,6 +53,7 @@ import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.Tune
 import com.drliki.MusicLi.data.preferences.PipAutoEnterMode
+import com.drliki.MusicLi.data.preferences.SyncedVideoRankingMode
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -361,6 +362,61 @@ fun AccountsScreen(
                             },
                             enabled = settingsUiState.syncedVideoEnabled,
                             modifier = Modifier.settingHighlight("item_playback_default_video_quality", highlightKey)
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        ThemeSelectorItem(
+                            label = stringResource(R.string.setcat_video_ranking_mode_label),
+                            description = stringResource(R.string.setcat_video_ranking_mode_desc),
+                            options = linkedMapOf(
+                                SyncedVideoRankingMode.BALANCED_OMV.storageKey to
+                                    stringResource(R.string.video_ranking_balanced),
+                                SyncedVideoRankingMode.BEST_AUDIO_SYNC.storageKey to
+                                    stringResource(R.string.video_ranking_audio_sync),
+                                SyncedVideoRankingMode.LYRICS_AND_VISUALIZER.storageKey to
+                                    stringResource(R.string.video_ranking_lyrics_visualizer),
+                                SyncedVideoRankingMode.UHD_4K_8K.storageKey to
+                                    stringResource(R.string.video_ranking_uhd),
+                            ),
+                            optionDescriptions = mapOf(
+                                SyncedVideoRankingMode.BALANCED_OMV.storageKey to
+                                    stringResource(R.string.video_ranking_balanced_desc),
+                                SyncedVideoRankingMode.BEST_AUDIO_SYNC.storageKey to
+                                    stringResource(R.string.video_ranking_audio_sync_desc),
+                                SyncedVideoRankingMode.LYRICS_AND_VISUALIZER.storageKey to
+                                    stringResource(R.string.video_ranking_lyrics_visualizer_desc),
+                                SyncedVideoRankingMode.UHD_4K_8K.storageKey to
+                                    stringResource(R.string.video_ranking_uhd_desc),
+                            ),
+                            selectedKey = settingsUiState.syncedVideoRankingMode.storageKey,
+                            onSelectionChanged = { key ->
+                                settingsViewModel.setSyncedVideoRankingMode(
+                                    SyncedVideoRankingMode.fromStorageKey(key)
+                                )
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    Icons.Filled.SmartDisplay,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.secondary
+                                )
+                            },
+                            enabled = settingsUiState.syncedVideoEnabled,
+                            modifier = Modifier.settingHighlight("item_playback_video_ranking_mode", highlightKey)
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        SwitchSettingItem(
+                            title = stringResource(R.string.setcat_hide_still_art_videos_title),
+                            subtitle = stringResource(R.string.setcat_hide_still_art_videos_subtitle),
+                            checked = settingsUiState.hideStillArtVideos,
+                            onCheckedChange = settingsViewModel::setHideStillArtVideos,
+                            leadingIcon = {
+                                Icon(
+                                    Icons.Filled.SmartDisplay,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.secondary
+                                )
+                            },
+                            modifier = Modifier.settingHighlight("item_playback_hide_still_art_videos", highlightKey)
                         )
                         Spacer(modifier = Modifier.height(2.dp))
                         ThemeSelectorItem(

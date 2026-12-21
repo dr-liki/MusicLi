@@ -280,6 +280,8 @@ constructor(
         val ANIMATED_LYRICS_BLUR_STRENGTH = androidx.datastore.preferences.core.floatPreferencesKey("animated_lyrics_blur_strength")
         val PLAYER_BACKGROUND_BLUR_ENABLED = booleanPreferencesKey("player_background_blur_enabled")
         val PLAYER_BACKGROUND_BLUR_RADIUS = androidx.datastore.preferences.core.floatPreferencesKey("player_background_blur_radius")
+        val NOW_PLAYING_LAYOUT = stringPreferencesKey("now_playing_layout")
+        val FULLSCREEN_PLAYER_ENABLED = booleanPreferencesKey("fullscreen_player_enabled")
         val LYRICS_SHEET_BACKDROP_BLUR_ENABLED = booleanPreferencesKey("lyrics_sheet_backdrop_blur_enabled")
         val APP_OVERLAY_BLUR_ENABLED = booleanPreferencesKey("app_overlay_blur_enabled")
         val HIGH_REFRESH_RATE_ENABLED = booleanPreferencesKey("high_refresh_rate_enabled")
@@ -314,6 +316,7 @@ constructor(
         val DISCOVER_GRADIENT_STRENGTH = stringPreferencesKey("discover_gradient_strength")
         val DISCOVER_GRADIENT_COLOR_MODE = stringPreferencesKey("discover_gradient_color_mode")
         val SHOW_HOME_PLAY_QUEUE = booleanPreferencesKey("show_home_play_queue")
+        val HOME_PLAY_QUEUE_DISPLAY_MODE = stringPreferencesKey("home_play_queue_display_mode")
 
         val LAST_PLAYLIST_ID = stringPreferencesKey("last_playlist_id")
         val LAST_PLAYLIST_NAME = stringPreferencesKey("last_playlist_name")
@@ -327,6 +330,8 @@ constructor(
         val REPLAYGAIN_USE_ALBUM_GAIN = booleanPreferencesKey("replaygain_use_album_gain")
         val SYNCED_VIDEO_ENABLED = booleanPreferencesKey("enable_synced_video")
         val PREFERRED_VIDEO_QUALITY = intPreferencesKey("preferred_video_quality")
+        val SYNCED_VIDEO_RANKING_MODE = stringPreferencesKey("synced_video_ranking_mode")
+        val HIDE_STILL_ART_VIDEOS = booleanPreferencesKey("hide_still_art_videos")
         val PIP_AUTO_ENTER_MODE = stringPreferencesKey("pip_auto_enter_mode")
         val PIP_SHOW_LYRICS = booleanPreferencesKey("pip_show_lyrics")
 
@@ -1093,6 +1098,26 @@ constructor(
         }
     }
 
+    val syncedVideoRankingModeFlow: Flow<SyncedVideoRankingMode> = dataStore.data.map { preferences ->
+        SyncedVideoRankingMode.fromStorageKey(preferences[PreferencesKeys.SYNCED_VIDEO_RANKING_MODE])
+    }
+
+    suspend fun setSyncedVideoRankingMode(mode: SyncedVideoRankingMode) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.SYNCED_VIDEO_RANKING_MODE] = mode.storageKey
+        }
+    }
+
+    val hideStillArtVideosFlow: Flow<Boolean> = dataStore.data.map { preferences ->
+        preferences[PreferencesKeys.HIDE_STILL_ART_VIDEOS] ?: true
+    }
+
+    suspend fun setHideStillArtVideos(enabled: Boolean) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.HIDE_STILL_ART_VIDEOS] = enabled
+        }
+    }
+
     val pipAutoEnterModeFlow: Flow<PipAutoEnterMode> = dataStore.data.map { preferences ->
         PipAutoEnterMode.fromStorageKey(preferences[PreferencesKeys.PIP_AUTO_ENTER_MODE])
     }
@@ -1120,6 +1145,16 @@ constructor(
     suspend fun setShowHomePlayQueue(enabled: Boolean) {
         dataStore.edit { preferences ->
             preferences[PreferencesKeys.SHOW_HOME_PLAY_QUEUE] = enabled
+        }
+    }
+
+    val homePlayQueueDisplayModeFlow: Flow<HomePlayQueueDisplayMode> = dataStore.data.map { preferences ->
+        HomePlayQueueDisplayMode.fromStorageKey(preferences[PreferencesKeys.HOME_PLAY_QUEUE_DISPLAY_MODE])
+    }
+
+    suspend fun setHomePlayQueueDisplayMode(mode: HomePlayQueueDisplayMode) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.HOME_PLAY_QUEUE_DISPLAY_MODE] = mode.storageKey
         }
     }
 
@@ -2295,6 +2330,26 @@ constructor(
     suspend fun setPlayerBackgroundBlurRadius(radiusDp: Float) {
         dataStore.edit { preferences ->
             preferences[PreferencesKeys.PLAYER_BACKGROUND_BLUR_RADIUS] = radiusDp.coerceIn(8f, 48f)
+        }
+    }
+
+    val nowPlayingLayoutFlow: Flow<NowPlayingLayout> = dataStore.data.map { preferences ->
+        NowPlayingLayout.fromStorageKey(preferences[PreferencesKeys.NOW_PLAYING_LAYOUT])
+    }
+
+    suspend fun setNowPlayingLayout(layout: NowPlayingLayout) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.NOW_PLAYING_LAYOUT] = layout.storageKey
+        }
+    }
+
+    val fullscreenPlayerEnabledFlow: Flow<Boolean> = dataStore.data.map { preferences ->
+        preferences[PreferencesKeys.FULLSCREEN_PLAYER_ENABLED] ?: false
+    }
+
+    suspend fun setFullscreenPlayerEnabled(enabled: Boolean) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.FULLSCREEN_PLAYER_ENABLED] = enabled
         }
     }
 

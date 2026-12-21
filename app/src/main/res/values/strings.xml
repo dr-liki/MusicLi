@@ -177,6 +177,8 @@
     <string name="player_audio_output_cast_disconnect">Disconnect</string>
     <string name="player_audio_output_cast_stop">Stop casting</string>
     <string name="player_audio_output_cast_volume">Cast volume</string>
+    <string name="player_audio_output_volume_title">Sound strength</string>
+    <string name="player_audio_output_volume_percent">%1$d%%</string>
     <string name="player_audio_output_casting_to">Casting to %1$s</string>
     <string name="cast_server_channel_name">Cast Media Server</string>
     <string name="cast_server_notification_title">Casting Audio</string>
@@ -568,5 +570,12 @@
     <string name="queue_peek_cursor_short">Cursor</string>
     <string name="queue_mode_copy">Copy to queue</string>
     <string name="queue_mode_move">Move to queue</string>
+    <string name="player_studio_song_info_chip">Song info</string>
+    <string name="player_studio_play_queue_fallback">Play Queue</string>
+    <string name="player_now_playing_label">Now Playing</string>
+    <string name="cd_pip_mode">Picture-in-picture</string>
+    <string name="cd_exit_portrait_video">Exit fullscreen video</string>
+    <string name="cd_add_bookmark">Save bookmark</string>
+    <string name="cd_more_options">More options</string>
 
 </resources>

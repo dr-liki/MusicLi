@@ -104,6 +104,7 @@ import com.drliki.MusicLi.presentation.viewmodel.PlayerSheetState
 import com.drliki.MusicLi.presentation.viewmodel.PlayerViewModel
 import com.drliki.MusicLi.presentation.viewmodel.StablePlayerState
 import com.drliki.MusicLi.ui.theme.LocalPixelPlayerAmoledTheme
+import com.drliki.MusicLi.presentation.components.player.FullPlayerAtmosphereBackground
 import com.drliki.MusicLi.ui.theme.LocalPixelPlayerDarkTheme
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -830,26 +831,15 @@ fun UnifiedPlayerSheetV2(
                                         alpha = playerContentExpansionFraction.value.coerceIn(0f, 1f)
                                     }
                             )
-                        } else if (playerBlurEnabled &&
-                            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-                            !artModel.isNullOrBlank() &&
-                            playerContentExpansionFraction.value > 0.02f
-                        ) {
-                            coil.compose.AsyncImage(
-                                model = artModel,
-                                contentDescription = null,
-                                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .blur(playerBlurRadiusDp.dp)
-                                    .graphicsLayer {
-                                        alpha = (playerContentExpansionFraction.value * 0.42f).coerceIn(0f, 0.42f)
-                                    }
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .background(playerAreaBackground.copy(alpha = 0.62f))
+                        } else if (playerBlurEnabled && !artModel.isNullOrBlank()) {
+                            FullPlayerAtmosphereBackground(
+                                currentSong = currentSong,
+                                albumColorScheme = albumColorScheme,
+                                blurRadiusDp = playerBlurRadiusDp.toFloat(),
+                                modifier = Modifier.fillMaxSize(),
+                                isDarkTheme = LocalPixelPlayerDarkTheme.current,
+                                expansionFractionProvider = { playerContentExpansionFraction.value },
+                                showTopVignette = false,
                             )
                         }
                         // Measures the player content at the full container height and, while

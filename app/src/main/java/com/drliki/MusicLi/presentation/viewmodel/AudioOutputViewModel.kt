@@ -27,6 +27,7 @@ class AudioOutputViewModel @Inject constructor(
     val isBluetoothEnabled: StateFlow<Boolean> = audioOutputStateHolder.isBluetoothEnabled
     val pairedBluetoothDevices: StateFlow<List<PairedBluetoothAudioDevice>> =
         audioOutputStateHolder.pairedBluetoothDevices
+    val deviceVolume: StateFlow<Float> = audioOutputStateHolder.deviceVolume
 
     val chromecastEnabled: StateFlow<Boolean> = userPreferencesRepository.chromecastEnabledFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
@@ -85,5 +86,9 @@ class AudioOutputViewModel @Inject constructor(
 
     fun setCastVolume(volume: Int) {
         castRouteStateHolder.setRouteVolume(volume)
+    }
+
+    fun setDeviceVolume(percent: Float) {
+        audioOutputStateHolder.setDeviceVolume(percent)
     }
 }

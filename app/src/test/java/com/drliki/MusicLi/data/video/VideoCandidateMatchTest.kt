@@ -1,5 +1,6 @@
 package com.drliki.MusicLi.data.video
 
+import com.drliki.MusicLi.data.preferences.SyncedVideoRankingMode
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
@@ -128,5 +129,75 @@ class VideoCandidateMatchTest {
         )
         assertTrue(topicUpload == null || official > topicUpload)
         assertTrue(lyricalUpload == null || official > lyricalUpload)
+    }
+
+    @Test
+    fun detectsStillArtAndAudioOnlyUploadsConsistently() {
+        assertTrue(isStillArtOrAudioUpload("Radhimaa", "Sai Abhyankkar - Topic"))
+        assertTrue(
+            isStillArtOrAudioUpload(
+                title = "Radhimaa",
+                channel = "Think Indie",
+                descriptionSnippet = "Provided to YouTube by Believe SAS"
+            )
+        )
+        assertTrue(
+            isStillArtOrAudioUpload(
+                title = "Radhimaa",
+                channel = "Think Indie",
+                hasSquareCoverThumbnail = true
+            )
+        )
+        assertTrue(isStillArtOrAudioUpload("Radhimaa (Official Audio)", "Think Music India"))
+        assertTrue(isStillArtOrAudioUpload("Radhimaa [Audio Only]", "Think Music India"))
+        assertFalse(isStillArtOrAudioUpload("Radhimaa (Official Music Video)", "Think Music India"))
+        assertFalse(isStillArtOrAudioUpload("Radhimaa (Official Lyric Video)", "Think Music India"))
+    }
+
+    @Test
+    fun rankingModesReorderLyricsAndUhdCandidatesAsConfigured() {
+        val official = scoreVideoCandidate(
+            candidateTitle = "Radhimaa (Official Music Video)",
+            candidateArtist = "Think Music India",
+            candidateDurationSec = 205,
+            wantedTitle = "Radhimaa",
+            wantedArtist = "Sai Abhyankkar",
+            expectedDurationMs = 205_000L,
+            rankingMode = SyncedVideoRankingMode.LYRICS_AND_VISUALIZER,
+        )!!
+        val lyric = scoreVideoCandidate(
+            candidateTitle = "Radhimaa (Official Lyric Video)",
+            candidateArtist = "Think Music India",
+            candidateDurationSec = 205,
+            wantedTitle = "Radhimaa",
+            wantedArtist = "Sai Abhyankkar",
+            expectedDurationMs = 205_000L,
+            rankingMode = SyncedVideoRankingMode.LYRICS_AND_VISUALIZER,
+        )!!
+        assertTrue(lyric > official)
+
+        val hd = scoreVideoCandidate(
+            candidateTitle = "Radhimaa (Official Music Video)",
+            candidateArtist = "Think Music India",
+            candidateDurationSec = 205,
+            wantedTitle = "Radhimaa",
+            wantedArtist = "Sai Abhyankkar",
+            expectedDurationMs = 205_000L,
+            rankingMode = SyncedVideoRankingMode.UHD_4K_8K,
+            is4kBadged = false,
+        )!!
+        val uhd = scoreVideoCandidate(
+            candidateTitle = "Radhimaa (Official Music Video 4K Remaster)",
+            candidateArtist = "Think Music India",
+            candidateDurationSec = 205,
+            wantedTitle = "Radhimaa",
+            wantedArtist = "Sai Abhyankkar",
+            expectedDurationMs = 205_000L,
+            rankingMode = SyncedVideoRankingMode.UHD_4K_8K,
+            is4kBadged = true,
+        )!!
+        assertTrue(uhd > hd)
+        assertTrue(hasUhdVideoTag("Track 4K", is4kBadged = false))
+        assertTrue(hasLyricOrVisualizerTag("Track (Official Visualizer)"))
     }
 }

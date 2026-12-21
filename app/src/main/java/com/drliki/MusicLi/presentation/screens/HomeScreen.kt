@@ -238,6 +238,10 @@ fun HomeScreen(
     val currentSong by remember(playerViewModel.stablePlayerState) {
         playerViewModel.stablePlayerState.map { it.currentSong }
     }.collectAsStateWithLifecycle(initialValue = initialCurrentSong)
+    val isPlaybackPlaying by remember(playerViewModel.stablePlayerState) {
+        playerViewModel.stablePlayerState.map { it.isPlaying }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = false)
+    val albumArtPaletteStyle by playerViewModel.albumArtPaletteStyle.collectAsStateWithLifecycle()
     val currentQueue by playerViewModel.queueFlow.collectAsStateWithLifecycle()
     val allSavedQueues by playerViewModel.allQueues.collectAsStateWithLifecycle()
     val currentQueueId by remember(playerViewModel.playerUiState) {
@@ -476,7 +480,10 @@ fun HomeScreen(
                             },
                             onRemoveSong = { songId ->
                                 playerViewModel.removeSongFromQueue(songId)
-                            }
+                            },
+                            displayMode = settingsUiState.homePlayQueueDisplayMode,
+                            isPlaybackPlaying = isPlaybackPlaying,
+                            albumArtPaletteStyle = albumArtPaletteStyle,
                         )
                     }
                 }
@@ -745,6 +752,8 @@ fun HomeScreen(
             HomeOptionsBottomSheet(
                 showHomePlayQueue = settingsUiState.showHomePlayQueue,
                 onToggleShowHomePlayQueue = { settingsViewModel.setShowHomePlayQueue(it) },
+                homePlayQueueDisplayMode = settingsUiState.homePlayQueueDisplayMode,
+                onSelectHomePlayQueueDisplayMode = { settingsViewModel.setHomePlayQueueDisplayMode(it) },
                 showHomeResumeQueues = settingsUiState.showHomeResumeQueues,
                 onToggleShowHomeResumeQueues = { settingsViewModel.setShowHomeResumeQueues(it) },
                 onNavigateToMashup = {

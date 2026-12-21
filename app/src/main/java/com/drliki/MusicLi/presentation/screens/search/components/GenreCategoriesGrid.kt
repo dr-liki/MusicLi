@@ -191,11 +191,6 @@ fun GenreCategoriesGrid(
                         )
                     }
                 }
-                GenreCardStyleSelectorRow(
-                    selectedStyle = genreCardStyle,
-                    onStyleSelected = playerViewModel::setGenreCardStyle,
-                    modifier = Modifier.fillMaxWidth()
-                )
             }
         }
         items(genres, key = { it.id }) { genre ->

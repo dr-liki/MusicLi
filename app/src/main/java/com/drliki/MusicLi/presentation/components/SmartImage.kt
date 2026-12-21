@@ -33,6 +33,7 @@ import coil.compose.AsyncImage
 import coil.compose.AsyncImagePainter
 import coil.request.CachePolicy
 import coil.request.ImageRequest
+import coil.size.Scale
 import coil.size.Size
 import coil.compose.SubcomposeAsyncImage
 import coil.compose.SubcomposeAsyncImageContent
@@ -93,6 +94,7 @@ fun SmartImage(
     }
 
     val artworkModel = rememberArtworkModelWithCacheVersion(model)
+    val requestScale = if (contentScale == ContentScale.Crop) Scale.FILL else Scale.FIT
     val request = remember(
         context,
         artworkModel,
@@ -100,11 +102,13 @@ fun SmartImage(
         useDiskCache,
         useMemoryCache,
         allowHardware,
-        requestTargetSize
+        requestTargetSize,
+        requestScale
     ) {
         if (artworkModel is ImageRequest) {
             artworkModel.newBuilder(context)
                 .size(requestTargetSize)
+                .scale(requestScale)
                 .build()
         } else {
             ImageRequest.Builder(context)
@@ -120,6 +124,7 @@ fun SmartImage(
                 .memoryCachePolicy(if (useMemoryCache) CachePolicy.ENABLED else CachePolicy.DISABLED)
                 .allowHardware(allowHardware)
                 .size(requestTargetSize)
+                .scale(requestScale)
                 .build()
         }
     }

@@ -225,7 +225,11 @@ fun PlaylistBottomSheet(
                     CreatePlaylistDialogRedesigned(
                         onDismiss = { showCreatePlaylistDialog = false },
                         onCreate = { name ->
-                            playlistViewModel.createPlaylist(name, songIds = songs.map { it.id })
+                            playlistViewModel.createPlaylist(
+                                name = name,
+                                songIds = songs.map { it.id },
+                                songsToSnapshot = songs,
+                            )
                             showCreatePlaylistDialog = false
                             onDismiss()
                             playerViewModel.sendToast(playlistCreatedToast)
@@ -248,10 +252,15 @@ fun PlaylistBottomSheet(
                         playlistViewModel.addOrRemoveSongFromPlaylists(
                             singleSong.id,
                             selectedPlaylistIds,
-                            currentPlaylistId
+                            currentPlaylistId,
+                            songToSnapshot = singleSong,
                         )
                     } else {
-                        playlistViewModel.addSongsToPlaylists(songs.map { it.id }, selectedPlaylistIds)
+                        playlistViewModel.addSongsToPlaylists(
+                            songs.map { it.id },
+                            selectedPlaylistIds,
+                            songsToSnapshot = songs,
+                        )
                     }
                     onDismiss()
                     playerViewModel.sendToast(if (songs.size > 1) songsAddedToast else savedToast)

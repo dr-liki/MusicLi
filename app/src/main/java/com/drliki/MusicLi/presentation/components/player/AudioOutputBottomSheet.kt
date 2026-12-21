@@ -27,6 +27,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.automirrored.rounded.VolumeDown
+import androidx.compose.material.icons.automirrored.rounded.VolumeOff
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.BluetoothDisabled
 import androidx.compose.material.icons.rounded.BluetoothSearching
@@ -101,6 +104,7 @@ internal fun AudioOutputBottomSheet(
     val isCastConnecting by viewModel.isCastConnecting.collectAsStateWithLifecycle()
     val isRefreshingCastRoutes by viewModel.isRefreshingCastRoutes.collectAsStateWithLifecycle()
     val castVolume by viewModel.castVolume.collectAsStateWithLifecycle()
+    val deviceVolume by viewModel.deviceVolume.collectAsStateWithLifecycle()
 
     val bluetoothPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -158,6 +162,13 @@ internal fun AudioOutputBottomSheet(
                 modifier = Modifier.semantics { heading() }
             )
 
+            if (!isRemotePlaybackActive) {
+                SoundStrengthSliderCard(
+                    volumeRatio = deviceVolume,
+                    onVolumeChange = viewModel::setDeviceVolume
+                )
+            }
+
             if (chromecastEnabled) {
                 Text(
                     text = stringResource(R.string.player_audio_output_section_local),
@@ -172,6 +183,13 @@ internal fun AudioOutputBottomSheet(
                 },
                 onSelectOutput = viewModel::selectOutput
             )
+
+            if (!isRemotePlaybackActive) {
+                SoundStrengthSliderCard(
+                    volumeRatio = deviceVolume,
+                    onVolumeChange = viewModel::setDeviceVolume
+                )
+            }
 
             if (chromecastEnabled) {
                 CastSpeakersSection(
@@ -204,6 +222,69 @@ internal fun AudioOutputBottomSheet(
 
             Spacer(modifier = Modifier.height(12.dp))
         }
+    }
+}
+
+@Composable
+private fun SoundStrengthSliderCard(
+    volumeRatio: Float,
+    onVolumeChange: (Float) -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val percent = (volumeRatio.coerceIn(0f, 1f) * 100f).toInt()
+    val icon = when {
+        percent <= 0 -> Icons.AutoMirrored.Rounded.VolumeOff
+        percent < 50 -> Icons.AutoMirrored.Rounded.VolumeDown
+        else -> Icons.AutoMirrored.Rounded.VolumeUp
+    }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(24.dp))
+            .background(colors.surfaceContainer)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = stringResource(R.string.player_audio_output_volume_title),
+                    tint = colors.primary,
+                    modifier = Modifier.size(20.dp)
+                )
+                Text(
+                    text = stringResource(R.string.player_audio_output_volume_title),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.onSurface
+                )
+            }
+            Text(
+                text = stringResource(R.string.player_audio_output_volume_percent, percent),
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold,
+                color = colors.primary
+            )
+        }
+        Slider(
+            value = volumeRatio.coerceIn(0f, 1f),
+            onValueChange = onVolumeChange,
+            valueRange = 0f..1f,
+            colors = SliderDefaults.colors(
+                thumbColor = colors.primary,
+                activeTrackColor = colors.primary,
+                inactiveTrackColor = colors.surfaceContainerHighest
+            ),
+            modifier = Modifier.fillMaxWidth()
+        )
     }
 }
 

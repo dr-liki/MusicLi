@@ -322,4 +322,38 @@ class AlbumArtUtilsTest {
             root.deleteRecursively()
         }
     }
+
+    @Test
+    fun isCompleteValidArtworkFile_rejectsTruncatedJpegAndPngAndAcceptsValidTrailers() {
+        val root = createTempDirectory("album-art-trailer-test").toFile()
+        try {
+            val truncatedJpg = root.resolve("trunc.jpg").apply {
+                writeBytes(byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE0.toByte()) + ByteArray(64) { 1 })
+            }
+            val completeJpg = root.resolve("ok.jpg").apply {
+                writeBytes(
+                    byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE0.toByte()) +
+                        ByteArray(64) { 1 } +
+                        byteArrayOf(0xFF.toByte(), 0xD9.toByte())
+                )
+            }
+            val truncatedPng = root.resolve("trunc.png").apply {
+                writeBytes(byteArrayOf(0x89.toByte(), 'P'.code.toByte(), 'N'.code.toByte(), 'G'.code.toByte()) + ByteArray(64) { 2 })
+            }
+            val completePng = root.resolve("ok.png").apply {
+                writeBytes(
+                    byteArrayOf(0x89.toByte(), 'P'.code.toByte(), 'N'.code.toByte(), 'G'.code.toByte()) +
+                        ByteArray(64) { 2 } +
+                        byteArrayOf('I'.code.toByte(), 'E'.code.toByte(), 'N'.code.toByte(), 'D'.code.toByte(), 0, 0, 0, 0)
+                )
+            }
+
+            assertThat(AlbumArtUtils.isCompleteValidArtworkFile(truncatedJpg)).isFalse()
+            assertThat(AlbumArtUtils.isCompleteValidArtworkFile(completeJpg)).isTrue()
+            assertThat(AlbumArtUtils.isCompleteValidArtworkFile(truncatedPng)).isFalse()
+            assertThat(AlbumArtUtils.isCompleteValidArtworkFile(completePng)).isTrue()
+        } finally {
+            root.deleteRecursively()
+        }
+    }
 }

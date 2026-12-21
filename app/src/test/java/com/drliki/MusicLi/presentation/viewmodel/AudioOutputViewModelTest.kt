@@ -100,4 +100,44 @@ class AudioOutputViewModelTest {
         org.junit.jupiter.api.Assertions.assertEquals(1, result.size)
         org.junit.jupiter.api.Assertions.assertEquals("JBL Flip 6", result[0].name)
     }
+
+    @Test
+    fun `streamVolumeRatio and streamVolumeTargetIndex clamp cleanly and setDeviceVolume delegates`() {
+        org.junit.jupiter.api.Assertions.assertEquals(0f, streamVolumeRatio(3, 0))
+        org.junit.jupiter.api.Assertions.assertEquals(0.5f, streamVolumeRatio(8, 16))
+        org.junit.jupiter.api.Assertions.assertEquals(1f, streamVolumeRatio(20, 15))
+        org.junit.jupiter.api.Assertions.assertEquals(0, streamVolumeTargetIndex(0.4f, 0))
+        org.junit.jupiter.api.Assertions.assertEquals(8, streamVolumeTargetIndex(0.5f, 15))
+        org.junit.jupiter.api.Assertions.assertEquals(15, streamVolumeTargetIndex(1.4f, 15))
+
+        val audioOutputStateHolder = mockk<AudioOutputStateHolder>(relaxed = true) {
+            every { outputs } returns MutableStateFlow(emptyList())
+            every { hasBluetoothPermission } returns MutableStateFlow(true)
+            every { isBluetoothEnabled } returns MutableStateFlow(true)
+            every { pairedBluetoothDevices } returns MutableStateFlow(emptyList())
+            every { deviceVolume } returns MutableStateFlow(0.6f)
+        }
+        val castStateHolder = mockk<CastStateHolder>(relaxed = true) {
+            every { castRoutes } returns MutableStateFlow(emptyList())
+            every { selectedRoute } returns MutableStateFlow(null)
+            every { isRemotePlaybackActive } returns MutableStateFlow(false)
+            every { isCastConnecting } returns MutableStateFlow(false)
+            every { routeVolume } returns MutableStateFlow(0)
+            every { isRefreshingRoutes } returns MutableStateFlow(false)
+            every { castSession } returns MutableStateFlow(null)
+        }
+        val castRouteStateHolder = mockk<CastRouteStateHolder>(relaxed = true)
+        val userPreferencesRepository = mockk<UserPreferencesRepository>(relaxed = true) {
+            every { chromecastEnabledFlow } returns MutableStateFlow(true)
+        }
+        val viewModel = AudioOutputViewModel(
+            audioOutputStateHolder = audioOutputStateHolder,
+            castStateHolder = castStateHolder,
+            castRouteStateHolder = castRouteStateHolder,
+            userPreferencesRepository = userPreferencesRepository,
+        )
+
+        viewModel.setDeviceVolume(0.75f)
+        verify { audioOutputStateHolder.setDeviceVolume(0.75f) }
+    }
 }

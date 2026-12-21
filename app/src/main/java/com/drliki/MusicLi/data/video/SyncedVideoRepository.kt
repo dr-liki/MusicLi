@@ -5,6 +5,7 @@ import android.util.Log
 import com.drliki.MusicLi.BuildConfig
 import com.drliki.MusicLi.data.database.SyncedVideoDao
 import com.drliki.MusicLi.data.database.SyncedVideoEntity
+import com.drliki.MusicLi.data.preferences.SyncedVideoRankingMode
 import com.drliki.MusicLi.di.YouTubeOkHttpClient
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
@@ -201,35 +202,57 @@ class SyncedVideoRepository @Inject constructor(
         expectedDurationMs: Long? = null,
         selectedVideoId: String? = null,
         forceRefresh: Boolean = false,
+        rankingMode: SyncedVideoRankingMode = SyncedVideoRankingMode.default,
+        hideStillArtVideos: Boolean = true,
+        ignoreAutoCache: Boolean = false,
     ): Result<SyncedVideoStreamBundle> = withContext(Dispatchers.IO) {
         runCatching {
             val songKey = videoOverrideKey(trackTitle, trackArtist)
-            val dbEntity = if (selectedVideoId.isNullOrBlank() && !forceRefresh) {
+            val rawDbEntity = if (selectedVideoId.isNullOrBlank() && !forceRefresh) {
                 syncedVideoDao.getByKey(songKey)
+            } else null
+            val staleAutoStillArt = rawDbEntity != null &&
+                !rawDbEntity.isManualOverride &&
+                hideStillArtVideos &&
+                isStillArtOrAudioUpload(
+                    title = rawDbEntity.videoTitle.orEmpty(),
+                    channel = rawDbEntity.videoChannel.orEmpty(),
+                )
+            val dbEntity = if (rawDbEntity != null &&
+                (rawDbEntity.isManualOverride || (!ignoreAutoCache && !staleAutoStillArt))
+            ) {
+                rawDbEntity
             } else null
 
             val userOverride = selectedVideoId?.takeIf { it.isNotBlank() }
                 ?: dbEntity?.videoId
-                ?: savedVideoOverride(trackTitle, trackArtist)
+                ?: if (!ignoreAutoCache && !staleAutoStillArt) savedVideoOverride(trackTitle, trackArtist) else null
 
+            var resolvedCandidate: RawVideoResult? = null
             val (targetVideoId, isDirectOmv) = if (!userOverride.isNullOrBlank()) {
                 userOverride to (dbEntity?.isManualOverride != true)
             } else {
-                val official = findOfficialVideoId(
+                val official = findOfficialVideoCandidate(
                     trackTitle = trackTitle,
                     trackArtist = trackArtist,
                     expectedDurationMs = expectedDurationMs,
+                    rankingMode = rankingMode,
+                    hideStillArtVideos = hideStillArtVideos,
                 )
                 if (official != null) {
-                    official to true
+                    resolvedCandidate = official
+                    official.videoId to true
                 } else {
-                    val fallback = findFallbackVideoId(
+                    val fallback = findFallbackVideoCandidate(
                         trackTitle = trackTitle,
                         trackArtist = trackArtist,
                         genre = genre,
                         expectedDurationMs = expectedDurationMs,
+                        rankingMode = rankingMode,
+                        hideStillArtVideos = hideStillArtVideos,
                     ) ?: throw IllegalStateException("No video found for $trackTitle — $trackArtist")
-                    fallback to false
+                    resolvedCandidate = fallback
+                    fallback.videoId to false
                 }
             }
 
@@ -237,7 +260,16 @@ class SyncedVideoRepository @Inject constructor(
             if (!forceRefresh) {
                 cache[targetVideoId]?.let { cached ->
                     if (cached.expiresAtMs > now) {
-                        persistAutoMatchIfNeeded(dbEntity, songKey, trackTitle, trackArtist, targetVideoId, now)
+                        persistAutoMatchIfNeeded(
+                            dbEntity = dbEntity,
+                            songKey = songKey,
+                            trackTitle = trackTitle,
+                            trackArtist = trackArtist,
+                            targetVideoId = targetVideoId,
+                            candidateTitle = resolvedCandidate?.title,
+                            candidateChannel = resolvedCandidate?.channel,
+                            nowMs = now,
+                        )
                         return@runCatching cached.bundle
                     } else {
                         cache.remove(targetVideoId)
@@ -260,7 +292,16 @@ class SyncedVideoRepository @Inject constructor(
             }
 
             // Persist auto-discovered video match only after stream extraction succeeds.
-            persistAutoMatchIfNeeded(dbEntity, songKey, trackTitle, trackArtist, targetVideoId, now)
+            persistAutoMatchIfNeeded(
+                dbEntity = dbEntity,
+                songKey = songKey,
+                trackTitle = trackTitle,
+                trackArtist = trackArtist,
+                targetVideoId = targetVideoId,
+                candidateTitle = resolvedCandidate?.title,
+                candidateChannel = resolvedCandidate?.channel,
+                nowMs = now,
+            )
 
             cache[targetVideoId] = CachedVideoBundle(
                 bundle = bundle,
@@ -277,10 +318,12 @@ class SyncedVideoRepository @Inject constructor(
         trackArtist: String,
         genre: String? = null,
         expectedDurationMs: Long? = null,
+        rankingMode: SyncedVideoRankingMode = SyncedVideoRankingMode.default,
+        hideStillArtVideos: Boolean = true,
     ): List<VideoSearchCandidate> = withContext(Dispatchers.IO) {
         val cleanTitle = cleanTrackTitle(trackTitle)
         val cleanArtist = trackArtist.takeUnless { it.equals("Unknown artist", ignoreCase = true) }.orEmpty()
-        val queries = officialVideoSearchQueries(trackTitle, trackArtist)
+        val queries = officialVideoSearchQueries(trackTitle, trackArtist, rankingMode)
         val found = linkedMapOf<String, RawVideoResult>()
 
         var lastSearchError: Throwable? = null
@@ -301,7 +344,7 @@ class SyncedVideoRepository @Inject constructor(
             throw lastSearchError
         }
 
-        val officialCandidates = found.values.mapNotNull { candidate ->
+        val allScored = found.values.mapNotNull { candidate ->
             val score = scoreVideoCandidate(
                 candidateTitle = candidate.title,
                 candidateArtist = candidate.channel,
@@ -309,28 +352,31 @@ class SyncedVideoRepository @Inject constructor(
                 wantedTitle = cleanTitle,
                 wantedArtist = cleanArtist,
                 expectedDurationMs = expectedDurationMs,
+                rankingMode = rankingMode,
+                is4kBadged = candidate.is4kBadged,
             )?.takeIf { it >= MIN_VIDEO_CANDIDATE_SCORE } ?: return@mapNotNull null
 
-            VideoSearchCandidate(
-                videoId = candidate.videoId,
-                title = candidate.title,
-                channel = candidate.channel,
-                durationSeconds = candidate.durationSeconds,
-                matchScore = score,
-                thumbnailUrl = candidate.thumbnailUrl,
-            )
+            candidate.toSearchCandidate(score)
         }
 
-        if (officialCandidates.isNotEmpty()) {
-            return@withContext officialCandidates.sortedWith(
+        val filteredOfficial = applyStillArtFilter(allScored, hideStillArtVideos)
+        if (filteredOfficial.isNotEmpty()) {
+            return@withContext filteredOfficial.sortedWith(
                 compareByDescending<VideoSearchCandidate> { it.matchScore }
                     .thenBy { durationDistance(expectedDurationMs, it.durationSeconds) }
             ).take(25)
         }
 
         // Tier 2: Fallback YouTube search with metadata key terms & tags (including 4K, 8K)
-        val fallbackQuery = fallbackVideoSearchQuery(cleanTitle, cleanArtist, genre)
-        searchByCustomQuery(fallbackQuery, expectedDurationMs, cleanTitle, cleanArtist)
+        val fallbackQuery = fallbackVideoSearchQuery(cleanTitle, cleanArtist, genre, rankingMode)
+        searchByCustomQuery(
+            query = fallbackQuery,
+            expectedDurationMs = expectedDurationMs,
+            wantedTitle = cleanTitle,
+            wantedArtist = cleanArtist,
+            rankingMode = rankingMode,
+            hideStillArtVideos = hideStillArtVideos,
+        )
     }
 
     suspend fun searchByCustomQuery(
@@ -338,6 +384,8 @@ class SyncedVideoRepository @Inject constructor(
         expectedDurationMs: Long? = null,
         wantedTitle: String? = null,
         wantedArtist: String? = null,
+        rankingMode: SyncedVideoRankingMode = SyncedVideoRankingMode.default,
+        hideStillArtVideos: Boolean = true,
     ): List<VideoSearchCandidate> = withContext(Dispatchers.IO) {
         if (query.isBlank()) return@withContext emptyList()
         var lastSearchError: Throwable? = null
@@ -353,7 +401,7 @@ class SyncedVideoRepository @Inject constructor(
             throw lastSearchError
         }
 
-        results.filter { it.videoId.isNotBlank() }.map { candidate ->
+        val scored = results.filter { it.videoId.isNotBlank() }.map { candidate ->
             val score = if (!wantedTitle.isNullOrBlank()) {
                 scoreVideoCandidate(
                     candidateTitle = candidate.title,
@@ -362,28 +410,68 @@ class SyncedVideoRepository @Inject constructor(
                     wantedTitle = wantedTitle,
                     wantedArtist = wantedArtist.orEmpty(),
                     expectedDurationMs = expectedDurationMs,
-                ) ?: calculateRelaxedScore(candidate, wantedTitle, wantedArtist.orEmpty(), expectedDurationMs)
+                    rankingMode = rankingMode,
+                    is4kBadged = candidate.is4kBadged,
+                ) ?: calculateRelaxedScore(
+                    candidate = candidate,
+                    wantedTitle = wantedTitle,
+                    wantedArtist = wantedArtist.orEmpty(),
+                    expectedDurationMs = expectedDurationMs,
+                    rankingMode = rankingMode,
+                )
             } else {
-                calculateDurationScore(candidate.durationSeconds, expectedDurationMs)
+                calculateDurationScore(candidate.durationSeconds, expectedDurationMs, rankingMode, candidate)
             }
 
-            VideoSearchCandidate(
-                videoId = candidate.videoId,
-                title = candidate.title,
-                channel = candidate.channel,
-                durationSeconds = candidate.durationSeconds,
-                matchScore = score,
-                thumbnailUrl = candidate.thumbnailUrl,
-            )
-        }.sortedWith(
+            candidate.toSearchCandidate(score)
+        }
+        applyStillArtFilter(scored, hideStillArtVideos).sortedWith(
             compareByDescending<VideoSearchCandidate> { it.matchScore }
                 .thenBy { durationDistance(expectedDurationMs, it.durationSeconds) }
         ).take(25)
     }
 
-    fun fallbackVideoSearchQuery(cleanTitle: String, cleanArtist: String, genre: String?): String {
+    fun fallbackVideoSearchQuery(
+        cleanTitle: String,
+        cleanArtist: String,
+        genre: String?,
+        rankingMode: SyncedVideoRankingMode = SyncedVideoRankingMode.default,
+    ): String {
         val g = genre?.takeIf { it.isNotBlank() && !it.equals("Unknown", ignoreCase = true) }?.let { " $it" }.orEmpty()
-        return "$cleanTitle $cleanArtist$g full video official video official lyrical 4K 8K".trim()
+        val modeHint = when (rankingMode) {
+            SyncedVideoRankingMode.LYRICS_AND_VISUALIZER -> "official lyric video official visualizer"
+            SyncedVideoRankingMode.UHD_4K_8K -> "4K 8K official video"
+            else -> "full video official video 4K 8K"
+        }
+        return "$cleanTitle $cleanArtist$g $modeHint".trim()
+    }
+
+    private fun RawVideoResult.toSearchCandidate(score: Int): VideoSearchCandidate {
+        return VideoSearchCandidate(
+            videoId = videoId,
+            title = title,
+            channel = channel,
+            durationSeconds = durationSeconds,
+            matchScore = score,
+            thumbnailUrl = thumbnailUrl,
+            is4kOr8k = hasUhdVideoTag(title, is4kBadged),
+            isLyricsOrVisualizer = hasLyricOrVisualizerTag(title),
+            isStillArtOrAudioTrack = isStillArtOrAudioUpload(
+                title = title,
+                channel = channel,
+                descriptionSnippet = descriptionSnippet,
+                hasSquareCoverThumbnail = hasSquareCoverThumbnail,
+            ),
+        )
+    }
+
+    private fun applyStillArtFilter(
+        candidates: List<VideoSearchCandidate>,
+        hideStillArtVideos: Boolean,
+    ): List<VideoSearchCandidate> {
+        if (!hideStillArtVideos) return candidates
+        val realVideos = candidates.filterNot { it.isStillArtOrAudioTrack }
+        return realVideos.ifEmpty { candidates }
     }
 
     private fun durationDistance(expectedMs: Long?, actualSec: Int?): Long {
@@ -397,6 +485,7 @@ class SyncedVideoRepository @Inject constructor(
         wantedTitle: String,
         wantedArtist: String,
         expectedDurationMs: Long?,
+        rankingMode: SyncedVideoRankingMode = SyncedVideoRankingMode.default,
     ): Int {
         var score = 100
         val lowerTitle = candidate.title.lowercase(java.util.Locale.ROOT)
@@ -413,49 +502,109 @@ class SyncedVideoRepository @Inject constructor(
         if ("official music video" in lowerTitle || "official video" in lowerTitle) score += 70
         else if ("music video" in lowerTitle || "video song" in lowerTitle || "full video" in lowerTitle) score += 50
         else if ("official" in lowerTitle || "video" in lowerTitle) score += 30
-        if (lowerTitle.contains("4k") || lowerTitle.contains("8k")) score += 20
+
+        val isUhd = hasUhdVideoTag(candidate.title, candidate.is4kBadged)
+        if (rankingMode == SyncedVideoRankingMode.UHD_4K_8K) {
+            if (candidate.is4kBadged) score += 90
+            if (isUhd) score += 80
+        } else if (isUhd) {
+            score += 20
+        }
 
         // Penalize static cover-art / audio-only uploads so real music videos win fallback selection.
+        if (isStillArtOrAudioUpload(
+                title = candidate.title,
+                channel = candidate.channel,
+                descriptionSnippet = candidate.descriptionSnippet,
+                hasSquareCoverThumbnail = candidate.hasSquareCoverThumbnail,
+            )
+        ) {
+            score -= 110
+        }
         if (lowerChannel.endsWith("- topic") || "topic" in lowerChannel) score -= 90
         if ("audio" in lowerTitle || "jukebox" in lowerTitle) score -= 60
-        if ("lyric" in lowerTitle || "lyrics" in lowerTitle || "lyrical" in lowerTitle) score -= 50
+        if ("lyric" in lowerTitle || "lyrics" in lowerTitle || "lyrical" in lowerTitle || "visualizer" in lowerTitle) {
+            score += if (rankingMode == SyncedVideoRankingMode.LYRICS_AND_VISUALIZER) 60 else -50
+        }
         if ("teaser" in lowerTitle || "trailer" in lowerTitle || "shorts" in lowerTitle) score -= 80
 
         if (expectedDurationMs != null && expectedDurationMs > 30_000L && candidate.durationSeconds != null) {
             val diffSec = kotlin.math.abs(expectedDurationMs / 1000L - candidate.durationSeconds)
-            if (diffSec <= 5) score += 60
-            else if (diffSec <= 15) score += 30
-            else if (diffSec > 60) score -= 40
+            when (rankingMode) {
+                SyncedVideoRankingMode.BEST_AUDIO_SYNC -> {
+                    if (diffSec <= 4) score += 130
+                    else if (diffSec <= 10) score += 80
+                    else if (diffSec <= 20) score += 35
+                    else if (diffSec > 35) score -= 90
+                }
+                else -> {
+                    if (diffSec <= 5) score += 60
+                    else if (diffSec <= 15) score += 30
+                    else if (diffSec > 60) score -= 40
+                }
+            }
         }
         return score.coerceAtLeast(10)
     }
 
-    private fun calculateDurationScore(actualSec: Int?, expectedDurationMs: Long?): Int {
+    private fun calculateDurationScore(
+        actualSec: Int?,
+        expectedDurationMs: Long?,
+        rankingMode: SyncedVideoRankingMode = SyncedVideoRankingMode.default,
+        candidate: RawVideoResult? = null,
+    ): Int {
         var score = 100
         if (expectedDurationMs != null && expectedDurationMs > 0 && actualSec != null) {
             val diffSec = kotlin.math.abs(expectedDurationMs / 1000L - actualSec)
-            if (diffSec <= 5) score += 80
-            else if (diffSec <= 20) score += 40
-            else if (diffSec > 60) score -= 30
+            when (rankingMode) {
+                SyncedVideoRankingMode.BEST_AUDIO_SYNC -> {
+                    if (diffSec <= 4) score += 120
+                    else if (diffSec <= 12) score += 70
+                    else if (diffSec > 40) score -= 60
+                }
+                else -> {
+                    if (diffSec <= 5) score += 80
+                    else if (diffSec <= 20) score += 40
+                    else if (diffSec > 60) score -= 30
+                }
+            }
+        }
+        if (candidate != null && rankingMode == SyncedVideoRankingMode.UHD_4K_8K && hasUhdVideoTag(candidate.title, candidate.is4kBadged)) {
+            score += 75
         }
         return score.coerceAtLeast(10)
     }
 
-    private suspend fun findFallbackVideoId(
+    private suspend fun findFallbackVideoCandidate(
         trackTitle: String,
         trackArtist: String,
         genre: String? = null,
         expectedDurationMs: Long? = null,
-    ): String? = withContext(Dispatchers.IO) {
+        rankingMode: SyncedVideoRankingMode = SyncedVideoRankingMode.default,
+        hideStillArtVideos: Boolean = true,
+    ): RawVideoResult? = withContext(Dispatchers.IO) {
         val cleanTitle = cleanTrackTitle(trackTitle)
         val cleanArtist = trackArtist.takeUnless { it.equals("Unknown artist", ignoreCase = true) }.orEmpty()
-        val query = fallbackVideoSearchQuery(cleanTitle, cleanArtist, genre)
+        val query = fallbackVideoSearchQuery(cleanTitle, cleanArtist, genre, rankingMode)
         val results = streamExtractor.searchVideosChecked(query, limit = 15)
 
         val candidates = results.filter { it.videoId.isNotBlank() }
         if (candidates.isEmpty()) return@withContext null
 
-        val scored = candidates.map { track ->
+        val realVideos = if (hideStillArtVideos) {
+            candidates.filterNot {
+                isStillArtOrAudioUpload(
+                    title = it.title,
+                    channel = it.channel,
+                    descriptionSnippet = it.descriptionSnippet,
+                    hasSquareCoverThumbnail = it.hasSquareCoverThumbnail,
+                )
+            }
+        } else candidates
+        // Only fall back to still-art / audio tracks if zero real videos exist at all.
+        val pool = realVideos.ifEmpty { candidates }
+
+        val scored = pool.map { track ->
             val score = scoreVideoCandidate(
                 candidateTitle = track.title,
                 candidateArtist = track.channel,
@@ -463,22 +612,25 @@ class SyncedVideoRepository @Inject constructor(
                 wantedTitle = cleanTitle,
                 wantedArtist = cleanArtist,
                 expectedDurationMs = expectedDurationMs,
-            ) ?: calculateRelaxedScore(track, cleanTitle, cleanArtist, expectedDurationMs)
+                rankingMode = rankingMode,
+                is4kBadged = track.is4kBadged,
+            ) ?: calculateRelaxedScore(track, cleanTitle, cleanArtist, expectedDurationMs, rankingMode)
             track to score
         }.sortedByDescending { it.second }
 
-        val best = scored.firstOrNull { it.second >= 120 }?.first ?: scored.firstOrNull()?.first
-        best?.videoId
+        scored.firstOrNull { it.second >= 120 }?.first ?: scored.firstOrNull()?.first
     }
 
-    private suspend fun findOfficialVideoId(
+    private suspend fun findOfficialVideoCandidate(
         trackTitle: String,
         trackArtist: String,
         expectedDurationMs: Long? = null,
-    ): String? = withContext(Dispatchers.IO) {
+        rankingMode: SyncedVideoRankingMode = SyncedVideoRankingMode.default,
+        hideStillArtVideos: Boolean = true,
+    ): RawVideoResult? = withContext(Dispatchers.IO) {
         val cleanTitle = cleanTrackTitle(trackTitle)
         val cleanArtist = trackArtist.takeUnless { it.equals("Unknown artist", ignoreCase = true) }.orEmpty()
-        val queries = officialVideoSearchQueries(trackTitle, trackArtist)
+        val queries = officialVideoSearchQueries(trackTitle, trackArtist, rankingMode)
 
         var lastSearchError: Throwable? = null
         for (query in queries) {
@@ -492,14 +644,21 @@ class SyncedVideoRepository @Inject constructor(
             }
 
             val candidates = videoResults.filter { candidate ->
-                candidate.videoId.isNotBlank() && isSameSongVideo(
-                    candidateTitle = candidate.title,
-                    candidateChannel = candidate.channel,
-                    candidateSeconds = candidate.durationSeconds,
-                    songTitle = cleanTitle,
-                    songArtist = cleanArtist,
-                    songDurationMs = expectedDurationMs,
-                )
+                candidate.videoId.isNotBlank() &&
+                    (!hideStillArtVideos || !isStillArtOrAudioUpload(
+                        title = candidate.title,
+                        channel = candidate.channel,
+                        descriptionSnippet = candidate.descriptionSnippet,
+                        hasSquareCoverThumbnail = candidate.hasSquareCoverThumbnail,
+                    )) &&
+                    isSameSongVideo(
+                        candidateTitle = candidate.title,
+                        candidateChannel = candidate.channel,
+                        candidateSeconds = candidate.durationSeconds,
+                        songTitle = cleanTitle,
+                        songArtist = cleanArtist,
+                        songDurationMs = expectedDurationMs,
+                    )
             }
             if (candidates.isEmpty()) continue
 
@@ -511,14 +670,16 @@ class SyncedVideoRepository @Inject constructor(
                     wantedTitle = cleanTitle,
                     wantedArtist = cleanArtist,
                     expectedDurationMs = expectedDurationMs,
+                    rankingMode = rankingMode,
+                    is4kBadged = track.is4kBadged,
                 ) ?: return@mapNotNull null
                 track to score
             }.sortedByDescending { it.second }
 
             val best = scored.firstOrNull { it.second >= MIN_VIDEO_CANDIDATE_SCORE }?.first
             if (best != null) {
-                Log.i(TAG, "Found official video for '$trackTitle': ${best.videoId} (${best.title}) score=${scored.first().second}")
-                return@withContext best.videoId
+                Log.i(TAG, "Found official video ($rankingMode) for '$trackTitle': ${best.videoId} (${best.title}) score=${scored.first().second}")
+                return@withContext best
             }
         }
         if (lastSearchError != null) {
@@ -533,11 +694,14 @@ class SyncedVideoRepository @Inject constructor(
         trackTitle: String,
         trackArtist: String,
         targetVideoId: String,
+        candidateTitle: String? = null,
+        candidateChannel: String? = null,
         nowMs: Long,
     ) {
         if (dbEntity == null && targetVideoId.isNotBlank()) {
             overrideMutex.withLock {
-                if (syncedVideoDao.getByKey(songKey) == null) {
+                val existing = syncedVideoDao.getByKey(songKey)
+                if (existing == null || !existing.isManualOverride) {
                     memoryOverrides[songKey] = targetVideoId
                     syncedVideoDao.upsert(
                         SyncedVideoEntity(
@@ -545,6 +709,8 @@ class SyncedVideoRepository @Inject constructor(
                             title = trackTitle,
                             artist = trackArtist,
                             videoId = targetVideoId,
+                            videoTitle = candidateTitle,
+                            videoChannel = candidateChannel,
                             isManualOverride = false,
                             updatedAtMs = nowMs,
                         )
@@ -579,14 +745,32 @@ class SyncedVideoRepository @Inject constructor(
         }.getOrDefault(0L)
     }
 
-    private fun officialVideoSearchQueries(trackTitle: String, trackArtist: String): List<String> {
+    private fun officialVideoSearchQueries(
+        trackTitle: String,
+        trackArtist: String,
+        rankingMode: SyncedVideoRankingMode = SyncedVideoRankingMode.default,
+    ): List<String> {
         val title = cleanTrackTitle(trackTitle)
         val artist = trackArtist.takeUnless { it.equals("Unknown artist", ignoreCase = true) }.orEmpty()
-        return listOf(
-            "$artist - $title Official Music Video",
-            "$title $artist official video",
-            "$title $artist",
-        ).map(String::trim).filter(String::isNotBlank).distinct()
+        return when (rankingMode) {
+            SyncedVideoRankingMode.LYRICS_AND_VISUALIZER -> listOf(
+                "$artist - $title Official Lyric Video",
+                "$title $artist official visualizer",
+                "$artist - $title Official Music Video",
+                "$title $artist",
+            )
+            SyncedVideoRankingMode.UHD_4K_8K -> listOf(
+                "$artist - $title Official Music Video 4K",
+                "$title $artist 4K 8K official video",
+                "$artist - $title Official Music Video",
+                "$title $artist",
+            )
+            else -> listOf(
+                "$artist - $title Official Music Video",
+                "$title $artist official video",
+                "$title $artist",
+            )
+        }.map(String::trim).filter(String::isNotBlank).distinct()
     }
 
     private fun cleanTrackTitle(title: String): String {

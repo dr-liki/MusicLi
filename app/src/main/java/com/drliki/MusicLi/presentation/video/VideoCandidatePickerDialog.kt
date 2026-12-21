@@ -1,6 +1,7 @@
 package com.drliki.MusicLi.presentation.video
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -14,15 +15,18 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -50,6 +54,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.drliki.MusicLi.R
+import com.drliki.MusicLi.data.preferences.SyncedVideoRankingMode
 import java.util.Locale
 
 @Composable
@@ -61,6 +66,8 @@ fun VideoCandidatePickerDialog(
 ) {
     val state by viewModel.videoPickerState.collectAsStateWithLifecycle()
     val defaultSearchQuery by viewModel.currentSearchQuery.collectAsStateWithLifecycle()
+    val rankingMode by viewModel.rankingMode.collectAsStateWithLifecycle()
+    val hideStillArtVideos by viewModel.hideStillArtVideos.collectAsStateWithLifecycle()
     var videoLink by remember(trackTitle, trackArtist) { mutableStateOf("") }
     var invalidLinkError by remember(trackTitle, trackArtist) { mutableStateOf(false) }
     var searchQuery by remember(defaultSearchQuery) { mutableStateOf(defaultSearchQuery) }
@@ -189,6 +196,13 @@ fun VideoCandidatePickerDialog(
                             onSearch = { viewModel.searchCustomQuery(searchQuery) },
                             audioDurationMs = audioDurationMs,
                         )
+                        Spacer(Modifier.height(6.dp))
+                        VideoRankingFilterChipsRow(
+                            rankingMode = rankingMode,
+                            hideStillArtVideos = hideStillArtVideos,
+                            onSelectRankingMode = viewModel::setRankingMode,
+                            onToggleHideStillArt = { viewModel.setHideStillArtVideos(!hideStillArtVideos) },
+                        )
                         Spacer(Modifier.height(8.dp))
                         if (picker.candidates.isEmpty()) {
                             Text(
@@ -241,6 +255,15 @@ fun VideoCandidatePickerDialog(
                                                             if (candidate.channel.isNotBlank()) append(" • ")
                                                         }
                                                         append(candidate.channel)
+                                                        if (candidate.is4kOr8k) {
+                                                            append(" • ").append(stringResource(R.string.video_candidate_badge_4k))
+                                                        }
+                                                        if (candidate.isLyricsOrVisualizer) {
+                                                            append(" • ").append(stringResource(R.string.video_candidate_badge_lyrics))
+                                                        }
+                                                        if (candidate.isStillArtOrAudioTrack) {
+                                                            append(" • ").append(stringResource(R.string.video_candidate_badge_still_art))
+                                                        }
                                                         if (candidate.matchScore in 120 until Int.MAX_VALUE) {
                                                             append(" • ").append(stringResource(R.string.video_candidate_likely_match))
                                                         }
@@ -395,6 +418,50 @@ internal fun VideoSearchInput(
             ) {
                 Text(stringResource(R.string.video_search_button))
             }
+        }
+    }
+}
+
+@Composable
+private fun VideoRankingFilterChipsRow(
+    rankingMode: SyncedVideoRankingMode,
+    hideStillArtVideos: Boolean,
+    onSelectRankingMode: (SyncedVideoRankingMode) -> Unit,
+    onToggleHideStillArt: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        FilterChip(
+            selected = hideStillArtVideos,
+            onClick = onToggleHideStillArt,
+            label = { Text(stringResource(R.string.video_picker_videos_only_chip)) },
+            leadingIcon = if (hideStillArtVideos) {
+                {
+                    Icon(
+                        imageVector = Icons.Filled.Check,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+            } else null,
+        )
+        val modes = listOf(
+            SyncedVideoRankingMode.BALANCED_OMV to R.string.video_ranking_chip_balanced,
+            SyncedVideoRankingMode.BEST_AUDIO_SYNC to R.string.video_ranking_chip_audio_sync,
+            SyncedVideoRankingMode.LYRICS_AND_VISUALIZER to R.string.video_ranking_chip_lyrics_vis,
+            SyncedVideoRankingMode.UHD_4K_8K to R.string.video_ranking_chip_uhd,
+        )
+        modes.forEach { (mode, labelRes) ->
+            FilterChip(
+                selected = rankingMode == mode,
+                onClick = { onSelectRankingMode(mode) },
+                label = { Text(stringResource(labelRes)) },
+            )
         }
     }
 }

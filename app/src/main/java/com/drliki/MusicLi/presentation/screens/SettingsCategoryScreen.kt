@@ -77,6 +77,8 @@ import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Sync
 import com.drliki.MusicLi.data.model.ExploreSearchTapBehavior
+import com.drliki.MusicLi.data.preferences.HomePlayQueueDisplayMode
+import com.drliki.MusicLi.data.preferences.NowPlayingLayout
 import com.drliki.MusicLi.data.model.QueueFinishAction
 import com.drliki.MusicLi.data.model.QueuesNavigationMode
 import com.drliki.MusicLi.data.model.ResumeQueueTileAction
@@ -834,6 +836,30 @@ fun SettingsCategoryScreen(
 
                             SettingsSubsection(title = stringResource(R.string.setcat_now_playing)) {
                                 ThemeSelectorItem(
+                                    label = stringResource(R.string.setcat_now_playing_layout_label),
+                                    description = stringResource(R.string.setcat_now_playing_layout_desc),
+                                    options = linkedMapOf(
+                                        NowPlayingLayout.CLASSIC.storageKey to stringResource(R.string.now_playing_layout_classic),
+                                        NowPlayingLayout.EXPRESSIVE.storageKey to stringResource(R.string.now_playing_layout_expressive),
+                                        NowPlayingLayout.KINETIC.storageKey to stringResource(R.string.now_playing_layout_kinetic),
+                                        NowPlayingLayout.STUDIO_DOCK.storageKey to stringResource(R.string.now_playing_layout_studio_dock),
+                                    ),
+                                    selectedKey = uiState.nowPlayingLayout.storageKey,
+                                    onSelectionChanged = { key ->
+                                        settingsViewModel.setNowPlayingLayout(NowPlayingLayout.fromStorageKey(key))
+                                    },
+                                    leadingIcon = { Icon(Icons.Outlined.Style, null, tint = MaterialTheme.colorScheme.secondary) },
+                                    modifier = Modifier.settingHighlight("item_appearance_now_playing_layout", highlightKey)
+                                )
+                                SwitchSettingItem(
+                                    title = stringResource(R.string.setcat_fullscreen_player_title),
+                                    subtitle = stringResource(R.string.setcat_fullscreen_player_subtitle),
+                                    checked = uiState.fullscreenPlayerEnabled,
+                                    onCheckedChange = settingsViewModel::setFullscreenPlayerEnabled,
+                                    leadingIcon = { Icon(Icons.Outlined.PlayCircle, null, tint = MaterialTheme.colorScheme.secondary) },
+                                    modifier = Modifier.settingHighlight("item_appearance_fullscreen_player", highlightKey)
+                                )
+                                ThemeSelectorItem(
                                     label = stringResource(R.string.setcat_player_theme_label),
                                     description = stringResource(R.string.setcat_player_theme_desc),
                                     options = mapOf(
@@ -1150,6 +1176,34 @@ fun SettingsCategoryScreen(
                                     onCheckedChange = { settingsViewModel.setShowHomePlayQueue(it) },
                                     modifier = Modifier.settingHighlight("item_appearance_home_play_queue", highlightKey)
                                 )
+                                AnimatedVisibility(
+                                    visible = uiState.showHomePlayQueue,
+                                    enter = expandVertically() + fadeIn(),
+                                    exit = shrinkVertically() + fadeOut()
+                                ) {
+                                    ThemeSelectorItem(
+                                        label = stringResource(R.string.setcat_home_play_queue_style_label),
+                                        description = stringResource(R.string.setcat_home_play_queue_style_desc),
+                                        options = linkedMapOf(
+                                            HomePlayQueueDisplayMode.COMPACT_SQUARE.storageKey to stringResource(R.string.home_play_queue_style_compact_square),
+                                            HomePlayQueueDisplayMode.CARD.storageKey to stringResource(R.string.home_play_queue_style_card),
+                                            HomePlayQueueDisplayMode.M3_MULTI_BROWSE.storageKey to stringResource(R.string.home_play_queue_style_m3_multi_browse),
+                                            HomePlayQueueDisplayMode.M3_HERO.storageKey to stringResource(R.string.home_play_queue_style_m3_hero),
+                                            HomePlayQueueDisplayMode.PICK_CARDS.storageKey to stringResource(R.string.home_play_queue_style_pick_cards),
+                                            HomePlayQueueDisplayMode.CARD_CLASSIC.storageKey to stringResource(R.string.home_play_queue_style_card_classic),
+                                            HomePlayQueueDisplayMode.UNCONTAINED.storageKey to stringResource(R.string.home_play_queue_style_uncontained),
+                                            HomePlayQueueDisplayMode.LIST.storageKey to stringResource(R.string.home_play_queue_style_list),
+                                        ),
+                                        selectedKey = uiState.homePlayQueueDisplayMode.storageKey,
+                                        onSelectionChanged = { key ->
+                                            settingsViewModel.setHomePlayQueueDisplayMode(
+                                                HomePlayQueueDisplayMode.fromStorageKey(key)
+                                            )
+                                        },
+                                        leadingIcon = { Icon(Icons.AutoMirrored.Rounded.QueueMusic, null, tint = MaterialTheme.colorScheme.secondary) },
+                                        modifier = Modifier.settingHighlight("item_appearance_home_play_queue_style", highlightKey)
+                                    )
+                                }
                                 SwitchSettingItem(
                                     title = stringResource(R.string.setcat_home_resume_queues_title),
                                     subtitle = stringResource(R.string.setcat_home_resume_queues_subtitle),

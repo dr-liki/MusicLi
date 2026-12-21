@@ -22,6 +22,7 @@ import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import com.drliki.MusicLi.data.preferences.SyncedVideoRankingMode
 import com.drliki.MusicLi.data.preferences.UserPreferencesRepository
 import com.drliki.MusicLi.data.video.ANDROID_VR_USER_AGENT
 import com.drliki.MusicLi.data.video.ChunkedRangeDataSource
@@ -32,6 +33,7 @@ import com.drliki.MusicLi.data.video.YOUTUBE_ORIGIN
 import com.drliki.MusicLi.data.video.YouTubeRateLimitedException
 import com.drliki.MusicLi.data.video.YouTubeVideoStream
 import com.drliki.MusicLi.data.video.extractYoutubeVideoId
+import com.drliki.MusicLi.data.video.selectBestUhdAutoVideoStream
 import com.drliki.MusicLi.di.YouTubeOkHttpClient
 import java.io.IOException
 import java.net.ConnectException
@@ -42,9 +44,11 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
@@ -148,6 +152,12 @@ class SyncedVideoViewModel @Inject constructor(
 
     private val _currentSearchQuery = MutableStateFlow("")
     val currentSearchQuery: StateFlow<String> = _currentSearchQuery.asStateFlow()
+
+    val rankingMode: StateFlow<SyncedVideoRankingMode> = userPreferencesRepository.syncedVideoRankingModeFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), SyncedVideoRankingMode.default)
+
+    val hideStillArtVideos: StateFlow<Boolean> = userPreferencesRepository.hideStillArtVideosFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), true)
 
     private var currentKey: String? = null
     private var loadJob: Job? = null
@@ -394,6 +404,7 @@ class SyncedVideoViewModel @Inject constructor(
         genre: String?,
         durationMs: Long?,
         selectedVideoId: String?,
+        ignoreAutoCache: Boolean = false,
     ) {
         loadJob = viewModelScope.launch {
             _uiState.value = SyncedVideoUiState.Loading
@@ -401,21 +412,27 @@ class SyncedVideoViewModel @Inject constructor(
                 _uiState.value = SyncedVideoUiState.Error(message = VIDEO_ERROR_OFFLINE)
                 return@launch
             }
+            val mode = userPreferencesRepository.syncedVideoRankingModeFlow.first()
+            val hideStillArt = userPreferencesRepository.hideStillArtVideosFlow.first()
             videoRepository.resolveVideo(
                 trackTitle = title,
                 trackArtist = artist,
                 genre = genre,
                 expectedDurationMs = durationMs,
                 selectedVideoId = selectedVideoId,
+                rankingMode = mode,
+                hideStillArtVideos = hideStillArt,
+                ignoreAutoCache = ignoreAutoCache,
             )
                 .onSuccess { bundle ->
                     val preferredHeight = userPreferencesRepository.preferredVideoQualityFlow.first()
+                    val autoStream = defaultAutoStreamFor(bundle, mode)
                     val (activeStream, selectedHeight) = if (preferredHeight != null && preferredHeight > 0) {
                         val matching = bundle.availableStreams.firstOrNull { (it.height ?: 0) == preferredHeight }
                         if (matching != null) matching to preferredHeight
-                        else bundle.defaultStream to null
+                        else autoStream to null
                     } else {
-                        bundle.defaultStream to null
+                        autoStream to null
                     }
 
                     _uiState.value = SyncedVideoUiState.Ready(
@@ -431,6 +448,15 @@ class SyncedVideoViewModel @Inject constructor(
                     _uiState.value = mapFetchError(error)
                 }
         }
+    }
+
+    private fun defaultAutoStreamFor(
+        bundle: SyncedVideoStreamBundle,
+        mode: SyncedVideoRankingMode,
+    ): YouTubeVideoStream = if (mode == SyncedVideoRankingMode.UHD_4K_8K) {
+        selectBestUhdAutoVideoStream(bundle.availableStreams)
+    } else {
+        bundle.defaultStream
     }
 
     internal fun mapFetchError(
@@ -478,11 +504,13 @@ class SyncedVideoViewModel @Inject constructor(
             }
         }
         val current = _uiState.value as? SyncedVideoUiState.Ready ?: return
+        val mode = rankingMode.value
+        val autoStream = defaultAutoStreamFor(current.bundle, mode)
         val targetStream = if (height == null || height <= 0) {
-            current.bundle.defaultStream
+            autoStream
         } else {
             current.bundle.availableStreams.firstOrNull { (it.height ?: 0) == height }
-                ?: current.bundle.defaultStream
+                ?: autoStream
         }
         val effectiveHeight = if (height != null && height > 0 && (targetStream.height ?: 0) == height) {
             height
@@ -546,6 +574,8 @@ class SyncedVideoViewModel @Inject constructor(
                 return@launch
             }
             val selectedVideoId = videoRepository.savedVideoOverride(title, artist)
+            val mode = userPreferencesRepository.syncedVideoRankingModeFlow.first()
+            val hideStillArt = userPreferencesRepository.hideStillArtVideosFlow.first()
             videoRepository.resolveVideo(
                 trackTitle = title,
                 trackArtist = artist,
@@ -553,14 +583,17 @@ class SyncedVideoViewModel @Inject constructor(
                 expectedDurationMs = durationMs,
                 selectedVideoId = selectedVideoId,
                 forceRefresh = true,
+                rankingMode = mode,
+                hideStillArtVideos = hideStillArt,
             ).onSuccess { bundle ->
                 val preferredHeight = userPreferencesRepository.preferredVideoQualityFlow.first()
+                val autoStream = defaultAutoStreamFor(bundle, mode)
                 val (activeStream, selectedHeight) = if (preferredHeight != null && preferredHeight > 0) {
                     val matching = bundle.availableStreams.firstOrNull { (it.height ?: 0) == preferredHeight }
                     if (matching != null) matching to preferredHeight
-                    else bundle.defaultStream to null
+                    else autoStream to null
                 } else {
-                    bundle.defaultStream to null
+                    autoStream to null
                 }
 
                 isFreeRunAfterEnd = false
@@ -650,17 +683,61 @@ class SyncedVideoViewModel @Inject constructor(
             ready.selectedHeight != null && ready.bundle.defaultStream.url != ready.activeStream.url
     }
 
+    fun setRankingMode(mode: SyncedVideoRankingMode) {
+        viewModelScope.launch {
+            userPreferencesRepository.setSyncedVideoRankingMode(mode)
+            reapplyRankingIfOpenOrAuto()
+        }
+    }
+
+    fun setHideStillArtVideos(hide: Boolean) {
+        viewModelScope.launch {
+            userPreferencesRepository.setHideStillArtVideos(hide)
+            reapplyRankingIfOpenOrAuto()
+        }
+    }
+
+    private suspend fun reapplyRankingIfOpenOrAuto() {
+        val pickerReq = videoPickerRequest
+        if (pickerReq != null && _videoPickerState.value != VideoPickerUiState.Hidden) {
+            openVideoPicker(pickerReq.title, pickerReq.artist, pickerReq.genre, pickerReq.durationMs)
+        }
+        val title = currentTitle ?: return
+        val artist = currentArtist ?: return
+        val saved = videoRepository.getSavedVideoEntity(title, artist)
+        if (saved?.isManualOverride != true && _isVideoActive.value && isHostVisible) {
+            currentKey = null
+            resolveStream(
+                title = title,
+                artist = artist,
+                genre = currentGenre,
+                durationMs = currentDurationMs,
+                selectedVideoId = null,
+                ignoreAutoCache = true,
+            )
+        }
+    }
+
     fun openVideoPicker(title: String, artist: String, genre: String? = null, durationMs: Long? = null) {
         videoSearchJob?.cancel()
         val request = VideoPickerRequest(title, artist, genre, durationMs)
         videoPickerRequest = request
-        val defaultQuery = videoRepository.fallbackVideoSearchQuery(title, artist, genre)
+        val defaultQuery = videoRepository.fallbackVideoSearchQuery(title, artist, genre, rankingMode.value)
         _currentSearchQuery.value = defaultQuery
         _videoPickerState.value = VideoPickerUiState.Loading
 
         videoSearchJob = viewModelScope.launch {
+            val mode = userPreferencesRepository.syncedVideoRankingModeFlow.first()
+            val hideStillArt = userPreferencesRepository.hideStillArtVideosFlow.first()
             val candidates = runCatching {
-                videoRepository.searchVideoCandidates(title, artist, genre, durationMs)
+                videoRepository.searchVideoCandidates(
+                    trackTitle = title,
+                    trackArtist = artist,
+                    genre = genre,
+                    expectedDurationMs = durationMs,
+                    rankingMode = mode,
+                    hideStillArtVideos = hideStillArt,
+                )
             }.getOrElse { error ->
                 if (videoPickerRequest == request) {
                     _videoPickerState.value = VideoPickerUiState.Error(error.message ?: "Could not search videos")
@@ -683,12 +760,16 @@ class SyncedVideoViewModel @Inject constructor(
         _videoPickerState.value = VideoPickerUiState.Loading
 
         videoSearchJob = viewModelScope.launch {
+            val mode = userPreferencesRepository.syncedVideoRankingModeFlow.first()
+            val hideStillArt = userPreferencesRepository.hideStillArtVideosFlow.first()
             val candidates = runCatching {
                 videoRepository.searchByCustomQuery(
                     query = query,
                     expectedDurationMs = request.durationMs,
                     wantedTitle = request.title,
                     wantedArtist = request.artist,
+                    rankingMode = mode,
+                    hideStillArtVideos = hideStillArt,
                 )
             }.getOrElse { error ->
                 if (videoPickerRequest == request) {

@@ -228,7 +228,7 @@ fun DiscoverCarouselSection(
                         modifier = Modifier.fillMaxSize(),
                         contentScale = ContentScale.Crop,
                         targetSize = tabletTargetSize,
-                        allowHardware = true
+                        allowHardware = false
                     )
 
                     DiscoverGradientOverlays(
@@ -302,7 +302,7 @@ fun DiscoverCarouselSection(
                         modifier = Modifier.fillMaxSize(),
                         contentScale = ContentScale.Crop,
                         targetSize = phoneTargetSize,
-                        allowHardware = true
+                        allowHardware = false
                     )
 
                     DiscoverGradientOverlays(

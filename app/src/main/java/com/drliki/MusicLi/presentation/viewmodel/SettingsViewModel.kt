@@ -24,7 +24,10 @@ import com.drliki.MusicLi.data.preferences.CarouselStyle
 import com.drliki.MusicLi.data.preferences.DiscoverGradientColorMode
 import com.drliki.MusicLi.data.preferences.DiscoverGradientStrength
 import com.drliki.MusicLi.data.preferences.GenreCardStyle
+import com.drliki.MusicLi.data.preferences.HomePlayQueueDisplayMode
+import com.drliki.MusicLi.data.preferences.NowPlayingLayout
 import com.drliki.MusicLi.data.preferences.PipAutoEnterMode
+import com.drliki.MusicLi.data.preferences.SyncedVideoRankingMode
 import com.drliki.MusicLi.data.preferences.PlayNextMode
 import com.drliki.MusicLi.data.preferences.ScrollingTextScope
 import com.drliki.MusicLi.data.preferences.ScrollingTextSpeed
@@ -167,9 +170,12 @@ data class SettingsUiState(
     val replayGainUseAlbumGain: Boolean = false,
     val syncedVideoEnabled: Boolean = true,
     val preferredVideoQuality: Int = 720,
+    val syncedVideoRankingMode: SyncedVideoRankingMode = SyncedVideoRankingMode.default,
+    val hideStillArtVideos: Boolean = true,
     val pipAutoEnterMode: PipAutoEnterMode = PipAutoEnterMode.default,
     val pipShowLyrics: Boolean = true,
     val showHomePlayQueue: Boolean = true,
+    val homePlayQueueDisplayMode: HomePlayQueueDisplayMode = HomePlayQueueDisplayMode.default,
     val showHomeResumeQueues: Boolean = true,
     val multiQueueLruCap: Int = 25,
     val exploreSearchTapBehavior: ExploreSearchTapBehavior = ExploreSearchTapBehavior.ASK,
@@ -205,6 +211,8 @@ data class SettingsUiState(
     val nowPlayingMiniLyricsEnabled: Boolean = true,
     val playerBackgroundBlurEnabled: Boolean = false,
     val playerBackgroundBlurRadius: Float = 28f,
+    val nowPlayingLayout: NowPlayingLayout = NowPlayingLayout.default,
+    val fullscreenPlayerEnabled: Boolean = false,
     val lyricsSheetBackdropBlurEnabled: Boolean = true,
     val appOverlayBlurEnabled: Boolean = false,
     val highRefreshRateEnabled: Boolean = false
@@ -457,6 +465,12 @@ class SettingsViewModel @Inject constructor(
         }
 
         viewModelScope.launch {
+            userPreferencesRepository.homePlayQueueDisplayModeFlow.collect { mode ->
+                _uiState.update { it.copy(homePlayQueueDisplayMode = mode) }
+            }
+        }
+
+        viewModelScope.launch {
             userPreferencesRepository.showHomeResumeQueuesFlow.collect { show ->
                 _uiState.update { it.copy(showHomeResumeQueues = show) }
             }
@@ -658,6 +672,18 @@ class SettingsViewModel @Inject constructor(
         }
 
         viewModelScope.launch {
+            userPreferencesRepository.nowPlayingLayoutFlow.collect { layout ->
+                _uiState.update { it.copy(nowPlayingLayout = layout) }
+            }
+        }
+
+        viewModelScope.launch {
+            userPreferencesRepository.fullscreenPlayerEnabledFlow.collect { enabled ->
+                _uiState.update { it.copy(fullscreenPlayerEnabled = enabled) }
+            }
+        }
+
+        viewModelScope.launch {
             combine(
                 userPreferencesRepository.playerBackgroundBlurEnabledFlow,
                 userPreferencesRepository.playerBackgroundBlurRadiusFlow,
@@ -832,6 +858,18 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             userPreferencesRepository.preferredVideoQualityFlow.collect { quality ->
                 _uiState.update { it.copy(preferredVideoQuality = quality ?: -1) }
+            }
+        }
+
+        viewModelScope.launch {
+            userPreferencesRepository.syncedVideoRankingModeFlow.collect { mode ->
+                _uiState.update { it.copy(syncedVideoRankingMode = mode) }
+            }
+        }
+
+        viewModelScope.launch {
+            userPreferencesRepository.hideStillArtVideosFlow.collect { hide ->
+                _uiState.update { it.copy(hideStillArtVideos = hide) }
             }
         }
 
@@ -1209,6 +1247,12 @@ class SettingsViewModel @Inject constructor(
     fun setShowHomePlayQueue(enabled: Boolean) {
         viewModelScope.launch {
             userPreferencesRepository.setShowHomePlayQueue(enabled)
+        }
+    }
+
+    fun setHomePlayQueueDisplayMode(mode: HomePlayQueueDisplayMode) {
+        viewModelScope.launch {
+            userPreferencesRepository.setHomePlayQueueDisplayMode(mode)
         }
     }
 
@@ -1717,6 +1761,18 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
+    fun setSyncedVideoRankingMode(mode: SyncedVideoRankingMode) {
+        viewModelScope.launch {
+            userPreferencesRepository.setSyncedVideoRankingMode(mode)
+        }
+    }
+
+    fun setHideStillArtVideos(enabled: Boolean) {
+        viewModelScope.launch {
+            userPreferencesRepository.setHideStillArtVideos(enabled)
+        }
+    }
+
     fun setPipShowLyrics(enabled: Boolean) {
         viewModelScope.launch {
             userPreferencesRepository.setPipShowLyrics(enabled)
@@ -1777,6 +1833,14 @@ class SettingsViewModel @Inject constructor(
 
     fun setHighRefreshRateEnabled(enabled: Boolean) {
         viewModelScope.launch { userPreferencesRepository.setHighRefreshRateEnabled(enabled) }
+    }
+
+    fun setNowPlayingLayout(layout: NowPlayingLayout) {
+        viewModelScope.launch { userPreferencesRepository.setNowPlayingLayout(layout) }
+    }
+
+    fun setFullscreenPlayerEnabled(enabled: Boolean) {
+        viewModelScope.launch { userPreferencesRepository.setFullscreenPlayerEnabled(enabled) }
     }
 
     /**

@@ -273,9 +273,13 @@ class PlaylistViewModel @Inject constructor(
         coverShapeDetail3: Float? = null,
         coverShapeDetail4: Float? = null,
         source: String = "LOCAL",
-        smartRuleKey: String? = null
+        smartRuleKey: String? = null,
+        songsToSnapshot: Collection<Song> = emptyList(),
     ) {
         viewModelScope.launch {
+            if (songsToSnapshot.isNotEmpty()) {
+                musicRepository.saveStreamedSongSnapshots(songsToSnapshot)
+            }
             var savedCoverPath: String? = null
 
             if (coverImageUri != null) {
@@ -554,11 +558,18 @@ class PlaylistViewModel @Inject constructor(
         }
     }
 
-    fun addSongsToPlaylist(playlistId: String, songIdsToAdd: List<String>) {
+    fun addSongsToPlaylist(
+        playlistId: String,
+        songIdsToAdd: List<String>,
+        songsToSnapshot: Collection<Song> = emptyList(),
+    ) {
         if (isFolderPlaylistId(playlistId)) return
         viewModelScope.launch {
             if (playlistPreferencesRepository.getPlaylistsOnce().any { it.id == playlistId && it.isSmartPlaylist }) {
                 return@launch
+            }
+            if (songsToSnapshot.isNotEmpty()) {
+                musicRepository.saveStreamedSongSnapshots(songsToSnapshot)
             }
             playlistPreferencesRepository.addSongsToPlaylist(playlistId, songIdsToAdd)
             if (_uiState.value.currentPlaylistDetails?.id == playlistId) {
@@ -573,9 +584,13 @@ class PlaylistViewModel @Inject constructor(
     fun addOrRemoveSongFromPlaylists(
         songId: String,
         playlistIds: List<String>,
-        currentPlaylistId: String?
+        currentPlaylistId: String?,
+        songToSnapshot: Song? = null,
     ) {
         viewModelScope.launch {
+            if (songToSnapshot != null) {
+                musicRepository.saveStreamedSongSnapshots(listOf(songToSnapshot))
+            }
             val smartPlaylistIds = playlistPreferencesRepository.getPlaylistsOnce()
                 .filter { it.isSmartPlaylist }
                 .map { it.id }
@@ -589,8 +604,15 @@ class PlaylistViewModel @Inject constructor(
         }
     }
 
-    fun addSongsToPlaylists(songIds: List<String>, playlistIds: List<String>) {
+    fun addSongsToPlaylists(
+        songIds: List<String>,
+        playlistIds: List<String>,
+        songsToSnapshot: Collection<Song> = emptyList(),
+    ) {
         viewModelScope.launch {
+            if (songsToSnapshot.isNotEmpty()) {
+                musicRepository.saveStreamedSongSnapshots(songsToSnapshot)
+            }
             val smartPlaylistIds = playlistPreferencesRepository.getPlaylistsOnce()
                 .filter { it.isSmartPlaylist }
                 .map { it.id }

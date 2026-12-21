@@ -31,7 +31,9 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.foundation.shape.CircleShape
@@ -122,14 +124,33 @@ import com.drliki.MusicLi.data.model.PlaybackQueueSummary
 import com.drliki.MusicLi.data.model.QueueContextDescriptor
 import com.drliki.MusicLi.data.model.QueueKey
 import com.drliki.MusicLi.presentation.components.MiniPlayerHeight
+import com.drliki.MusicLi.presentation.components.PlaylistBottomSheet
 import com.drliki.MusicLi.presentation.components.SongInfoBottomSheet
+import com.drliki.MusicLi.presentation.components.explore.ExploreArtistCircleRail
+import com.drliki.MusicLi.presentation.components.explore.ExploreCardItem
+import com.drliki.MusicLi.presentation.components.explore.ExploreFeedShimmerSkeleton
+import com.drliki.MusicLi.presentation.components.explore.ExploreHeaderAction
+import com.drliki.MusicLi.presentation.components.explore.ExploreListSheet
+import com.drliki.MusicLi.presentation.components.explore.ExplorePickRail
+import com.drliki.MusicLi.presentation.components.explore.ExploreShelfHeader
+import com.drliki.MusicLi.presentation.components.explore.ExploreTintedTileRail
+import com.drliki.MusicLi.presentation.components.explore.ExploreVinylMixRail
+import com.drliki.MusicLi.presentation.components.explore.LocalExplorePaletteStyle
+import com.drliki.MusicLi.presentation.components.explore.hapticPress
+import com.drliki.MusicLi.presentation.components.explore.prefetchExploreCardColors
+import com.drliki.MusicLi.presentation.components.explore.pressScale
+import com.drliki.MusicLi.presentation.components.explore.rememberScrollStretch
+import com.drliki.MusicLi.presentation.components.explore.scrollStretch
+import com.drliki.MusicLi.presentation.components.explore.tiltOnPress
 import com.drliki.MusicLi.presentation.components.queue.QueueResumePill
 import com.drliki.MusicLi.presentation.components.rememberModalSheetState
 import com.drliki.MusicLi.presentation.viewmodel.ExploreDetailState
 import com.drliki.MusicLi.presentation.viewmodel.ExploreFilterTab
 import com.drliki.MusicLi.presentation.viewmodel.ExploreViewModel
 import com.drliki.MusicLi.presentation.viewmodel.PlayerViewModel
+import com.drliki.MusicLi.presentation.viewmodel.PlaylistViewModel
 import com.drliki.MusicLi.presentation.viewmodel.sharedPlayerViewModel
+import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.launch
 import java.util.Locale
 
@@ -167,15 +188,19 @@ private fun ExploreLanguagePill(
         animationSpec = motionScheme.fastEffectsSpec(),
         label = "LangPillIconProgress",
     )
+    val interactionSource = remember { MutableInteractionSource() }
     Surface(
         onClick = onClick,
+        interactionSource = interactionSource,
         shape = CircleShape,
         color = containerColor,
         border = if (selected) null else BorderStroke(
             width = 1.dp,
             color = MaterialTheme.colorScheme.outlineVariant,
         ),
-        modifier = modifier,
+        modifier = modifier
+            .hapticPress(interactionSource)
+            .pressScale(interactionSource, pressedScale = 0.94f),
     ) {
         Row(
             modifier = Modifier.padding(
@@ -228,6 +253,7 @@ fun ExploreScreen(
     onConsumeAlbumRequest: () -> Unit = {},
     playerViewModel: PlayerViewModel = sharedPlayerViewModel(),
     exploreViewModel: ExploreViewModel = hiltViewModel(),
+    playlistViewModel: PlaylistViewModel = hiltViewModel(),
 ) {
     val uiState by exploreViewModel.uiState.collectAsStateWithLifecycle()
     val detailState by exploreViewModel.detailState.collectAsStateWithLifecycle()
@@ -235,6 +261,13 @@ fun ExploreScreen(
     val downloadedIds by exploreViewModel.downloadedSongIds.collectAsStateWithLifecycle()
     val allQueues by playerViewModel.allQueues.collectAsStateWithLifecycle()
     val activeQueueSummary by playerViewModel.activeQueueSummary.collectAsStateWithLifecycle()
+    val stablePlayerState by playerViewModel.stablePlayerState.collectAsStateWithLifecycle()
+    val albumArtPaletteStyle by playerViewModel.albumArtPaletteStyle.collectAsStateWithLifecycle()
+    val playlistUiState by playlistViewModel.uiState.collectAsStateWithLifecycle()
+    var playlistPickerSong by remember { mutableStateOf<ExploreSong?>(null) }
+    var trendingInfoSong by remember { mutableStateOf<ExploreSong?>(null) }
+    var showAlbumsSheet by remember { mutableStateOf(false) }
+    var showPlaylistsSheet by remember { mutableStateOf(false) }
     val savedExploreQueue = remember(allQueues, activeQueueSummary) {
         allQueues.firstOrNull {
             it.queueId == QueueKey.explore() &&
@@ -245,6 +278,19 @@ fun ExploreScreen(
     val scope = rememberCoroutineScope()
     val keyboard = LocalSoftwareKeyboardController.current
     val context = LocalContext.current
+
+    LaunchedEffect(uiState.feed) {
+        val feed = uiState.feed
+        val artworkUrls = buildList {
+            feed.trendingSongs.forEach { (it.artworkUrl ?: it.thumbnailUrl)?.let(::add) }
+            feed.topAlbums.forEach { it.artworkUrl?.let(::add) }
+            feed.featuredPlaylists.forEach { it.artworkUrl?.let(::add) }
+            feed.topArtists.forEach { it.artworkUrl?.let(::add) }
+        }
+        if (artworkUrls.isNotEmpty()) {
+            prefetchExploreCardColors(context, artworkUrls)
+        }
+    }
 
     LaunchedEffect(pendingArtistRequest) {
         val req = pendingArtistRequest ?: return@LaunchedEffect
@@ -370,7 +416,16 @@ fun ExploreScreen(
 
     val pullToRefreshState = rememberPullToRefreshState()
     val isRefreshing = uiState.isRefreshingFeed
+    val feedListState = rememberLazyListState()
+    val scrollStretch = rememberScrollStretch(feedListState)
+    val currentPlayingSaavnId = stablePlayerState.currentSong?.id?.removePrefix("saavn_")
+    val isPlayerPlaying = stablePlayerState.isPlaying
 
+    val openPlaylistPickerForSong: (ExploreSong) -> Unit = { song ->
+        playlistPickerSong = song
+    }
+
+    CompositionLocalProvider(LocalExplorePaletteStyle provides albumArtPaletteStyle) {
     PullToRefreshBox(
         isRefreshing = isRefreshing,
         onRefresh = exploreViewModel::refreshExplore,
@@ -389,7 +444,10 @@ fun ExploreScreen(
         },
     ) {
         LazyColumn(
-            modifier = Modifier.fillMaxSize(),
+            state = feedListState,
+            modifier = Modifier
+                .fillMaxSize()
+                .scrollStretch(scrollStretch),
             contentPadding = PaddingValues(
                 top = statusBarTop + 12.dp,
                 bottom = paddingValuesParent.calculateBottomPadding() + navBarBottom + MiniPlayerHeight + 28.dp,
@@ -567,15 +625,8 @@ fun ExploreScreen(
                 }
 
                 if (uiState.isLoadingFeed) {
-                    item {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 48.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            LoadingIndicator()
-                        }
+                    item(key = "explore_loading_skeleton") {
+                        ExploreFeedShimmerSkeleton()
                     }
                 } else if (uiState.feedError != null) {
                     item {
@@ -587,11 +638,27 @@ fun ExploreScreen(
                 } else {
                     val feed = uiState.feed
                     if (feed.trendingSongs.isNotEmpty()) {
-                        item {
-                            ExploreSectionHeader(
+                        val trendingCards = feed.trendingSongs.map { s ->
+                            val isCurrent = currentPlayingSaavnId == s.id
+                            ExploreCardItem(
+                                key = s.id,
+                                title = s.title,
+                                subtitle = s.artist,
+                                artworkUrl = s.artworkUrl ?: s.thumbnailUrl,
+                                badge = when {
+                                    s.explicitContent -> "E"
+                                    s.year >= 2026 -> "NEW"
+                                    else -> null
+                                },
+                                isCurrent = isCurrent,
+                                isPlaying = isCurrent && isPlayerPlaying,
+                            )
+                        }
+                        item(key = "explore_trending_header") {
+                            ExploreShelfHeader(
                                 title = "Trending Songs",
                                 subtitle = "Hot tracks playing now",
-                                onShuffleClick = {
+                                action = ExploreHeaderAction.ShuffleAll {
                                     val shuffled = feed.trendingSongs.shuffled()
                                     shuffled.firstOrNull()?.let { first ->
                                         streamSongs(shuffled, first, "Explore: Trending")
@@ -599,97 +666,103 @@ fun ExploreScreen(
                                 },
                             )
                         }
-                        item {
-                            LazyRow(
-                                contentPadding = PaddingValues(horizontal = 16.dp),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            ) {
-                                items(feed.trendingSongs, key = { "feed_song_${it.id}" }) { song ->
-                                    ExploreSongSquareCard(
-                                        song = song,
-                                        downloadItem = downloads.firstOrNull { it.song.id == song.id },
-                                        isDownloaded = downloadedIds.contains(song.id),
-                                        onPlayClick = { streamSongs(feed.trendingSongs, song, "Explore: Trending") },
-                                        onDownloadClick = { exploreViewModel.downloadSong(song) },
-                                        onPlayNextClick = { enqueueSong(song, true) },
-                                        onAddToQueueClick = { enqueueSong(song, false) },
-                                        onOpenArtistExplore = { artistName -> openArtistFromExplore(song, artistName) },
-                                        onOpenAlbumExplore = { openAlbumFromExplore(song) },
-                                    )
-                                }
-                            }
+                        item(key = "explore_trending_rail") {
+                            ExplorePickRail(
+                                items = trendingCards,
+                                onItemClick = { index ->
+                                    feed.trendingSongs.getOrNull(index)?.let { song ->
+                                        streamSongs(feed.trendingSongs, song, "Explore: Trending")
+                                    }
+                                },
+                                onItemMoreClick = { index ->
+                                    trendingInfoSong = feed.trendingSongs.getOrNull(index)
+                                },
+                            )
                         }
                     }
 
                     if (feed.topAlbums.isNotEmpty()) {
-                        item {
-                            ExploreSectionHeader(
-                                title = "Top Albums",
-                                subtitle = "Popular albums & EPs",
+                        val albumCards = feed.topAlbums.map { album ->
+                            val isCurrent = activeQueueId == QueueKey.exploreAlbumDescriptor(album.id, album.title).queueId
+                            ExploreCardItem(
+                                key = album.id,
+                                title = album.title,
+                                subtitle = album.artist,
+                                artworkUrl = album.artworkUrl,
+                                badge = album.year.takeIf { it >= 2026 }?.let { "NEW" },
+                                isCurrent = isCurrent,
+                                isPlaying = isCurrent && isPlayerPlaying,
                             )
                         }
-                        item {
-                            LazyRow(
-                                contentPadding = PaddingValues(horizontal = 16.dp),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            ) {
-                                items(feed.topAlbums, key = { "feed_album_${it.id}" }) { album ->
-                                    ExploreCollectionSquareCard(
-                                        title = album.title,
-                                        subtitle = album.artist,
-                                        artworkUrl = album.artworkUrl,
-                                        badgeText = album.year.takeIf { it >= 2026 }?.let { "NEW" },
-                                        onClick = { exploreViewModel.openAlbum(album) },
-                                    )
-                                }
-                            }
+                        item(key = "explore_albums_header") {
+                            ExploreShelfHeader(
+                                title = "Top Albums",
+                                subtitle = "Popular albums & EPs",
+                                action = ExploreHeaderAction.SeeAll { showAlbumsSheet = true },
+                            )
+                        }
+                        item(key = "explore_albums_rail") {
+                            ExploreTintedTileRail(
+                                items = albumCards,
+                                onItemClick = { index ->
+                                    feed.topAlbums.getOrNull(index)?.let(exploreViewModel::openAlbum)
+                                },
+                            )
                         }
                     }
 
                     if (feed.featuredPlaylists.isNotEmpty()) {
-                        item {
-                            ExploreSectionHeader(
-                                title = "Featured Playlists",
-                                subtitle = "Curated mixes & charts",
+                        val playlistCards = feed.featuredPlaylists.map { playlist ->
+                            val isCurrent = activeQueueId == QueueKey.explorePlaylistDescriptor(playlist.id, playlist.title).queueId
+                            ExploreCardItem(
+                                key = playlist.id,
+                                title = playlist.title,
+                                subtitle = playlist.subtitle,
+                                artworkUrl = playlist.artworkUrl,
+                                badge = "MIX",
+                                isCurrent = isCurrent,
+                                isPlaying = isCurrent && isPlayerPlaying,
                             )
                         }
-                        item {
-                            LazyRow(
-                                contentPadding = PaddingValues(horizontal = 16.dp),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            ) {
-                                items(feed.featuredPlaylists, key = { "feed_pl_${it.id}" }) { playlist ->
-                                    ExploreCollectionSquareCard(
-                                        title = playlist.title,
-                                        subtitle = playlist.subtitle,
-                                        artworkUrl = playlist.artworkUrl,
-                                        badgeText = "MIX",
-                                        onClick = { exploreViewModel.openPlaylist(playlist) },
-                                    )
-                                }
-                            }
+                        item(key = "explore_playlists_header") {
+                            ExploreShelfHeader(
+                                title = "Featured Playlists",
+                                subtitle = "Curated mixes & charts",
+                                action = ExploreHeaderAction.SeeAll { showPlaylistsSheet = true },
+                            )
+                        }
+                        item(key = "explore_playlists_rail") {
+                            ExploreVinylMixRail(
+                                items = playlistCards,
+                                onItemClick = { index ->
+                                    feed.featuredPlaylists.getOrNull(index)?.let(exploreViewModel::openPlaylist)
+                                },
+                            )
                         }
                     }
 
                     if (feed.topArtists.isNotEmpty()) {
-                        item {
-                            ExploreSectionHeader(
+                        val artistCards = feed.topArtists.map { artist ->
+                            ExploreCardItem(
+                                key = artist.id,
+                                title = artist.name,
+                                subtitle = "",
+                                artworkUrl = artist.artworkUrl,
+                            )
+                        }
+                        item(key = "explore_artists_header") {
+                            ExploreShelfHeader(
                                 title = "Artists",
                                 subtitle = "Spotlight voices & creators",
                             )
                         }
-                        item {
-                            LazyRow(
-                                contentPadding = PaddingValues(horizontal = 16.dp),
-                                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                            ) {
-                                items(feed.topArtists, key = { "feed_artist_${it.id}" }) { artist ->
-                                    ExploreArtistCircleCard(
-                                        artist = artist,
-                                        onClick = { exploreViewModel.openArtist(artist) },
-                                    )
-                                }
-                            }
+                        item(key = "explore_artists_rail") {
+                            ExploreArtistCircleRail(
+                                items = artistCards,
+                                onItemClick = { index ->
+                                    feed.topArtists.getOrNull(index)?.let(exploreViewModel::openArtist)
+                                },
+                            )
                         }
                     }
 
@@ -780,6 +853,7 @@ fun ExploreScreen(
                                     }
                                 },
                                 onDownloadClick = { exploreViewModel.downloadSong(song) },
+                                onAddToPlaylistClick = { openPlaylistPickerForSong(song) },
                                 onPlayNextClick = { enqueueSong(song, true) },
                                 onAddToQueueClick = { enqueueSong(song, false) },
                                 onOpenArtistExplore = { artistName -> openArtistFromExplore(song, artistName) },
@@ -897,6 +971,7 @@ fun ExploreScreen(
                 },
                 onDownloadSong = { song, folder -> exploreViewModel.downloadSong(song, folder) },
                 onDownloadAll = { name, songs -> exploreViewModel.downloadCollection(name, songs) },
+                onAddSongToPlaylist = openPlaylistPickerForSong,
                 onOpenAlbum = exploreViewModel::openAlbum,
                 onPlayNextSong = { enqueueSong(it, true) },
                 onAddToQueueSong = { enqueueSong(it, false) },
@@ -905,6 +980,73 @@ fun ExploreScreen(
                 onClose = exploreViewModel::dismissDetail,
             )
         }
+    }
+
+    trendingInfoSong?.let { song ->
+        ExploreSongInfoSheet(
+            song = song,
+            onDismiss = { trendingInfoSong = null },
+            onPlayClick = { streamSongs(uiState.feed.trendingSongs, song, "Explore: Trending") },
+            onDownloadClick = { exploreViewModel.downloadSong(song) },
+            onAddToPlaylistClick = { openPlaylistPickerForSong(song) },
+            onPlayNextClick = { enqueueSong(song, true) },
+            onAddToQueueClick = { enqueueSong(song, false) },
+            onOpenArtistExplore = { artistName -> openArtistFromExplore(song, artistName) },
+            onOpenAlbumExplore = { openAlbumFromExplore(song) },
+        )
+    }
+
+    if (showAlbumsSheet && uiState.feed.topAlbums.isNotEmpty()) {
+        val items = uiState.feed.topAlbums.map { album ->
+            ExploreCardItem(
+                key = album.id,
+                title = album.title,
+                subtitle = album.artist,
+                artworkUrl = album.artworkUrl,
+            )
+        }
+        ExploreListSheet(
+            title = "Top Albums",
+            items = items,
+            onItemClick = { index ->
+                showAlbumsSheet = false
+                uiState.feed.topAlbums.getOrNull(index)?.let(exploreViewModel::openAlbum)
+            },
+            onDismiss = { showAlbumsSheet = false },
+        )
+    }
+
+    if (showPlaylistsSheet && uiState.feed.featuredPlaylists.isNotEmpty()) {
+        val items = uiState.feed.featuredPlaylists.map { pl ->
+            ExploreCardItem(
+                key = pl.id,
+                title = pl.title,
+                subtitle = pl.subtitle,
+                artworkUrl = pl.artworkUrl,
+            )
+        }
+        ExploreListSheet(
+            title = "Featured Playlists",
+            items = items,
+            onItemClick = { index ->
+                showPlaylistsSheet = false
+                uiState.feed.featuredPlaylists.getOrNull(index)?.let(exploreViewModel::openPlaylist)
+            },
+            onDismiss = { showPlaylistsSheet = false },
+        )
+    }
+
+    playlistPickerSong?.let { song ->
+        val playerSong = remember(song) { song.toPlayerSong(320) }
+        PlaylistBottomSheet(
+            playlistUiState = playlistUiState,
+            songs = persistentListOf(playerSong),
+            onDismiss = { playlistPickerSong = null },
+            bottomBarHeight = navBarBottom,
+            playerViewModel = playerViewModel,
+            playlistViewModel = playlistViewModel,
+        )
+    }
     }
 }
 
@@ -1052,11 +1194,16 @@ private fun ExploreBrowseCategoryTile(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
     Surface(
         onClick = onClick,
+        interactionSource = interactionSource,
         shape = RoundedCornerShape(22.dp),
         color = containerColor,
-        modifier = modifier.height(78.dp),
+        modifier = modifier
+            .height(78.dp)
+            .hapticPress(interactionSource)
+            .tiltOnPress(interactionSource, maxDegrees = 4f),
     ) {
         Row(
             modifier = Modifier
@@ -1200,6 +1347,7 @@ private fun ExploreSongInfoSheet(
     onDismiss: () -> Unit,
     onPlayClick: () -> Unit,
     onDownloadClick: () -> Unit,
+    onAddToPlaylistClick: (() -> Unit)? = null,
     onPlayNextClick: (() -> Unit)?,
     onAddToQueueClick: (() -> Unit)?,
     onOpenArtistExplore: ((String) -> Unit)?,
@@ -1223,7 +1371,10 @@ private fun ExploreSongInfoSheet(
             onDismiss()
             onPlayNextClick?.invoke()
         },
-        onAddToPlayList = {},
+        onAddToPlayList = {
+            onDismiss()
+            onAddToPlaylistClick?.invoke()
+        },
         onDeleteFromDevice = { _, _, _ -> },
         onNavigateToAlbum = {
             onDismiss()
@@ -1236,7 +1387,7 @@ private fun ExploreSongInfoSheet(
         onNavigateToGenre = {},
         onEditSong = { _, _, _, _, _, _, _, _, _, _, _, _, _ -> },
         removeFromListTrigger = {},
-        showAddToPlaylist = false,
+        showAddToPlaylist = onAddToPlaylistClick != null,
         onNavigateToExploreArtist = { artistName ->
             onDismiss()
             onOpenArtistExplore?.invoke(artistName)
@@ -1383,6 +1534,7 @@ private fun ExploreSongRowItem(
     isDownloaded: Boolean,
     onPlayClick: () -> Unit,
     onDownloadClick: () -> Unit,
+    onAddToPlaylistClick: (() -> Unit)? = null,
     onPlayNextClick: (() -> Unit)? = null,
     onAddToQueueClick: (() -> Unit)? = null,
     onOpenArtistExplore: ((String) -> Unit)? = null,
@@ -1396,6 +1548,7 @@ private fun ExploreSongRowItem(
             onDismiss = { showSongInfo = false },
             onPlayClick = onPlayClick,
             onDownloadClick = onDownloadClick,
+            onAddToPlaylistClick = onAddToPlaylistClick,
             onPlayNextClick = onPlayNextClick,
             onAddToQueueClick = onAddToQueueClick,
             onOpenArtistExplore = onOpenArtistExplore,
@@ -1463,6 +1616,14 @@ private fun ExploreSongRowItem(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+            }
+            if (onAddToPlaylistClick != null) {
+                IconButton(onClick = onAddToPlaylistClick) {
+                    Icon(
+                        imageVector = Icons.Rounded.PlaylistAdd,
+                        contentDescription = stringResource(R.string.cd_add_to_playlist),
+                    )
+                }
             }
             IconButton(onClick = { showSongInfo = true }) {
                 Icon(
@@ -1664,6 +1825,7 @@ private fun ExploreDetailSheetContent(
     onResumeSavedQueue: (PlaybackQueueSummary, List<ExploreSong>) -> Unit,
     onDownloadSong: (ExploreSong, String?) -> Unit,
     onDownloadAll: (String, List<ExploreSong>) -> Unit,
+    onAddSongToPlaylist: (ExploreSong) -> Unit,
     onOpenAlbum: (ExploreAlbum) -> Unit,
     onPlayNextSong: (ExploreSong) -> Unit,
     onAddToQueueSong: (ExploreSong) -> Unit,
@@ -1737,6 +1899,7 @@ private fun ExploreDetailSheetContent(
                             isDownloaded = downloadedIds.contains(song.id),
                             onPlayClick = { onStreamSong(album.songs, song, album.title, descriptor) },
                             onDownloadClick = { onDownloadSong(song, album.title) },
+                            onAddToPlaylistClick = { onAddSongToPlaylist(song) },
                             onPlayNextClick = { onPlayNextSong(song) },
                             onAddToQueueClick = { onAddToQueueSong(song) },
                             onOpenArtistExplore = { artistName -> onOpenArtistExplore(song, artistName) },
@@ -1778,6 +1941,7 @@ private fun ExploreDetailSheetContent(
                             isDownloaded = downloadedIds.contains(song.id),
                             onPlayClick = { onStreamSong(playlist.songs, song, playlist.title, descriptor) },
                             onDownloadClick = { onDownloadSong(song, playlist.title) },
+                            onAddToPlaylistClick = { onAddSongToPlaylist(song) },
                             onPlayNextClick = { onPlayNextSong(song) },
                             onAddToQueueClick = { onAddToQueueSong(song) },
                             onOpenArtistExplore = { artistName -> onOpenArtistExplore(song, artistName) },
@@ -1821,6 +1985,7 @@ private fun ExploreDetailSheetContent(
                                 isDownloaded = downloadedIds.contains(song.id),
                                 onPlayClick = { onStreamSong(artist.topSongs, song, artist.name, descriptor) },
                                 onDownloadClick = { onDownloadSong(song, null) },
+                                onAddToPlaylistClick = { onAddSongToPlaylist(song) },
                                 onPlayNextClick = { onPlayNextSong(song) },
                                 onAddToQueueClick = { onAddToQueueSong(song) },
                                 onOpenArtistExplore = { artistName -> onOpenArtistExplore(song, artistName) },

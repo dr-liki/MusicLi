@@ -86,6 +86,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.CoroutineScope
+import com.drliki.MusicLi.data.explore.ExploreRepository
+import com.drliki.MusicLi.data.explore.SAAVN_SONG_ID_PREFIX
 import com.drliki.MusicLi.data.jellyfin.JellyfinRepository
 import timber.log.Timber
 
@@ -104,7 +106,8 @@ class MusicRepositoryImpl @Inject constructor(
     private val artistImageRepository: ArtistImageRepository,
     private val folderTreeBuilder: FolderTreeBuilder,
     private val jellyfinRepository: JellyfinRepository? = null,
-    private val playbackStatsRepository: PlaybackStatsRepository? = null
+    private val playbackStatsRepository: PlaybackStatsRepository? = null,
+    private val exploreRepository: ExploreRepository? = null,
 ) : MusicRepository {
 
     companion object {
@@ -955,7 +958,51 @@ class MusicRepositoryImpl @Inject constructor(
                 resolved.putAll(snaps)
             }
         }
+        val missingSaavnIds = nonNumericIds.filter { it !in resolved && it.startsWith(SAAVN_SONG_ID_PREFIX) }
+        if (missingSaavnIds.isNotEmpty() && exploreRepository != null) {
+            val fetchedSongs = mutableListOf<Song>()
+            for (fullId in missingSaavnIds) {
+                val rawId = fullId.removePrefix(SAAVN_SONG_ID_PREFIX)
+                val resolvedSong = runCatching {
+                    exploreRepository?.resolveSong(rawId, includeLyrics = false)?.getOrNull()?.toPlayerSong(320)
+                }.getOrNull()
+                if (resolvedSong != null) {
+                    resolved[resolvedSong.id] = resolvedSong
+                    fetchedSongs += resolvedSong
+                }
+            }
+            if (fetchedSongs.isNotEmpty()) {
+                saveStreamedSongSnapshots(fetchedSongs)
+            }
+        }
         return resolved.values.toList()
+    }
+
+    override suspend fun saveStreamedSongSnapshots(songs: Collection<Song>) {
+        val repo = playbackStatsRepository ?: return
+        val snapshots = songs.mapNotNull { song ->
+            if (song.id.isBlank() || song.id.toLongOrNull() != null || song.title.isBlank()) {
+                return@mapNotNull null
+            }
+            PlaybackStatsRepository.PlayedSongSnapshot(
+                songId = song.id,
+                title = song.title,
+                artist = song.displayArtist,
+                album = song.album,
+                albumArtist = song.albumArtist,
+                genre = song.genre,
+                albumArtUriString = song.albumArtUriString,
+                contentUriString = song.contentUriString,
+                durationMs = song.duration,
+                year = song.year,
+                mimeType = song.mimeType,
+                bitrate = song.bitrate,
+                sampleRate = song.sampleRate,
+            )
+        }
+        if (snapshots.isNotEmpty()) {
+            repo.saveStreamedSongSnapshots(snapshots)
+        }
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)

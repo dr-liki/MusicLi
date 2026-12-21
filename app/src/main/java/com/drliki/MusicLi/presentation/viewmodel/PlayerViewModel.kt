@@ -672,6 +672,22 @@ class PlayerViewModel @Inject constructor(
             initialValue = true
         )
 
+    val nowPlayingLayout: StateFlow<com.drliki.MusicLi.data.preferences.NowPlayingLayout> =
+        userPreferencesRepository.nowPlayingLayoutFlow
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5000),
+                initialValue = com.drliki.MusicLi.data.preferences.NowPlayingLayout.default
+            )
+
+    val fullscreenPlayerEnabled: StateFlow<Boolean> =
+        userPreferencesRepository.fullscreenPlayerEnabledFlow
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5000),
+                initialValue = false
+            )
+
     val immersiveLyricsTimeout: StateFlow<Long> = userPreferencesRepository.immersiveLyricsTimeoutFlow
         .stateIn(
             scope = viewModelScope,

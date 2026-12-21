@@ -5,7 +5,10 @@ import android.annotation.SuppressLint
 import android.bluetooth.BluetoothClass
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
@@ -22,6 +25,18 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.math.roundToInt
+
+private const val ACTION_VOLUME_CHANGED = "android.media.VOLUME_CHANGED_ACTION"
+private const val EXTRA_VOLUME_STREAM_TYPE = "android.media.EXTRA_VOLUME_STREAM_TYPE"
+
+internal fun streamVolumeRatio(current: Int, max: Int): Float =
+    if (max <= 0) 0f else (current.toFloat() / max.toFloat()).coerceIn(0f, 1f)
+
+internal fun streamVolumeTargetIndex(percent: Float, max: Int): Int {
+    if (max <= 0) return 0
+    return (percent.coerceIn(0f, 1f) * max).roundToInt().coerceIn(0, max)
+}
 
 /** Kind of local audio output, used for icons and labels in the output picker. */
 enum class AudioOutputKind { PhoneSpeaker, Wired, Usb, Bluetooth, HearingAid, Other }
@@ -71,9 +86,23 @@ class AudioOutputStateHolder @Inject constructor(
     private val _pairedBluetoothDevices = MutableStateFlow<List<PairedBluetoothAudioDevice>>(emptyList())
     val pairedBluetoothDevices: StateFlow<List<PairedBluetoothAudioDevice>> = _pairedBluetoothDevices.asStateFlow()
 
+    private val _deviceVolume = MutableStateFlow(readSystemMediaVolumeRatio())
+    val deviceVolume: StateFlow<Float> = _deviceVolume.asStateFlow()
+
     private var preferredDeviceId: Int? = null
     private var pickerActive = false
     private var callbackRegistered = false
+    private var volumeReceiverRegistered = false
+
+    private val volumeChangeReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action != ACTION_VOLUME_CHANGED) return
+            val streamType = intent.getIntExtra(EXTRA_VOLUME_STREAM_TYPE, -1)
+            if (streamType == -1 || streamType == AudioManager.STREAM_MUSIC) {
+                _deviceVolume.value = readSystemMediaVolumeRatio()
+            }
+        }
+    }
 
     private val deviceCallback = object : AudioDeviceCallback() {
         override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>?) = refresh()
@@ -92,12 +121,47 @@ class AudioOutputStateHolder @Inject constructor(
     fun start() {
         pickerActive = true
         updateDeviceCallback()
+        updateVolumeReceiver()
         refresh()
     }
 
     fun stop() {
         pickerActive = false
         updateDeviceCallback()
+        updateVolumeReceiver()
+    }
+
+    fun setDeviceVolume(percent: Float) {
+        val clamped = percent.coerceIn(0f, 1f)
+        runCatching {
+            val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+            val target = streamVolumeTargetIndex(clamped, max)
+            audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0)
+            _deviceVolume.value = clamped
+        }
+    }
+
+    private fun readSystemMediaVolumeRatio(): Float = runCatching {
+        val current = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+        val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+        streamVolumeRatio(current, max)
+    }.getOrDefault(0.5f)
+
+    private fun updateVolumeReceiver() {
+        if (pickerActive && !volumeReceiverRegistered) {
+            runCatching {
+                ContextCompat.registerReceiver(
+                    context,
+                    volumeChangeReceiver,
+                    IntentFilter(ACTION_VOLUME_CHANGED),
+                    ContextCompat.RECEIVER_EXPORTED
+                )
+                volumeReceiverRegistered = true
+            }
+        } else if (!pickerActive && volumeReceiverRegistered) {
+            runCatching { context.unregisterReceiver(volumeChangeReceiver) }
+            volumeReceiverRegistered = false
+        }
     }
 
     fun select(deviceId: Int) {
@@ -137,6 +201,7 @@ class AudioOutputStateHolder @Inject constructor(
                 )
             }
         _outputs.value = resolvedOutputs
+        _deviceVolume.value = readSystemMediaVolumeRatio()
         refreshBluetoothBondedState(devices, resolvedOutputs)
     }
 

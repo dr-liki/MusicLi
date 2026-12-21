@@ -181,6 +181,34 @@ internal fun selectDefaultAutoVideoStream(
         ?: availableStreams.first()
 }
 
+internal fun selectBestUhdAutoVideoStream(
+    availableStreams: List<YouTubeVideoStream>,
+    hardwareSupportedChecker: (YouTubeVideoStream) -> Boolean = { candidate ->
+        VideoDecoderSupport.isHardwareAcceleratedSupported(
+            codec = candidate.codec,
+            width = candidate.width ?: 0,
+            height = candidate.height ?: 0,
+            fps = candidate.fps ?: 30,
+        )
+    },
+): YouTubeVideoStream {
+    return availableStreams
+        .filter { hardwareSupportedChecker(it) && (it.height ?: 0) > 0 }
+        .maxWithOrNull(
+            compareBy<YouTubeVideoStream> { it.height ?: 0 }
+                .thenBy { videoCodecPreference(it.codec) }
+                .thenBy { it.bitrate ?: 0 }
+        )
+        ?: availableStreams
+            .filter { (it.height ?: 0) > 0 }
+            .maxWithOrNull(
+                compareBy<YouTubeVideoStream> { it.height ?: 0 }
+                    .thenBy { videoCodecPreference(it.codec) }
+                    .thenBy { it.bitrate ?: 0 }
+            )
+        ?: selectDefaultAutoVideoStream(availableStreams, hardwareSupportedChecker)
+}
+
 internal fun parseStreamExpiresAtMs(streamUrl: String, nowMs: Long): Long {
     val expireSeconds = runCatching {
         Uri.parse(streamUrl).getQueryParameter("expire")?.toLongOrNull()
@@ -657,11 +685,21 @@ class YouTubeStreamExtractor @Inject constructor(
                         val durationText = vr.optJSONObject("lengthText")?.optString("simpleText").orEmpty()
                         val durationSec = parseDurationSeconds(durationText)
                         val thumbnails = vr.optJSONObject("thumbnail")?.optJSONArray("thumbnails")
-                        val thumbUrl = if (thumbnails != null && thumbnails.length() > 0) {
-                            thumbnails.optJSONObject(thumbnails.length() - 1)?.optString("url")
+                        val lastThumb = if (thumbnails != null && thumbnails.length() > 0) {
+                            thumbnails.optJSONObject(thumbnails.length() - 1)
                         } else {
                             null
-                        }?.takeIf { it.isNotBlank() } ?: "https://i.ytimg.com/vi/$vId/hqdefault.jpg"
+                        }
+                        val thumbWidth = lastThumb?.optInt("width", 0) ?: 0
+                        val thumbHeight = lastThumb?.optInt("height", 0) ?: 0
+                        val thumbUrl = lastThumb?.optString("url")
+                            ?.takeIf { it.isNotBlank() }
+                            ?: "https://i.ytimg.com/vi/$vId/hqdefault.jpg"
+                        val hasSquareThumb = (thumbWidth > 0 && thumbHeight > 0 &&
+                            kotlin.math.abs(thumbWidth - thumbHeight) <= 4) ||
+                            thumbUrl.contains("googleusercontent.com", ignoreCase = true)
+                        val is4kBadged = hasUhdBadge(vr.optJSONArray("badges"))
+                        val descriptionSnippet = extractDescriptionSnippet(vr)
                         if (vId.isNotBlank() && title.isNotBlank()) {
                             out += RawVideoResult(
                                 videoId = vId,
@@ -669,6 +707,9 @@ class YouTubeStreamExtractor @Inject constructor(
                                 channel = channel,
                                 durationSeconds = durationSec,
                                 thumbnailUrl = thumbUrl,
+                                is4kBadged = is4kBadged,
+                                hasSquareCoverThumbnail = hasSquareThumb,
+                                descriptionSnippet = descriptionSnippet,
                             )
                         }
                     }
@@ -735,7 +776,38 @@ data class RawVideoResult(
     val channel: String,
     val durationSeconds: Int?,
     val thumbnailUrl: String? = null,
+    val is4kBadged: Boolean = false,
+    val hasSquareCoverThumbnail: Boolean = false,
+    val descriptionSnippet: String = "",
 )
+
+private fun hasUhdBadge(badges: org.json.JSONArray?): Boolean {
+    if (badges == null) return false
+    for (i in 0 until badges.length()) {
+        val label = badges.optJSONObject(i)
+            ?.optJSONObject("metadataBadgeRenderer")
+            ?.optString("label")
+            .orEmpty()
+        if (label.contains("4k", ignoreCase = true) || label.contains("8k", ignoreCase = true)) {
+            return true
+        }
+    }
+    return false
+}
+
+private fun extractDescriptionSnippet(vr: JSONObject): String {
+    val snippetObj = vr.optJSONArray("detailedMetadataSnippets")
+        ?.optJSONObject(0)
+        ?.optJSONObject("snippetText")
+        ?: vr.optJSONObject("descriptionSnippet")
+        ?: return ""
+    val runs = snippetObj.optJSONArray("runs") ?: return snippetObj.optString("simpleText").orEmpty()
+    return buildString {
+        for (i in 0 until runs.length()) {
+            append(runs.optJSONObject(i)?.optString("text").orEmpty())
+        }
+    }
+}
 
 private class OkHttpNewPipeDownloader(
     private val http: OkHttpClient,

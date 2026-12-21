@@ -291,6 +291,28 @@ object SettingsRegistry {
                 keywordsStatic = listOf("video quality", "resolution", "1080p", "720p", "4k", "youtube", "mv")
             ),
             SettingSpec(
+                id = "playback_video_ranking_mode",
+                itemKey = "item_playback_video_ranking_mode",
+                titleRes = R.string.setcat_video_ranking_mode_label,
+                subtitleRes = R.string.setcat_video_ranking_mode_desc,
+                category = SettingsCategory.LIBRARY,
+                subscreenRoute = Screen.Accounts.createRoute(),
+                type = SettingType.NAVIGABLE_CARD,
+                keywordsStatic = listOf("video ranking", "official music video", "audio sync", "lyrics", "visualizer", "4k", "8k", "youtube")
+            ),
+            SettingSpec(
+                id = "playback_hide_still_art_videos",
+                itemKey = "item_playback_hide_still_art_videos",
+                titleRes = R.string.setcat_hide_still_art_videos_title,
+                subtitleRes = R.string.setcat_hide_still_art_videos_subtitle,
+                category = SettingsCategory.LIBRARY,
+                subscreenRoute = Screen.Accounts.createRoute(),
+                type = SettingType.SWITCH,
+                keywordsStatic = listOf("still art", "album art", "youtube music", "topic", "audio only", "videos only", "filter"),
+                getValue = { it.hideStillArtVideos },
+                onToggle = { viewModel, checked -> viewModel.setHideStillArtVideos(checked) }
+            ),
+            SettingSpec(
                 id = "playback_pip_auto_enter_mode",
                 itemKey = "item_playback_pip_auto_enter_mode",
                 titleRes = R.string.setcat_pip_auto_enter_label,
@@ -922,6 +944,28 @@ object SettingsRegistry {
                 keywordsStatic = listOf("carousel", "peek", "album covers", "swipe")
             ),
             SettingSpec(
+                id = "appearance_now_playing_layout",
+                itemKey = "item_appearance_now_playing_layout",
+                titleRes = R.string.setcat_now_playing_layout_label,
+                subtitleRes = R.string.setcat_now_playing_layout_desc,
+                category = SettingsCategory.APPEARANCE,
+                subscreenRoute = Screen.SettingsCategory.createRoute("appearance"),
+                type = SettingType.NAVIGABLE_CARD,
+                keywordsStatic = listOf("now playing", "layout", "classic", "expressive", "kinetic", "studio dock", "player ui")
+            ),
+            SettingSpec(
+                id = "appearance_fullscreen_player",
+                itemKey = "item_appearance_fullscreen_player",
+                titleRes = R.string.setcat_fullscreen_player_title,
+                subtitleRes = R.string.setcat_fullscreen_player_subtitle,
+                category = SettingsCategory.APPEARANCE,
+                subscreenRoute = Screen.SettingsCategory.createRoute("appearance"),
+                type = SettingType.SWITCH,
+                keywordsStatic = listOf("full screen", "fullscreen", "status bar", "immersive", "now playing"),
+                getValue = { it.fullscreenPlayerEnabled },
+                onToggle = { viewModel, checked -> viewModel.setFullscreenPlayerEnabled(checked) }
+            ),
+            SettingSpec(
                 id = "appearance_high_refresh_rate",
                 itemKey = "item_appearance_high_refresh_rate",
                 titleRes = R.string.setcat_high_refresh_rate_title,
@@ -1061,6 +1105,16 @@ object SettingsRegistry {
                 keywordsStatic = listOf("home", "play queue", "horizontal queue", "shelf"),
                 getValue = { it.showHomePlayQueue },
                 onToggle = { viewModel, checked -> viewModel.setShowHomePlayQueue(checked) }
+            ),
+            SettingSpec(
+                id = "appearance_home_play_queue_style",
+                itemKey = "item_appearance_home_play_queue_style",
+                titleRes = R.string.setcat_home_play_queue_style_label,
+                subtitleRes = R.string.setcat_home_play_queue_style_desc,
+                category = SettingsCategory.HOME_NAVIGATION,
+                subscreenRoute = Screen.SettingsCategory.createRoute("home_navigation"),
+                type = SettingType.NAVIGABLE_CARD,
+                keywordsStatic = listOf("play queue", "style", "carousel", "hero", "pills", "quick picks", "compact")
             ),
             SettingSpec(
                 id = "appearance_home_resume_queues",
