@@ -76,7 +76,6 @@ fun HomeOptionsBottomSheet(
                 HomePlayQueueDisplayMode.PICK_CARDS to R.string.home_play_queue_style_pick_cards,
                 HomePlayQueueDisplayMode.CARD_CLASSIC to R.string.home_play_queue_style_card_classic,
                 HomePlayQueueDisplayMode.UNCONTAINED to R.string.home_play_queue_style_uncontained,
-                HomePlayQueueDisplayMode.LIST to R.string.home_play_queue_style_list,
             )
             Row(
                 modifier = Modifier

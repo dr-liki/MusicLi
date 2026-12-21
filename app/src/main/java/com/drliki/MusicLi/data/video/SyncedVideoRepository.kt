@@ -12,6 +12,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -618,6 +619,19 @@ class SyncedVideoRepository @Inject constructor(
             track to score
         }.sortedByDescending { it.second }
 
+        if (rankingMode == SyncedVideoRankingMode.BALANCED_OMV) {
+            val scoreMap = scored.toMap()
+            val tiered = pickBestTieredVideoCandidate(
+                candidates = scored.map { it.first },
+                expectedDurationMs = expectedDurationMs,
+                titleOf = { it.title },
+                durationSecOf = { it.durationSeconds },
+                is4kBadgedOf = { it.is4kBadged },
+                baseScoreOf = { scoreMap[it] ?: 0 },
+            )
+            if (tiered != null) return@withContext tiered
+        }
+
         scored.firstOrNull { it.second >= 120 }?.first ?: scored.firstOrNull()?.first
     }
 
@@ -631,6 +645,73 @@ class SyncedVideoRepository @Inject constructor(
         val cleanTitle = cleanTrackTitle(trackTitle)
         val cleanArtist = trackArtist.takeUnless { it.equals("Unknown artist", ignoreCase = true) }.orEmpty()
         val queries = officialVideoSearchQueries(trackTitle, trackArtist, rankingMode)
+
+        if (rankingMode == SyncedVideoRankingMode.BALANCED_OMV) {
+            val deduped = linkedMapOf<String, RawVideoResult>()
+            var lastError: Throwable? = null
+            coroutineScope {
+                queries.map { query ->
+                    async {
+                        try {
+                            streamExtractor.searchVideosChecked(query, limit = 15)
+                        } catch (error: kotlinx.coroutines.CancellationException) {
+                            throw error
+                        } catch (error: Exception) {
+                            lastError = error
+                            emptyList()
+                        }
+                    }
+                }.awaitAll().forEach { list ->
+                    list.forEach { res -> if (res.videoId.isNotBlank()) deduped.putIfAbsent(res.videoId, res) }
+                }
+            }
+            if (deduped.isEmpty() && lastError != null) {
+                throw lastError!!
+            }
+
+            val eligible = deduped.values.filter { candidate ->
+                (!hideStillArtVideos || !isStillArtOrAudioUpload(
+                    title = candidate.title,
+                    channel = candidate.channel,
+                    descriptionSnippet = candidate.descriptionSnippet,
+                    hasSquareCoverThumbnail = candidate.hasSquareCoverThumbnail,
+                )) &&
+                    isSameSongVideo(
+                        candidateTitle = candidate.title,
+                        candidateChannel = candidate.channel,
+                        candidateSeconds = candidate.durationSeconds,
+                        songTitle = cleanTitle,
+                        songArtist = cleanArtist,
+                        songDurationMs = expectedDurationMs,
+                    )
+            }.mapNotNull { track ->
+                val score = scoreVideoCandidate(
+                    candidateTitle = track.title,
+                    candidateArtist = track.channel,
+                    candidateDurationSec = track.durationSeconds,
+                    wantedTitle = cleanTitle,
+                    wantedArtist = cleanArtist,
+                    expectedDurationMs = expectedDurationMs,
+                    rankingMode = rankingMode,
+                    is4kBadged = track.is4kBadged,
+                )?.takeIf { it >= MIN_VIDEO_CANDIDATE_SCORE } ?: return@mapNotNull null
+                track to score
+            }
+            val scoreMap = eligible.toMap()
+            val picked = pickBestTieredVideoCandidate(
+                candidates = eligible.map { it.first },
+                expectedDurationMs = expectedDurationMs,
+                titleOf = { it.title },
+                durationSecOf = { it.durationSeconds },
+                is4kBadgedOf = { it.is4kBadged },
+                baseScoreOf = { scoreMap[it] ?: 0 },
+            )
+            if (picked != null) {
+                Log.i(TAG, "Found tiered official video for '$trackTitle': ${picked.videoId} (${picked.title})")
+                return@withContext picked
+            }
+            return@withContext null
+        }
 
         var lastSearchError: Throwable? = null
         for (query in queries) {
@@ -767,7 +848,7 @@ class SyncedVideoRepository @Inject constructor(
             )
             else -> listOf(
                 "$artist - $title Official Music Video",
-                "$title $artist official video",
+                "$title $artist full video song",
                 "$title $artist",
             )
         }.map(String::trim).filter(String::isNotBlank).distinct()

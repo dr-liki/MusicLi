@@ -136,9 +136,11 @@ import com.drliki.MusicLi.presentation.components.explore.ExploreShelfHeader
 import com.drliki.MusicLi.presentation.components.explore.ExploreTintedTileRail
 import com.drliki.MusicLi.presentation.components.explore.ExploreVinylMixRail
 import com.drliki.MusicLi.presentation.components.explore.LocalExplorePaletteStyle
+import com.drliki.MusicLi.presentation.components.explore.exploreBounceClick
 import com.drliki.MusicLi.presentation.components.explore.hapticPress
 import com.drliki.MusicLi.presentation.components.explore.prefetchExploreCardColors
 import com.drliki.MusicLi.presentation.components.explore.pressScale
+import com.drliki.MusicLi.presentation.components.explore.rememberExploreCardColors
 import com.drliki.MusicLi.presentation.components.explore.rememberScrollStretch
 import com.drliki.MusicLi.presentation.components.explore.scrollStretch
 import com.drliki.MusicLi.presentation.components.explore.tiltOnPress
@@ -289,6 +291,19 @@ fun ExploreScreen(
         }
         if (artworkUrls.isNotEmpty()) {
             prefetchExploreCardColors(context, artworkUrls)
+        }
+    }
+
+    LaunchedEffect(uiState.searchResults) {
+        val res = uiState.searchResults
+        val urls = buildList {
+            res.songs.forEach { (it.artworkUrl ?: it.thumbnailUrl)?.let(::add) }
+            res.albums.forEach { it.artworkUrl?.let(::add) }
+            res.playlists.forEach { it.artworkUrl?.let(::add) }
+            res.artists.forEach { it.artworkUrl?.let(::add) }
+        }
+        if (urls.isNotEmpty()) {
+            prefetchExploreCardColors(context, urls)
         }
     }
 
@@ -640,6 +655,9 @@ fun ExploreScreen(
                     if (feed.trendingSongs.isNotEmpty()) {
                         val trendingCards = feed.trendingSongs.map { s ->
                             val isCurrent = currentPlayingSaavnId == s.id
+                            val dl = downloads.firstOrNull { it.song.id == s.id }
+                            val isDownloading = dl?.status == ExploreDownloadStatus.QUEUED ||
+                                dl?.status == ExploreDownloadStatus.DOWNLOADING
                             ExploreCardItem(
                                 key = s.id,
                                 title = s.title,
@@ -652,6 +670,9 @@ fun ExploreScreen(
                                 },
                                 isCurrent = isCurrent,
                                 isPlaying = isCurrent && isPlayerPlaying,
+                                isDownloaded = downloadedIds.contains(s.id),
+                                isDownloading = isDownloading,
+                                downloadProgress = dl?.progress?.let { it / 100f },
                             )
                         }
                         item(key = "explore_trending_header") {
@@ -672,6 +693,11 @@ fun ExploreScreen(
                                 onItemClick = { index ->
                                     feed.trendingSongs.getOrNull(index)?.let { song ->
                                         streamSongs(feed.trendingSongs, song, "Explore: Trending")
+                                    }
+                                },
+                                onItemDownloadClick = { index ->
+                                    feed.trendingSongs.getOrNull(index)?.let { song ->
+                                        exploreViewModel.downloadSong(song)
                                     }
                                 },
                                 onItemMoreClick = { index ->
@@ -800,15 +826,8 @@ fun ExploreScreen(
                 }
 
                 if (uiState.isSearching) {
-                    item {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 48.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            LoadingIndicator()
-                        }
+                    item(key = "explore_search_skeleton") {
+                        ExploreFeedShimmerSkeleton()
                     }
                 } else if (uiState.searchError != null) {
                     item {
@@ -825,11 +844,11 @@ fun ExploreScreen(
                     val showArtists = uiState.selectedFilter == ExploreFilterTab.ALL || uiState.selectedFilter == ExploreFilterTab.ARTISTS
 
                     if (showSongs && res.songs.isNotEmpty()) {
-                        item {
-                            ExploreSectionHeader(
+                        item(key = "search_songs_header") {
+                            ExploreShelfHeader(
                                 title = "Songs",
                                 subtitle = "${res.songs.size} matches",
-                                onShuffleClick = {
+                                action = ExploreHeaderAction.ShuffleAll {
                                     val shuffled = res.songs.shuffled()
                                     shuffled.firstOrNull()?.let { first ->
                                         streamSongs(shuffled, first, "Explore: ${uiState.query}")
@@ -842,6 +861,7 @@ fun ExploreScreen(
                                 song = song,
                                 downloadItem = downloads.firstOrNull { it.song.id == song.id },
                                 isDownloaded = downloadedIds.contains(song.id),
+                                isCurrent = currentPlayingSaavnId == song.id,
                                 onPlayClick = {
                                     scope.launch {
                                         val kbps = exploreViewModel.currentPreferredBitrateKbps()
@@ -863,57 +883,85 @@ fun ExploreScreen(
                     }
 
                     if (showAlbums && res.albums.isNotEmpty()) {
-                        item { ExploreSectionHeader(title = "Albums") }
-                        item {
-                            LazyRow(
-                                contentPadding = PaddingValues(horizontal = 16.dp),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            ) {
-                                items(res.albums, key = { "res_album_${it.id}" }) { album ->
-                                    ExploreCollectionSquareCard(
-                                        title = album.title,
-                                        subtitle = album.artist,
-                                        artworkUrl = album.artworkUrl,
-                                        onClick = { exploreViewModel.openAlbum(album) },
-                                    )
-                                }
-                            }
+                        val albumCards = res.albums.map { album ->
+                            val isCurrent = activeQueueId == QueueKey.exploreAlbumDescriptor(album.id, album.title).queueId
+                            ExploreCardItem(
+                                key = album.id,
+                                title = album.title,
+                                subtitle = album.artist,
+                                artworkUrl = album.artworkUrl,
+                                badge = album.year.takeIf { it >= 2026 }?.let { "NEW" },
+                                isCurrent = isCurrent,
+                                isPlaying = isCurrent && isPlayerPlaying,
+                            )
+                        }
+                        item(key = "search_albums_header") {
+                            ExploreShelfHeader(
+                                title = "Albums",
+                                subtitle = "${res.albums.size} albums",
+                            )
+                        }
+                        item(key = "search_albums_rail") {
+                            ExploreTintedTileRail(
+                                items = albumCards,
+                                onItemClick = { index ->
+                                    res.albums.getOrNull(index)?.let(exploreViewModel::openAlbum)
+                                },
+                            )
                         }
                     }
 
                     if (showPlaylists && res.playlists.isNotEmpty()) {
-                        item { ExploreSectionHeader(title = "Playlists") }
-                        item {
-                            LazyRow(
-                                contentPadding = PaddingValues(horizontal = 16.dp),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            ) {
-                                items(res.playlists, key = { "res_pl_${it.id}" }) { playlist ->
-                                    ExploreCollectionSquareCard(
-                                        title = playlist.title,
-                                        subtitle = playlist.subtitle,
-                                        artworkUrl = playlist.artworkUrl,
-                                        onClick = { exploreViewModel.openPlaylist(playlist) },
-                                    )
-                                }
-                            }
+                        val playlistCards = res.playlists.map { playlist ->
+                            val isCurrent = activeQueueId == QueueKey.explorePlaylistDescriptor(playlist.id, playlist.title).queueId
+                            ExploreCardItem(
+                                key = playlist.id,
+                                title = playlist.title,
+                                subtitle = playlist.subtitle,
+                                artworkUrl = playlist.artworkUrl,
+                                badge = "MIX",
+                                isCurrent = isCurrent,
+                                isPlaying = isCurrent && isPlayerPlaying,
+                            )
+                        }
+                        item(key = "search_playlists_header") {
+                            ExploreShelfHeader(
+                                title = "Playlists",
+                                subtitle = "${res.playlists.size} curated mixes",
+                            )
+                        }
+                        item(key = "search_playlists_rail") {
+                            ExploreVinylMixRail(
+                                items = playlistCards,
+                                onItemClick = { index ->
+                                    res.playlists.getOrNull(index)?.let(exploreViewModel::openPlaylist)
+                                },
+                            )
                         }
                     }
 
                     if (showArtists && res.artists.isNotEmpty()) {
-                        item { ExploreSectionHeader(title = "Artists") }
-                        item {
-                            LazyRow(
-                                contentPadding = PaddingValues(horizontal = 16.dp),
-                                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                            ) {
-                                items(res.artists, key = { "res_artist_${it.id}" }) { artist ->
-                                    ExploreArtistCircleCard(
-                                        artist = artist,
-                                        onClick = { exploreViewModel.openArtist(artist) },
-                                    )
-                                }
-                            }
+                        val artistCards = res.artists.map { artist ->
+                            ExploreCardItem(
+                                key = artist.id,
+                                title = artist.name,
+                                subtitle = "",
+                                artworkUrl = artist.artworkUrl,
+                            )
+                        }
+                        item(key = "search_artists_header") {
+                            ExploreShelfHeader(
+                                title = "Artists",
+                                subtitle = "Voices & creators",
+                            )
+                        }
+                        item(key = "search_artists_rail") {
+                            ExploreArtistCircleRail(
+                                items = artistCards,
+                                onItemClick = { index ->
+                                    res.artists.getOrNull(index)?.let(exploreViewModel::openArtist)
+                                },
+                            )
                         }
                     }
 
@@ -1532,6 +1580,7 @@ private fun ExploreSongRowItem(
     song: ExploreSong,
     downloadItem: ExploreDownloadItem?,
     isDownloaded: Boolean,
+    isCurrent: Boolean = false,
     onPlayClick: () -> Unit,
     onDownloadClick: () -> Unit,
     onAddToPlaylistClick: (() -> Unit)? = null,
@@ -1542,6 +1591,15 @@ private fun ExploreSongRowItem(
     subfolder: String? = null,
 ) {
     var showSongInfo by remember { mutableStateOf(false) }
+    val tinted = rememberExploreCardColors(song.artworkUrl ?: song.thumbnailUrl)
+    val rowBg = if (isCurrent) {
+        tinted.container
+    } else {
+        tinted.container.copy(alpha = 0.42f)
+    }
+    val rowContentColor = if (isCurrent) tinted.content else MaterialTheme.colorScheme.onSurface
+    val rowSubColor = if (isCurrent) tinted.subContent else MaterialTheme.colorScheme.onSurfaceVariant
+
     if (showSongInfo) {
         ExploreSongInfoSheet(
             song = song,
@@ -1556,12 +1614,12 @@ private fun ExploreSongRowItem(
         )
     }
     Surface(
-        onClick = onPlayClick,
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
+        shape = RoundedCornerShape(if (isCurrent) 24.dp else 18.dp),
+        color = rowBg,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 4.dp),
+            .padding(horizontal = 16.dp, vertical = 4.dp)
+            .exploreBounceClick(scaleDown = 0.98f, onClick = onPlayClick),
     ) {
         Row(
             modifier = Modifier
@@ -1572,7 +1630,7 @@ private fun ExploreSongRowItem(
             Box(
                 modifier = Modifier
                     .size(56.dp)
-                    .clip(RoundedCornerShape(12.dp))
+                    .clip(RoundedCornerShape(if (isCurrent) 28.dp else 12.dp))
                     .background(MaterialTheme.colorScheme.surfaceVariant),
             ) {
                 AsyncImage(
@@ -1596,7 +1654,8 @@ private fun ExploreSongRowItem(
                 Text(
                     text = song.title,
                     style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
+                    fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.SemiBold,
+                    color = rowContentColor,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -1612,7 +1671,7 @@ private fun ExploreSongRowItem(
                         }
                     },
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = rowSubColor,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -1622,6 +1681,7 @@ private fun ExploreSongRowItem(
                     Icon(
                         imageVector = Icons.Rounded.PlaylistAdd,
                         contentDescription = stringResource(R.string.cd_add_to_playlist),
+                        tint = rowContentColor,
                     )
                 }
             }
@@ -1629,6 +1689,7 @@ private fun ExploreSongRowItem(
                 Icon(
                     imageVector = Icons.Rounded.MoreVert,
                     contentDescription = "More options",
+                    tint = rowContentColor,
                 )
             }
         }
@@ -1995,21 +2056,22 @@ private fun ExploreDetailSheetContent(
                     }
                     if (artist.topAlbums.isNotEmpty()) {
                         item { Spacer(Modifier.height(12.dp)) }
-                        item { ExploreSectionHeader("Albums") }
+                        item { ExploreShelfHeader(title = "Albums") }
                         item {
-                            LazyRow(
-                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            ) {
-                                items(artist.topAlbums, key = { "det_art_alb_${it.id}" }) { album ->
-                                    ExploreCollectionSquareCard(
-                                        title = album.title,
-                                        subtitle = album.artist,
-                                        artworkUrl = album.artworkUrl,
-                                        onClick = { onOpenAlbum(album) },
-                                    )
-                                }
+                            val albumCards = artist.topAlbums.map { album ->
+                                ExploreCardItem(
+                                    key = album.id,
+                                    title = album.title,
+                                    subtitle = album.artist,
+                                    artworkUrl = album.artworkUrl,
+                                )
                             }
+                            ExploreTintedTileRail(
+                                items = albumCards,
+                                onItemClick = { index ->
+                                    artist.topAlbums.getOrNull(index)?.let(onOpenAlbum)
+                                },
+                            )
                         }
                     }
                 }
@@ -2026,63 +2088,78 @@ private fun CollectionDetailHeader(
     onPlayAll: () -> Unit,
     onDownloadAll: () -> Unit,
 ) {
-    Row(
+    val colors = rememberExploreCardColors(artworkUrl)
+    Surface(
+        shape = RoundedCornerShape(22.dp),
+        color = colors.container,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .padding(horizontal = 16.dp, vertical = 8.dp),
     ) {
-        AsyncImage(
-            model = artworkUrl,
-            contentDescription = title,
-            contentScale = ContentScale.Crop,
+        Row(
             modifier = Modifier
-                .size(84.dp)
-                .clip(RoundedCornerShape(16.dp))
-                .background(MaterialTheme.colorScheme.surfaceVariant),
-        )
-        Spacer(Modifier.width(14.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            AsyncImage(
+                model = artworkUrl,
+                contentDescription = title,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .size(84.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant),
             )
-            if (subtitle.isNotBlank()) {
+            Spacer(Modifier.width(14.dp))
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
+                    text = title,
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = colors.content,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-            }
-            Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
-                    onClick = onPlayAll,
-                    shape = CircleShape,
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
-                    modifier = Modifier.height(36.dp),
-                ) {
-                    Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("Play")
+                if (subtitle.isNotBlank()) {
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.subContent,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
-                FilledTonalButton(
-                    onClick = onDownloadAll,
-                    shape = CircleShape,
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
-                    modifier = Modifier.height(36.dp),
-                    colors = ButtonDefaults.filledTonalButtonColors(
-                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                    ),
-                ) {
-                    Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text(stringResource(R.string.explore_download_all))
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = onPlayAll,
+                        shape = CircleShape,
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                        modifier = Modifier.height(36.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = colors.accent,
+                            contentColor = colors.onAccent,
+                        ),
+                    ) {
+                        Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Play")
+                    }
+                    FilledTonalButton(
+                        onClick = onDownloadAll,
+                        shape = CircleShape,
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                        modifier = Modifier.height(36.dp),
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = colors.content.copy(alpha = 0.14f),
+                            contentColor = colors.content,
+                        ),
+                    ) {
+                        Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(stringResource(R.string.explore_download_all))
+                    }
                 }
             }
         }

@@ -10,8 +10,7 @@ enum class HomePlayQueueDisplayMode(val storageKey: String) {
     M3_HERO("m3_hero"),
     PICK_CARDS("pick_cards"),
     CARD_CLASSIC("card_classic"),
-    UNCONTAINED("uncontained"),
-    LIST("list");
+    UNCONTAINED("uncontained");
 
     companion object {
         val default: HomePlayQueueDisplayMode = COMPACT_SQUARE

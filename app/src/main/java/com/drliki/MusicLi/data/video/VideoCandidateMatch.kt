@@ -70,6 +70,109 @@ fun isStillArtOrAudioUpload(
     return "audio" in words && !hasExplicitVideoTag
 }
 
+internal const val TIER1_SYNC_WINDOW_SECONDS = 15L
+internal const val STRICT_LYRICAL_TOLERANCE_SECONDS = 10L
+
+internal enum class VideoTitlePreferenceTier(val isLyricalFallback: Boolean, val priority: Int) {
+    UHD_OR_HD_OFFICIAL_VIDEO(isLyricalFallback = false, priority = 500),
+    FULL_VIDEO_SONG(isLyricalFallback = false, priority = 400),
+    VIDEO_SONG(isLyricalFallback = false, priority = 300),
+    FULL_VIDEO(isLyricalFallback = false, priority = 200),
+    FULL_SONG(isLyricalFallback = false, priority = 100),
+    GENERIC_VIDEO(isLyricalFallback = false, priority = 50),
+    OFFICIAL_LYRICAL(isLyricalFallback = true, priority = 30),
+    FULL_LYRICAL_SONG(isLyricalFallback = true, priority = 20),
+    LYRICAL_SONG(isLyricalFallback = true, priority = 10),
+}
+
+internal fun classifyVideoPreferenceTier(
+    title: String,
+    is4kBadged: Boolean = false,
+): VideoTitlePreferenceTier {
+    val normalized = TextMatch.normalize(title)
+    val words = normalized.split(' ').toSet()
+    val hasLyric = "lyric" in words || "lyrics" in words || "lyrical" in words
+
+    if (hasLyric) {
+        return when {
+            "official lyrical" in normalized || "official lyric video" in normalized ->
+                VideoTitlePreferenceTier.OFFICIAL_LYRICAL
+            "full lyrical song" in normalized || "full lyric song" in normalized ->
+                VideoTitlePreferenceTier.FULL_LYRICAL_SONG
+            else -> VideoTitlePreferenceTier.LYRICAL_SONG
+        }
+    }
+
+    val hasResTag = is4kBadged || "4k" in words || "8k" in words ||
+        "2160p" in words || "4320p" in words || "uhd" in words || "hd" in words
+    val isOfficialVideo = "official video" in normalized || "official music video" in normalized
+    return when {
+        hasResTag && isOfficialVideo -> VideoTitlePreferenceTier.UHD_OR_HD_OFFICIAL_VIDEO
+        "full video song" in normalized -> VideoTitlePreferenceTier.FULL_VIDEO_SONG
+        "video song" in normalized -> VideoTitlePreferenceTier.VIDEO_SONG
+        "full video" in normalized -> VideoTitlePreferenceTier.FULL_VIDEO
+        "full song" in normalized -> VideoTitlePreferenceTier.FULL_SONG
+        else -> VideoTitlePreferenceTier.GENERIC_VIDEO
+    }
+}
+
+internal fun <T> pickBestTieredVideoCandidate(
+    candidates: List<T>,
+    expectedDurationMs: Long?,
+    titleOf: (T) -> String,
+    durationSecOf: (T) -> Int?,
+    is4kBadgedOf: (T) -> Boolean,
+    baseScoreOf: (T) -> Int,
+): T? {
+    if (candidates.isEmpty()) return null
+    val expectedSec = expectedDurationMs?.takeIf { it > 30_000L }?.div(1_000L)
+
+    fun deltaOf(item: T): Long {
+        if (expectedSec == null) return Long.MAX_VALUE
+        val sec = durationSecOf(item)?.takeIf { it > 0 }?.toLong() ?: return Long.MAX_VALUE
+        return abs(sec - expectedSec)
+    }
+
+    val tagged = candidates.map { item ->
+        val tier = classifyVideoPreferenceTier(titleOf(item), is4kBadgedOf(item))
+        Triple(item, tier, deltaOf(item))
+    }
+
+    // Tier 1: non-lyrical music video categories ordered by:
+    // 4K/8K/HD + Official Video > Full Video Song > Video Song > Full Video > Full Song (> generic video),
+    // choosing the best time-matched link within the sync tolerance window first.
+    val tier1 = tagged.filter { !it.second.isLyricalFallback }
+    if (tier1.isNotEmpty()) {
+        val syncedTier1 = if (expectedSec != null) {
+            tier1.filter { it.third <= TIER1_SYNC_WINDOW_SECONDS }
+        } else {
+            emptyList()
+        }
+        if (syncedTier1.isNotEmpty()) {
+            return syncedTier1.minWithOrNull(
+                compareByDescending<Triple<T, VideoTitlePreferenceTier, Long>> { it.second.priority }
+                    .thenBy { it.third }
+                    .thenByDescending { baseScoreOf(it.first) }
+            )?.first
+        }
+        return tier1.minWithOrNull(
+            compareBy<Triple<T, VideoTitlePreferenceTier, Long>> { it.third }
+                .thenByDescending { it.second.priority }
+                .thenByDescending { baseScoreOf(it.first) }
+        )?.first
+    }
+
+    // Tier 2: fall back to Official Lyrical > Full Lyrical Song > Lyrical Song ONLY with strict time matching.
+    val tier2 = tagged.filter { (_, tier, delta) ->
+        tier.isLyricalFallback && (expectedSec == null || delta <= STRICT_LYRICAL_TOLERANCE_SECONDS)
+    }
+    return tier2.minWithOrNull(
+        compareByDescending<Triple<T, VideoTitlePreferenceTier, Long>> { it.second.priority }
+            .thenBy { it.third }
+            .thenByDescending { baseScoreOf(it.first) }
+    )?.first
+}
+
 fun hasUhdVideoTag(title: String, is4kBadged: Boolean = false): Boolean {
     if (is4kBadged) return true
     val normalized = TextMatch.normalize(title)
@@ -148,8 +251,19 @@ fun scoreVideoCandidate(
 
     when (rankingMode) {
         SyncedVideoRankingMode.BALANCED_OMV -> {
-            if (isOfficialVideo) score += 50 else if (isMusicVideo) score += 30
-            if (isLyricOrVis) score -= 50
+            val tier = classifyVideoPreferenceTier(candidateTitle, is4kBadged)
+            score += when (tier) {
+                VideoTitlePreferenceTier.UHD_OR_HD_OFFICIAL_VIDEO -> 90
+                VideoTitlePreferenceTier.FULL_VIDEO_SONG -> 75
+                VideoTitlePreferenceTier.VIDEO_SONG -> 65
+                VideoTitlePreferenceTier.FULL_VIDEO -> 55
+                VideoTitlePreferenceTier.FULL_SONG -> 45
+                VideoTitlePreferenceTier.GENERIC_VIDEO -> if (isOfficialVideo) 35 else if (isMusicVideo) 20 else 0
+                VideoTitlePreferenceTier.OFFICIAL_LYRICAL -> -35
+                VideoTitlePreferenceTier.FULL_LYRICAL_SONG -> -45
+                VideoTitlePreferenceTier.LYRICAL_SONG -> -55
+            }
+            if (isLyricOrVis && tier.isLyricalFallback.not()) score -= 50
             if ("jukebox" in words) score -= 50
         }
         SyncedVideoRankingMode.BEST_AUDIO_SYNC -> {

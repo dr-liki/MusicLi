@@ -33,10 +33,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -106,6 +109,9 @@ data class ExploreCardItem(
     val badge: String? = null,
     val isCurrent: Boolean = false,
     val isPlaying: Boolean = false,
+    val isDownloaded: Boolean = false,
+    val isDownloading: Boolean = false,
+    val downloadProgress: Float? = null,
 )
 
 sealed interface ExploreHeaderAction {
@@ -409,6 +415,7 @@ fun ExplorePickRail(
     items: List<ExploreCardItem>,
     onItemClick: (Int) -> Unit,
     onItemMoreClick: ((Int) -> Unit)? = null,
+    onItemDownloadClick: ((Int) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val cardWidth = (screenWidthDp() * 0.72f).coerceIn(255.dp, 376.dp)
@@ -425,6 +432,7 @@ fun ExplorePickRail(
             ExplorePickCard(
                 item = item,
                 modifier = Modifier.width(cardWidth),
+                onDownloadClick = onItemDownloadClick?.let { { it(index) } },
                 onLongClick = onItemMoreClick?.let { { it(index) } },
                 onClick = { onItemClick(index) },
             )
@@ -436,6 +444,7 @@ fun ExplorePickRail(
 private fun ExplorePickCard(
     item: ExploreCardItem,
     modifier: Modifier,
+    onDownloadClick: (() -> Unit)? = null,
     onLongClick: (() -> Unit)?,
     onClick: () -> Unit,
 ) {
@@ -490,6 +499,61 @@ private fun ExplorePickCard(
                         tint = colors.container,
                         modifier = Modifier.size(22.dp),
                     )
+                }
+                if (onDownloadClick != null) {
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (item.isDownloaded) colors.accent
+                                else colors.content.copy(alpha = 0.14f)
+                            )
+                            .exploreBounceClick(scaleDown = 0.9f) {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                if (!item.isDownloaded && !item.isDownloading) {
+                                    onDownloadClick()
+                                }
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        when {
+                            item.isDownloading -> {
+                                val progress = item.downloadProgress
+                                if (progress != null && progress > 0f) {
+                                    CircularProgressIndicator(
+                                        progress = { progress.coerceIn(0f, 1f) },
+                                        strokeWidth = 2.dp,
+                                        color = colors.accent,
+                                        trackColor = colors.content.copy(alpha = 0.2f),
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                } else {
+                                    CircularProgressIndicator(
+                                        strokeWidth = 2.dp,
+                                        color = colors.accent,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                }
+                            }
+                            item.isDownloaded -> {
+                                Icon(
+                                    imageVector = Icons.Rounded.CheckCircle,
+                                    contentDescription = "Downloaded",
+                                    tint = colors.onAccent,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                            else -> {
+                                Icon(
+                                    imageVector = Icons.Rounded.Download,
+                                    contentDescription = "Download",
+                                    tint = colors.content,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+                    }
                 }
                 if (onLongClick != null) {
                     Box(

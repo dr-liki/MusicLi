@@ -1,6 +1,5 @@
 package com.drliki.MusicLi.presentation.components
 
-import com.drliki.MusicLi.data.model.Song
 import com.drliki.MusicLi.data.preferences.HomePlayQueueDisplayMode
 import com.drliki.MusicLi.data.preferences.NowPlayingLayout
 import com.drliki.MusicLi.data.preferences.SyncedVideoRankingMode
@@ -10,24 +9,11 @@ import org.junit.jupiter.api.Test
 class HomePlayQueueDistributionAndPrefsTest {
 
     @Test
-    fun `buildHomePlayQueuePillRows distributes songs across up to 3 rows preserving indices`() {
-        val songs = (0..6).map { index ->
-            Song.emptySong().copy(id = "song_$index", title = "Track $index")
-        }
-        val rows = buildHomePlayQueuePillRows(songs)
-
-        assertThat(rows).hasSize(3)
-        val flattened = rows.flatMap { it.pills }.map { it.queueIndex to it.song.id }
-        assertThat(flattened).containsExactlyElementsIn(
-            (0..6).map { it to "song_$it" }
-        )
-        assertThat(rows.all { it.pills.isNotEmpty() }).isTrue()
-    }
-
-    @Test
     fun `preference enums default safely and round-trip storage keys`() {
-        assertThat(HomePlayQueueDisplayMode.entries).hasSize(8)
+        assertThat(HomePlayQueueDisplayMode.entries).hasSize(7)
         assertThat(HomePlayQueueDisplayMode.fromStorageKey(null))
+            .isEqualTo(HomePlayQueueDisplayMode.COMPACT_SQUARE)
+        assertThat(HomePlayQueueDisplayMode.fromStorageKey("list"))
             .isEqualTo(HomePlayQueueDisplayMode.COMPACT_SQUARE)
         assertThat(HomePlayQueueDisplayMode.fromStorageKey("unknown_key"))
             .isEqualTo(HomePlayQueueDisplayMode.COMPACT_SQUARE)

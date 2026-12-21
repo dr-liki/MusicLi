@@ -85,47 +85,6 @@ private val HomePlayQueueArtRadius = 14.dp
 private val HomePlayQueueSquareCardArtSize = 156.dp
 private val HomePlayQueueClassicCardWidth = 148.dp
 private val HomePlayQueueUncontainedSize = 156.dp
-private val HomePlayQueuePillHeight = 58.dp
-private val HomePlayQueuePillSpacing = 8.dp
-private const val HomePlayQueuePillsPerColumn = 3
-private val HomePlayQueueWidthSteps = listOf(156.dp, 176.dp, 198.dp, 220.dp, 242.dp)
-
-internal data class HomePlayQueuePillCell(
-    val queueIndex: Int,
-    val song: Song,
-    val width: Dp,
-)
-
-internal data class HomePlayQueuePillRow(
-    val pills: List<HomePlayQueuePillCell>,
-    val contentWidth: Dp,
-)
-
-internal fun computeHomePlayQueuePillWidth(song: Song): Dp {
-    val labelLen = song.title.length + song.displayArtist.length
-    val stepIndex = ((labelLen - 18).coerceAtLeast(0) / 8).coerceIn(0, HomePlayQueueWidthSteps.lastIndex)
-    return HomePlayQueueWidthSteps[stepIndex]
-}
-
-internal fun buildHomePlayQueuePillRows(songs: List<Song>): List<HomePlayQueuePillRow> {
-    if (songs.isEmpty()) return emptyList()
-    val rowsCount = minOf(HomePlayQueuePillsPerColumn, songs.size)
-    val rowBuckets = List(rowsCount) { mutableListOf<HomePlayQueuePillCell>() }
-    val rowWidths = MutableList(rowsCount) { 0f }
-
-    songs.forEachIndexed { index, song ->
-        val cellWidth = computeHomePlayQueuePillWidth(song)
-        val targetRow = (0 until rowsCount).minByOrNull { rowWidths[it] } ?: (index % rowsCount)
-        rowBuckets[targetRow].add(HomePlayQueuePillCell(index, song, cellWidth))
-        rowWidths[targetRow] += cellWidth.value + HomePlayQueuePillSpacing.value
-    }
-
-    return rowBuckets.map { bucket ->
-        val widthSum = bucket.sumOf { it.width.value.toDouble() }.toFloat() +
-            (bucket.size - 1).coerceAtLeast(0) * HomePlayQueuePillSpacing.value
-        HomePlayQueuePillRow(pills = bucket, contentWidth = widthSum.dp)
-    }
-}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -145,7 +104,6 @@ fun HomePlayQueueSection(
 
     val listState = rememberLazyListState()
     val carouselState = rememberCarouselState { queue.size }
-    val pillsScrollState = rememberScrollState()
     val coroutineScope = rememberCoroutineScope()
     val activeIndex = remember(queue, currentSongId) {
         if (currentSongId == null) -1 else queue.indexOfFirst { it.id == currentSongId }
@@ -165,10 +123,6 @@ fun HomePlayQueueSection(
                 when (displayMode) {
                     HomePlayQueueDisplayMode.M3_MULTI_BROWSE,
                     HomePlayQueueDisplayMode.M3_HERO -> carouselState.animateScrollToItem(activeIndex)
-                    HomePlayQueueDisplayMode.LIST -> {
-                        val approxFraction = if (queue.size <= 1) 0f else activeIndex.toFloat() / (queue.size - 1).toFloat()
-                        pillsScrollState.animateScrollTo((pillsScrollState.maxValue * approxFraction).toInt())
-                    }
                     else -> listState.animateScrollToItem(activeIndex)
                 }
             }
@@ -180,7 +134,6 @@ fun HomePlayQueueSection(
             when (displayMode) {
                 HomePlayQueueDisplayMode.M3_MULTI_BROWSE,
                 HomePlayQueueDisplayMode.M3_HERO -> carouselState.animateScrollToItem(activeIndex)
-                HomePlayQueueDisplayMode.LIST -> Unit
                 else -> listState.animateScrollToItem(activeIndex)
             }
         }
@@ -488,40 +441,53 @@ fun HomePlayQueueSection(
                         }
                     }
                 }
+            }
+        }
+    }
+}
 
-                HomePlayQueueDisplayMode.LIST -> {
-                    val pillRows = remember(queue) { buildHomePlayQueuePillRows(queue) }
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(pillsScrollState)
-                            .padding(horizontal = 16.dp),
-                        verticalArrangement = Arrangement.spacedBy(HomePlayQueuePillSpacing),
-                    ) {
-                        pillRows.forEach { row ->
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(HomePlayQueuePillSpacing),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                row.pills.forEach { cell ->
-                                    val isCurrent = if (activeIndex >= 0) {
-                                        cell.queueIndex == activeIndex
-                                    } else {
-                                        cell.song.id == currentSongId
-                                    }
-                                    HomePlayQueuePillCard(
-                                        song = cell.song,
-                                        width = cell.width,
-                                        isCurrentSong = isCurrent,
-                                        isPlaybackPlaying = isCurrent && isPlaybackPlaying,
-                                        onArtworkClick = { onArtworkClick(cell.song, isCurrent) },
-                                        onTextClick = { onTextClick(cell.song) },
-                                        onRemoveClick = { onRemoveSong(cell.song.id) },
-                                    )
-                                }
-                            }
-                        }
-                    }
+@Composable
+private fun QueueCardActionButton(
+    isCurrentSong: Boolean,
+    isPlaybackPlaying: Boolean,
+    colors: ExploreCardColors,
+    shape: androidx.compose.ui.graphics.Shape,
+    size: Dp,
+    iconSize: Dp,
+    activeContainer: Color = colors.accent,
+    activeContent: Color = colors.onAccent,
+    onPlayClick: () -> Unit,
+    onRemoveClick: () -> Unit,
+) {
+    Surface(
+        onClick = if (isCurrentSong) onPlayClick else onRemoveClick,
+        shape = shape,
+        color = if (isCurrentSong) activeContainer else colors.content.copy(alpha = 0.14f),
+        contentColor = if (isCurrentSong) activeContent else colors.content,
+        modifier = Modifier.size(size),
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            when {
+                isCurrentSong && isPlaybackPlaying -> {
+                    PlayingEqIcon(
+                        modifier = Modifier.size(width = 14.dp, height = 12.dp),
+                        color = activeContent,
+                        isPlaying = true,
+                    )
+                }
+                isCurrentSong -> {
+                    Icon(
+                        imageVector = Icons.Rounded.PlayArrow,
+                        contentDescription = stringResource(R.string.cd_play),
+                        modifier = Modifier.size(iconSize),
+                    )
+                }
+                else -> {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = stringResource(R.string.home_play_queue_remove_cd),
+                        modifier = Modifier.size(iconSize * 0.85f),
+                    )
                 }
             }
         }
@@ -693,15 +659,6 @@ private fun HomePlayQueueTintedSquareCard(
                 allowHardware = false,
                 modifier = Modifier.fillMaxSize(),
             )
-            QueueStatusOrRemoveBadge(
-                isCurrentSong = isCurrentSong,
-                isPlaybackPlaying = isPlaybackPlaying,
-                onRemoveClick = onRemoveClick,
-                colors = colors,
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(6.dp),
-            )
         }
         Row(
             modifier = Modifier
@@ -730,29 +687,16 @@ private fun HomePlayQueueTintedSquareCard(
                 )
             }
             Spacer(Modifier.width(6.dp))
-            Box(
-                modifier = Modifier
-                    .size(38.dp)
-                    .clip(CircleShape)
-                    .background(colors.accent)
-                    .clickable(onClick = onArtworkClick),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (isCurrentSong && isPlaybackPlaying) {
-                    PlayingEqIcon(
-                        modifier = Modifier.size(width = 14.dp, height = 12.dp),
-                        color = colors.onAccent,
-                        isPlaying = true,
-                    )
-                } else {
-                    Icon(
-                        imageVector = Icons.Rounded.PlayArrow,
-                        contentDescription = stringResource(R.string.cd_play),
-                        tint = colors.onAccent,
-                        modifier = Modifier.size(22.dp),
-                    )
-                }
-            }
+            QueueCardActionButton(
+                isCurrentSong = isCurrentSong,
+                isPlaybackPlaying = isPlaybackPlaying,
+                colors = colors,
+                shape = CircleShape,
+                size = 38.dp,
+                iconSize = 22.dp,
+                onPlayClick = onArtworkClick,
+                onRemoveClick = onRemoveClick,
+            )
         }
     }
 }
@@ -803,35 +747,6 @@ private fun CarouselItemScope.HomePlayQueueM3MultiBrowseItem(
                 allowHardware = false,
                 modifier = Modifier.fillMaxSize(),
             )
-            Row(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(8.dp)
-                    .graphicsLayer { alpha = revealed() },
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Surface(
-                    onClick = onTextClick,
-                    shape = CircleShape,
-                    color = Color.Black.copy(alpha = 0.62f),
-                    modifier = Modifier.size(28.dp),
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Rounded.MoreVert,
-                            contentDescription = "Song options",
-                            tint = Color.White,
-                            modifier = Modifier.size(16.dp),
-                        )
-                    }
-                }
-                QueueStatusOrRemoveBadge(
-                    isCurrentSong = isCurrentSong,
-                    isPlaybackPlaying = isPlaybackPlaying,
-                    onRemoveClick = onRemoveClick,
-                    colors = colors,
-                )
-            }
         }
         Row(
             modifier = Modifier
@@ -862,29 +777,16 @@ private fun CarouselItemScope.HomePlayQueueM3MultiBrowseItem(
                 )
             }
             Spacer(Modifier.width(8.dp))
-            Box(
-                modifier = Modifier
-                    .size(44.dp)
-                    .clip(CircleShape)
-                    .background(colors.accent)
-                    .clickable(onClick = onArtworkClick),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (isCurrentSong && isPlaybackPlaying) {
-                    PlayingEqIcon(
-                        modifier = Modifier.size(width = 16.dp, height = 14.dp),
-                        color = colors.onAccent,
-                        isPlaying = true,
-                    )
-                } else {
-                    Icon(
-                        imageVector = Icons.Rounded.PlayArrow,
-                        contentDescription = stringResource(R.string.cd_play),
-                        tint = colors.onAccent,
-                        modifier = Modifier.size(24.dp),
-                    )
-                }
-            }
+            QueueCardActionButton(
+                isCurrentSong = isCurrentSong,
+                isPlaybackPlaying = isPlaybackPlaying,
+                colors = colors,
+                shape = CircleShape,
+                size = 44.dp,
+                iconSize = 24.dp,
+                onPlayClick = onArtworkClick,
+                onRemoveClick = onRemoveClick,
+            )
         }
     }
 }
@@ -1031,29 +933,18 @@ private fun HomePlayQueueSplitCard(
                 gradientWidth = 10.dp,
             )
             Spacer(Modifier.weight(1f))
-            Box(
-                modifier = Modifier
-                    .size(36.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(colors.content)
-                    .clickable(onClick = onArtworkClick),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (isCurrentSong && isPlaybackPlaying) {
-                    PlayingEqIcon(
-                        modifier = Modifier.size(width = 14.dp, height = 12.dp),
-                        color = colors.container,
-                        isPlaying = true,
-                    )
-                } else {
-                    Icon(
-                        imageVector = Icons.Rounded.PlayArrow,
-                        contentDescription = stringResource(R.string.cd_play),
-                        tint = colors.container,
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-            }
+            QueueCardActionButton(
+                isCurrentSong = isCurrentSong,
+                isPlaybackPlaying = isPlaybackPlaying,
+                colors = colors,
+                shape = RoundedCornerShape(12.dp),
+                size = 36.dp,
+                iconSize = 20.dp,
+                activeContainer = colors.content,
+                activeContent = colors.container,
+                onPlayClick = onArtworkClick,
+                onRemoveClick = onRemoveClick,
+            )
         }
         Box(
             modifier = Modifier
@@ -1068,15 +959,6 @@ private fun HomePlayQueueSplitCard(
                 targetSize = Size(400, 400),
                 allowHardware = false,
                 modifier = Modifier.fillMaxSize(),
-            )
-            QueueStatusOrRemoveBadge(
-                isCurrentSong = isCurrentSong,
-                isPlaybackPlaying = isPlaybackPlaying,
-                onRemoveClick = onRemoveClick,
-                colors = colors,
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(6.dp),
             )
         }
     }
@@ -1210,113 +1092,6 @@ private fun HomePlayQueueUncontainedCard(
                 role = ScrollingTextRole.CARD,
                 gradientWidth = 10.dp,
             )
-        }
-    }
-}
-
-@Composable
-private fun HomePlayQueuePillCard(
-    song: Song,
-    width: Dp,
-    isCurrentSong: Boolean,
-    isPlaybackPlaying: Boolean,
-    onArtworkClick: () -> Unit,
-    onTextClick: () -> Unit,
-    onRemoveClick: () -> Unit,
-) {
-    val colors = rememberExploreCardColors(song.albumArtUriString)
-    val bgColor = if (isCurrentSong) colors.accent else colors.container
-    val titleColor = if (isCurrentSong) colors.onAccent else colors.content
-    val subColor = if (isCurrentSong) colors.onAccent.copy(alpha = 0.8f) else colors.subContent
-
-    Surface(
-        shape = RoundedCornerShape(29.dp),
-        color = bgColor,
-        modifier = Modifier
-            .width(width)
-            .height(HomePlayQueuePillHeight),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .clickable(onClick = onArtworkClick),
-            ) {
-                SmartImage(
-                    model = song.albumArtUriString,
-                    contentDescription = song.title,
-                    contentScale = ContentScale.Crop,
-                    targetSize = SmartImageCompactListTargetSize,
-                    allowHardware = false,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            }
-            Spacer(Modifier.width(8.dp))
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .clickable(onClick = onTextClick),
-            ) {
-                AutoScrollingText(
-                    text = song.title,
-                    style = MaterialTheme.typography.labelLarge.copy(
-                        fontWeight = FontWeight.Bold,
-                        color = titleColor,
-                    ),
-                    role = ScrollingTextRole.CARD,
-                    gradientWidth = 8.dp,
-                )
-                AutoScrollingText(
-                    text = song.displayArtist,
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        color = subColor,
-                    ),
-                    role = ScrollingTextRole.CARD,
-                    gradientWidth = 8.dp,
-                )
-            }
-            Spacer(Modifier.width(4.dp))
-            if (isCurrentSong) {
-                Box(
-                    modifier = Modifier
-                        .size(28.dp)
-                        .clickable(onClick = onArtworkClick),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (isPlaybackPlaying) {
-                        PlayingEqIcon(
-                            modifier = Modifier.size(width = 14.dp, height = 12.dp),
-                            color = titleColor,
-                            isPlaying = true,
-                        )
-                    } else {
-                        Icon(
-                            imageVector = Icons.Rounded.PlayArrow,
-                            contentDescription = stringResource(R.string.home_play_queue_playing_cd),
-                            tint = titleColor,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
-                }
-            } else {
-                IconButton(
-                    onClick = onRemoveClick,
-                    modifier = Modifier.size(28.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Close,
-                        contentDescription = stringResource(R.string.home_play_queue_remove_cd),
-                        tint = subColor,
-                        modifier = Modifier.size(15.dp),
-                    )
-                }
-            }
         }
     }
 }

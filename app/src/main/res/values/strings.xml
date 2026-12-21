@@ -177,7 +177,7 @@
     <string name="player_audio_output_cast_disconnect">Disconnect</string>
     <string name="player_audio_output_cast_stop">Stop casting</string>
     <string name="player_audio_output_cast_volume">Cast volume</string>
-    <string name="player_audio_output_volume_title">Sound strength</string>
+    <string name="player_audio_output_volume_title">Volume</string>
     <string name="player_audio_output_volume_percent">%1$d%%</string>
     <string name="player_audio_output_casting_to">Casting to %1$s</string>
     <string name="cast_server_channel_name">Cast Media Server</string>

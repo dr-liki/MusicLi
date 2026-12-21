@@ -200,4 +200,55 @@ class VideoCandidateMatchTest {
         assertTrue(hasUhdVideoTag("Track 4K", is4kBadged = false))
         assertTrue(hasLyricOrVisualizerTag("Track (Official Visualizer)"))
     }
+
+    @Test
+    fun tieredPreferenceOrdersUhdofficialThenFullVideoSongThenVideoSongThenFullVideoThenFullSong() {
+        val candidates = listOf(
+            RawVideoResult("id_full_song", "Track - Artist (Full Song)", "T-Series", 202),
+            RawVideoResult("id_full_video", "Track - Artist (Full Video)", "T-Series", 201),
+            RawVideoResult("id_video_song", "Track - Artist Video Song", "T-Series", 200),
+            RawVideoResult("id_full_video_song", "Track - Artist (Full Video Song)", "T-Series", 201),
+            RawVideoResult("id_hd_official", "Track - Artist (Official Video) HD", "T-Series", 203),
+            RawVideoResult("id_lyric", "Track - Artist (Official Lyrical Video)", "T-Series", 200),
+        )
+        val picked = pickBestTieredVideoCandidate(
+            candidates = candidates,
+            expectedDurationMs = 200_000L,
+            titleOf = { it.title },
+            durationSecOf = { it.durationSeconds },
+            is4kBadgedOf = { it.is4kBadged },
+            baseScoreOf = { 100 },
+        )
+        assertEquals("id_hd_official", picked?.videoId)
+
+        val noUhdofficial = candidates.filterNot { it.videoId == "id_hd_official" }
+        assertEquals(
+            "id_full_video_song",
+            pickBestTieredVideoCandidate(
+                candidates = noUhdofficial,
+                expectedDurationMs = 200_000L,
+                titleOf = { it.title },
+                durationSecOf = { it.durationSeconds },
+                is4kBadgedOf = { it.is4kBadged },
+                baseScoreOf = { 100 },
+            )?.videoId
+        )
+
+        val lyricalOnly = listOf(
+            RawVideoResult("id_lyr_loose", "Track (Official Lyrical Video)", "T-Series", 240),
+            RawVideoResult("id_lyr_song", "Track (Lyrical Song)", "T-Series", 202),
+            RawVideoResult("id_lyr_strict", "Track (Full Lyrical Song)", "T-Series", 204),
+        )
+        assertEquals(
+            "id_lyr_strict",
+            pickBestTieredVideoCandidate(
+                candidates = lyricalOnly,
+                expectedDurationMs = 200_000L,
+                titleOf = { it.title },
+                durationSecOf = { it.durationSeconds },
+                is4kBadgedOf = { it.is4kBadged },
+                baseScoreOf = { 100 },
+            )?.videoId
+        )
+    }
 }

@@ -184,13 +184,6 @@ internal fun AudioOutputBottomSheet(
                 onSelectOutput = viewModel::selectOutput
             )
 
-            if (!isRemotePlaybackActive) {
-                SoundStrengthSliderCard(
-                    volumeRatio = deviceVolume,
-                    onVolumeChange = viewModel::setDeviceVolume
-                )
-            }
-
             if (chromecastEnabled) {
                 CastSpeakersSection(
                     routes = castRoutes.filter { !it.isDefault },

@@ -31,8 +31,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.OndemandVideo
-import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Lyrics
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -74,7 +74,7 @@ fun ExpressivePlayerControls(
     showVideoButton: Boolean,
     isVideoActive: Boolean,
     onVideoClick: () -> Unit,
-    onAddToPlaylistClick: () -> Unit,
+    onMoreClick: () -> Unit,
     playPauseContainer: Color,
     playPauseContent: Color,
     skipContainer: Color,
@@ -257,15 +257,15 @@ fun ExpressivePlayerControls(
                         .background(toolbarContainer)
                         .clickable {
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onAddToPlaylistClick()
+                            onMoreClick()
                         },
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Add,
-                        contentDescription = stringResource(R.string.cd_add_to_playlist),
+                        imageVector = Icons.Rounded.MoreVert,
+                        contentDescription = stringResource(R.string.cd_more_options),
                         tint = segmentInactiveContent,
-                        modifier = Modifier.size(26.dp),
+                        modifier = Modifier.size(24.dp),
                     )
                 }
             }

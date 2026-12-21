@@ -1192,7 +1192,6 @@ fun SettingsCategoryScreen(
                                             HomePlayQueueDisplayMode.PICK_CARDS.storageKey to stringResource(R.string.home_play_queue_style_pick_cards),
                                             HomePlayQueueDisplayMode.CARD_CLASSIC.storageKey to stringResource(R.string.home_play_queue_style_card_classic),
                                             HomePlayQueueDisplayMode.UNCONTAINED.storageKey to stringResource(R.string.home_play_queue_style_uncontained),
-                                            HomePlayQueueDisplayMode.LIST.storageKey to stringResource(R.string.home_play_queue_style_list),
                                         ),
                                         selectedKey = uiState.homePlayQueueDisplayMode.storageKey,
                                         onSelectionChanged = { key ->

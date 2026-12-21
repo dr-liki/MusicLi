@@ -298,7 +298,6 @@
     <string name="home_play_queue_style_pick_cards">Split Cards</string>
     <string name="home_play_queue_style_card_classic">Auto Carousel</string>
     <string name="home_play_queue_style_uncontained">Uncontained</string>
-    <string name="home_play_queue_style_list">3-Row Pills</string>
     <string name="setcat_default_video_quality_label">Default video quality</string>
     <string name="setcat_default_video_quality_desc">Preferred resolution for Synced Music Video (falls back to Auto per song if unavailable)</string>
     <string name="video_quality_auto">Auto</string>

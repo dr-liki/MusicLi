@@ -203,6 +203,8 @@ internal fun ExpressiveFullPlayerLayout(state: NowPlayingAlternateLayoutState) {
                 isPortraitFullBleedVideo = state.isPortraitFullBleedVideo,
                 enterPip = state.enterPip,
                 centerSubtitle = false,
+                showVideoButton = false,
+                showMoreButton = false,
                 onCollapse = state.onCollapse,
                 onQueuePillClick = state.onOpenSavedQueues,
                 onVideoClick = state.onVideoClick,
@@ -242,6 +244,7 @@ internal fun ExpressiveFullPlayerLayout(state: NowPlayingAlternateLayoutState) {
                         compact = true,
                         expansionFractionProvider = state.expansionFractionProvider,
                         onArtistClick = state.onArtistClick,
+                        onBookmarkClick = state.onBookmarkClick,
                         onFavoriteToggle = state.onFavoriteToggle,
                     )
                     state.playerProgressSection()
@@ -259,7 +262,7 @@ internal fun ExpressiveFullPlayerLayout(state: NowPlayingAlternateLayoutState) {
                         showVideoButton = state.syncedVideoEnabled,
                         isVideoActive = state.isSyncedVideoActive,
                         onVideoClick = state.onVideoClick,
-                        onAddToPlaylistClick = state.onAddToPlaylistClick,
+                        onMoreClick = state.onSongInfoClick,
                         playPauseContainer = if (state.isPortraitFullBleedVideo) {
                             Color.White.copy(alpha = 0.24f)
                         } else {
@@ -305,6 +308,7 @@ internal fun ExpressiveFullPlayerLayout(state: NowPlayingAlternateLayoutState) {
                 compact = false,
                 expansionFractionProvider = state.expansionFractionProvider,
                 onArtistClick = state.onArtistClick,
+                onBookmarkClick = state.onBookmarkClick,
                 onFavoriteToggle = state.onFavoriteToggle,
             )
             Spacer(Modifier.height(6.dp))
@@ -324,7 +328,7 @@ internal fun ExpressiveFullPlayerLayout(state: NowPlayingAlternateLayoutState) {
                 showVideoButton = state.syncedVideoEnabled,
                 isVideoActive = state.isSyncedVideoActive,
                 onVideoClick = state.onVideoClick,
-                onAddToPlaylistClick = state.onAddToPlaylistClick,
+                onMoreClick = state.onSongInfoClick,
                 playPauseContainer = if (state.isPortraitFullBleedVideo) {
                     Color.White.copy(alpha = 0.24f)
                 } else {
@@ -347,45 +351,6 @@ internal fun ExpressiveFullPlayerLayout(state: NowPlayingAlternateLayoutState) {
                 },
                 isBlurActive = true,
             )
-            Spacer(Modifier.height(4.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Surface(
-                    shape = CircleShape,
-                    color = onContainer.copy(alpha = 0.1f),
-                    contentColor = onContainer,
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .combinedClickable(
-                            onClick = state.onShowQueue,
-                            onLongClick = state.onOpenSavedQueues
-                        )
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Icon(
-                            painter = painterResource(R.drawable.rounded_queue_music_24),
-                            contentDescription = stringResource(R.string.presentation_batch_g_player_cd_queue),
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Text(
-                            text = state.queueName.ifBlank {
-                                stringResource(R.string.player_studio_play_queue_fallback)
-                            },
-                            style = MaterialTheme.typography.labelMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.widthIn(max = 220.dp)
-                        )
-                    }
-                }
-            }
         }
     }
 }
@@ -422,6 +387,8 @@ internal fun KineticFullPlayerLayout(state: NowPlayingAlternateLayoutState) {
                 isPortraitFullBleedVideo = state.isPortraitFullBleedVideo,
                 enterPip = state.enterPip,
                 centerSubtitle = true,
+                showVideoButton = false,
+                showMoreButton = true,
                 onCollapse = state.onCollapse,
                 onQueuePillClick = state.onOpenSavedQueues,
                 onVideoClick = state.onVideoClick,
@@ -461,6 +428,7 @@ internal fun KineticFullPlayerLayout(state: NowPlayingAlternateLayoutState) {
                         compact = true,
                         expansionFractionProvider = state.expansionFractionProvider,
                         onArtistClick = state.onArtistClick,
+                        onBookmarkClick = state.onBookmarkClick,
                         onFavoriteToggle = state.onFavoriteToggle,
                     )
                     state.playerProgressSection()
@@ -518,6 +486,7 @@ internal fun KineticFullPlayerLayout(state: NowPlayingAlternateLayoutState) {
                 compact = false,
                 expansionFractionProvider = state.expansionFractionProvider,
                 onArtistClick = state.onArtistClick,
+                onBookmarkClick = state.onBookmarkClick,
                 onFavoriteToggle = state.onFavoriteToggle,
             )
             Spacer(Modifier.height(8.dp))
@@ -554,17 +523,36 @@ internal fun KineticFullPlayerLayout(state: NowPlayingAlternateLayoutState) {
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun StudioDockFullPlayerLayout(state: NowPlayingAlternateLayoutState) {
-    val scheme = LocalMaterialTheme.current
     val isPlaying = state.isPlayingProvider()
     val isFavorite = state.isFavoriteProvider()
     val songInfoFallback = stringResource(R.string.player_studio_song_info_chip)
 
-    Box(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .padding(state.paddingValues)
             .graphicsLayer { alpha = state.expansionFractionProvider().coerceIn(0f, 1f) }
     ) {
+        val availableHeight = maxHeight
+        val isCompactVertical = availableHeight < 680.dp
+        val transportHeight = if (state.isPortraitFullBleedVideo) {
+            64.dp
+        } else {
+            (availableHeight * 0.086f).coerceIn(50.dp, 62.dp)
+        }
+        val dockHeight = if (state.isPortraitFullBleedVideo) {
+            54.dp
+        } else {
+            (availableHeight * 0.072f).coerceIn(46.dp, 52.dp)
+        }
+        val sectionGap = if (state.isPortraitFullBleedVideo) {
+            8.dp
+        } else if (isCompactVertical) {
+            6.dp
+        } else {
+            10.dp
+        }
+
         if (state.isLandscape) {
             Row(
                 modifier = Modifier
@@ -587,6 +575,12 @@ internal fun StudioDockFullPlayerLayout(state: NowPlayingAlternateLayoutState) {
                         .fillMaxHeight(),
                     verticalArrangement = Arrangement.SpaceBetween
                 ) {
+                    StudioPortraitVideoMiniControls(
+                        visible = state.isPortraitFullBleedVideo && state.showPortraitTopControls,
+                        enterPip = state.enterPip,
+                        onExitPortraitVideo = state.onExitPortraitVideo,
+                        modifier = Modifier.align(Alignment.End)
+                    )
                     state.miniLyricsSection()
                     StudioMetadataAndMediaRow(state = state, compact = true)
                     CompositionLocalProvider(LocalFallbackAudioMetaLabel provides songInfoFallback) {
@@ -594,8 +588,11 @@ internal fun StudioDockFullPlayerLayout(state: NowPlayingAlternateLayoutState) {
                     }
                     StudioExpandableQueueButton(
                         queueName = state.queueName,
+                        queueSourceType = state.currentQueueSourceType,
+                        isQueueLocked = state.currentQueueIsLocked,
                         onShowQueue = state.onShowQueue,
                         onLongClickSavedQueues = state.onOpenSavedQueues,
+                        modifier = Modifier.align(Alignment.CenterHorizontally),
                     )
                     StudioTransportRow(
                         isPlaying = isPlaying,
@@ -611,6 +608,7 @@ internal fun StudioDockFullPlayerLayout(state: NowPlayingAlternateLayoutState) {
                         isShuffleEnabled = state.isShuffleEnabled,
                         repeatMode = state.repeatMode,
                         isPortraitVideo = state.isPortraitFullBleedVideo,
+                        height = 50.dp,
                         onShuffleToggle = state.onShuffleToggle,
                         onRepeatToggle = state.onRepeatToggle,
                         onBookmarkClick = state.onBookmarkClick,
@@ -624,9 +622,10 @@ internal fun StudioDockFullPlayerLayout(state: NowPlayingAlternateLayoutState) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(horizontal = 20.dp)
-                    .padding(top = 6.dp, bottom = 14.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
+                    .padding(horizontal = if (state.isPortraitFullBleedVideo) 20.dp else 24.dp)
+                    .padding(top = 4.dp, bottom = 10.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = if (state.isPortraitFullBleedVideo) Arrangement.Bottom else Arrangement.SpaceBetween
             ) {
                 // Clean top edge: no drag pill and no heavy top bar.
                 Box(
@@ -639,90 +638,104 @@ internal fun StudioDockFullPlayerLayout(state: NowPlayingAlternateLayoutState) {
                         if (state.isPortraitFullBleedVideo) Modifier.fillMaxSize() else Modifier
                     )
                 }
-                Spacer(Modifier.height(8.dp))
-                state.miniLyricsSection()
-                Spacer(Modifier.height(8.dp))
-                StudioMetadataAndMediaRow(state = state, compact = false)
-                Spacer(Modifier.height(4.dp))
-                CompositionLocalProvider(LocalFallbackAudioMetaLabel provides songInfoFallback) {
-                    state.playerProgressSection()
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(sectionGap)
+                ) {
+                    StudioPortraitVideoMiniControls(
+                        visible = state.isPortraitFullBleedVideo && state.showPortraitTopControls,
+                        enterPip = state.enterPip,
+                        onExitPortraitVideo = state.onExitPortraitVideo,
+                        modifier = Modifier.align(Alignment.End)
+                    )
+                    state.miniLyricsSection()
+                    StudioMetadataAndMediaRow(state = state, compact = isCompactVertical)
+                    CompositionLocalProvider(LocalFallbackAudioMetaLabel provides songInfoFallback) {
+                        state.playerProgressSection()
+                    }
+                    StudioExpandableQueueButton(
+                        queueName = state.queueName,
+                        queueSourceType = state.currentQueueSourceType,
+                        isQueueLocked = state.currentQueueIsLocked,
+                        onShowQueue = state.onShowQueue,
+                        onLongClickSavedQueues = state.onOpenSavedQueues,
+                    )
+                    StudioTransportRow(
+                        isPlaying = isPlaying,
+                        isBuffering = state.isBuffering,
+                        isPortraitVideo = state.isPortraitFullBleedVideo,
+                        onPrevious = state.onPrevious,
+                        onPlayPause = state.onPlayPause,
+                        onNext = state.onNext,
+                        height = transportHeight,
+                    )
+                    StudioBottomDockRow(
+                        isFavorite = isFavorite,
+                        isShuffleEnabled = state.isShuffleEnabled,
+                        repeatMode = state.repeatMode,
+                        isPortraitVideo = state.isPortraitFullBleedVideo,
+                        height = dockHeight,
+                        onShuffleToggle = state.onShuffleToggle,
+                        onRepeatToggle = state.onRepeatToggle,
+                        onBookmarkClick = state.onBookmarkClick,
+                        onFavoriteToggle = state.onFavoriteToggle,
+                        onPlayOnClick = state.onPlayOnClick,
+                        onMoreClick = state.onSongInfoClick,
+                    )
                 }
-                Spacer(Modifier.height(6.dp))
-                StudioExpandableQueueButton(
-                    queueName = state.queueName,
-                    onShowQueue = state.onShowQueue,
-                    onLongClickSavedQueues = state.onOpenSavedQueues,
-                )
-                Spacer(Modifier.height(10.dp))
-                StudioTransportRow(
-                    isPlaying = isPlaying,
-                    isBuffering = state.isBuffering,
-                    isPortraitVideo = state.isPortraitFullBleedVideo,
-                    onPrevious = state.onPrevious,
-                    onPlayPause = state.onPlayPause,
-                    onNext = state.onNext,
-                    height = 64.dp,
-                )
-                Spacer(Modifier.height(12.dp))
-                StudioBottomDockRow(
-                    isFavorite = isFavorite,
-                    isShuffleEnabled = state.isShuffleEnabled,
-                    repeatMode = state.repeatMode,
-                    isPortraitVideo = state.isPortraitFullBleedVideo,
-                    onShuffleToggle = state.onShuffleToggle,
-                    onRepeatToggle = state.onRepeatToggle,
-                    onBookmarkClick = state.onBookmarkClick,
-                    onFavoriteToggle = state.onFavoriteToggle,
-                    onPlayOnClick = state.onPlayOnClick,
-                    onMoreClick = state.onSongInfoClick,
-                )
             }
         }
+    }
+}
 
-        // Auto-hiding 9:16 portrait video top utility controls (2s tap reveal)
-        AnimatedVisibility(
-            visible = state.isPortraitFullBleedVideo && state.showPortraitTopControls,
-            enter = fadeIn(tween(220)) + slideInVertically(initialOffsetY = { -it / 2 }),
-            exit = fadeOut(tween(180)) + slideOutVertically(targetOffsetY = { -it / 2 }),
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(horizontal = 16.dp, vertical = 10.dp)
+@Composable
+private fun StudioPortraitVideoMiniControls(
+    visible: Boolean,
+    enterPip: (() -> Unit)?,
+    onExitPortraitVideo: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(tween(220)),
+        exit = fadeOut(tween(180)),
+        modifier = modifier
+    ) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                if (state.enterPip != null) {
-                    Surface(
-                        onClick = state.enterPip,
-                        shape = CircleShape,
-                        color = Color.Black.copy(alpha = 0.28f),
-                        contentColor = Color.White,
-                        modifier = Modifier.size(38.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Filled.PictureInPictureAlt,
-                                contentDescription = stringResource(R.string.cd_pip_mode),
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    }
-                }
+            if (enterPip != null) {
                 Surface(
-                    onClick = state.onExitPortraitVideo,
+                    onClick = enterPip,
                     shape = CircleShape,
                     color = Color.Black.copy(alpha = 0.28f),
                     contentColor = Color.White,
-                    modifier = Modifier.size(38.dp)
+                    modifier = Modifier.size(36.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
-                            imageVector = Icons.Rounded.FullscreenExit,
-                            contentDescription = stringResource(R.string.cd_exit_portrait_video),
-                            modifier = Modifier.size(20.dp)
+                            imageVector = Icons.Filled.PictureInPictureAlt,
+                            contentDescription = stringResource(R.string.cd_pip_mode),
+                            modifier = Modifier.size(17.dp)
                         )
                     }
+                }
+            }
+            Surface(
+                onClick = onExitPortraitVideo,
+                shape = CircleShape,
+                color = Color.Black.copy(alpha = 0.28f),
+                contentColor = Color.White,
+                modifier = Modifier.size(36.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Rounded.FullscreenExit,
+                        contentDescription = stringResource(R.string.cd_exit_portrait_video),
+                        modifier = Modifier.size(19.dp)
+                    )
                 }
             }
         }
@@ -739,6 +752,8 @@ private fun AlternatePlayerHeader(
     isPortraitFullBleedVideo: Boolean,
     enterPip: (() -> Unit)?,
     centerSubtitle: Boolean,
+    showVideoButton: Boolean = true,
+    showMoreButton: Boolean = true,
     onCollapse: () -> Unit,
     onQueuePillClick: () -> Unit,
     onVideoClick: () -> Unit,
@@ -852,7 +867,7 @@ private fun AlternatePlayerHeader(
                         )
                     }
                 }
-            } else if (syncedVideoEnabled) {
+            } else if (showVideoButton && syncedVideoEnabled) {
                 Surface(
                     onClick = onVideoClick,
                     shape = CircleShape,
@@ -869,13 +884,15 @@ private fun AlternatePlayerHeader(
                     }
                 }
             }
-            IconButton(onClick = onMoreClick, modifier = Modifier.size(40.dp)) {
-                Icon(
-                    imageVector = Icons.Rounded.MoreVert,
-                    contentDescription = stringResource(R.string.cd_more_options),
-                    tint = tint,
-                    modifier = Modifier.size(22.dp)
-                )
+            if (showMoreButton) {
+                IconButton(onClick = onMoreClick, modifier = Modifier.size(40.dp)) {
+                    Icon(
+                        imageVector = Icons.Rounded.MoreVert,
+                        contentDescription = stringResource(R.string.cd_more_options),
+                        tint = tint,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
             }
         }
     }
@@ -889,6 +906,7 @@ private fun AlternateMetadataRow(
     compact: Boolean,
     expansionFractionProvider: () -> Float,
     onArtistClick: () -> Unit,
+    onBookmarkClick: () -> Unit,
     onFavoriteToggle: () -> Unit,
 ) {
     val scheme = LocalMaterialTheme.current
@@ -927,7 +945,23 @@ private fun AlternateMetadataRow(
                 )
             }
         }
-        Spacer(Modifier.width(12.dp))
+        Spacer(Modifier.width(10.dp))
+        Surface(
+            onClick = onBookmarkClick,
+            shape = CircleShape,
+            color = onContainer.copy(alpha = 0.12f),
+            contentColor = onContainer,
+            modifier = Modifier.size(40.dp)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = Icons.Rounded.Bookmark,
+                    contentDescription = stringResource(R.string.cd_add_bookmark),
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        }
+        Spacer(Modifier.width(8.dp))
         Surface(
             onClick = onFavoriteToggle,
             shape = CircleShape,
@@ -1032,6 +1066,7 @@ private fun KineticTitleRow(
     compact: Boolean,
     expansionFractionProvider: () -> Float,
     onArtistClick: () -> Unit,
+    onBookmarkClick: () -> Unit,
     onFavoriteToggle: () -> Unit,
 ) {
     val scheme = LocalMaterialTheme.current
@@ -1070,7 +1105,23 @@ private fun KineticTitleRow(
                 )
             }
         }
-        Spacer(Modifier.width(12.dp))
+        Spacer(Modifier.width(10.dp))
+        Surface(
+            onClick = onBookmarkClick,
+            shape = CircleShape,
+            color = scheme.secondaryContainer,
+            contentColor = scheme.onSecondaryContainer,
+            modifier = Modifier.size(if (compact) 40.dp else 44.dp)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = Icons.Rounded.Bookmark,
+                    contentDescription = stringResource(R.string.cd_add_bookmark),
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        }
+        Spacer(Modifier.width(8.dp))
         val likeContainer by animateColorAsState(
             if (isFavorite) scheme.primary else scheme.secondaryContainer,
             label = "kineticLikeBg"
@@ -1409,53 +1460,59 @@ private fun StudioMetadataAndMediaRow(
 @Composable
 private fun StudioExpandableQueueButton(
     queueName: String,
+    queueSourceType: QueueSourceType,
+    isQueueLocked: Boolean,
     onShowQueue: () -> Unit,
     onLongClickSavedQueues: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val scheme = LocalMaterialTheme.current
     val onContainer = scheme.onPrimaryContainer
     val label = queueName.ifBlank { stringResource(R.string.player_studio_play_queue_fallback) }
-        .uppercase()
 
     Surface(
-        shape = RoundedCornerShape(14.dp),
+        shape = CircleShape,
         color = onContainer.copy(alpha = 0.12f),
         contentColor = onContainer,
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(36.dp)
-            .clip(RoundedCornerShape(14.dp))
+        modifier = modifier
+            .widthIn(max = 220.dp)
+            .clip(CircleShape)
             .combinedClickable(
                 onClick = onShowQueue,
                 onLongClick = onLongClickSavedQueues
             )
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 14.dp),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
             Icon(
-                painter = painterResource(R.drawable.rounded_queue_music_24),
+                imageVector = queueSourceType.sourceIcon(),
                 contentDescription = null,
-                modifier = Modifier.size(18.dp)
+                modifier = Modifier.size(14.dp)
             )
+            if (isQueueLocked) {
+                Icon(
+                    imageVector = Icons.Rounded.Lock,
+                    contentDescription = stringResource(R.string.cd_queue_locked),
+                    tint = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.size(12.dp)
+                )
+            }
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelMedium.copy(
-                    fontWeight = FontWeight.SemiBold,
-                    letterSpacing = 0.8.sp
+                    fontWeight = FontWeight.Medium
                 ),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(horizontal = 8.dp)
+                modifier = Modifier.weight(1f, fill = false)
             )
             Icon(
                 imageVector = Icons.Rounded.KeyboardArrowDown,
                 contentDescription = stringResource(R.string.presentation_batch_g_player_cd_queue),
-                modifier = Modifier.size(20.dp)
+                modifier = Modifier.size(16.dp)
             )
         }
     }
@@ -1553,6 +1610,7 @@ private fun StudioBottomDockRow(
     isShuffleEnabled: Boolean,
     repeatMode: Int,
     isPortraitVideo: Boolean,
+    height: Dp = 54.dp,
     onShuffleToggle: () -> Unit,
     onRepeatToggle: () -> Unit,
     onBookmarkClick: () -> Unit,
@@ -1581,7 +1639,7 @@ private fun StudioBottomDockRow(
             contentColor = onContainer,
             modifier = Modifier
                 .weight(1f)
-                .height(54.dp)
+                .height(height)
         ) {
             Row(
                 modifier = Modifier
@@ -1646,7 +1704,7 @@ private fun StudioBottomDockRow(
             shape = CircleShape,
             color = capsuleBg,
             contentColor = onContainer,
-            modifier = Modifier.size(54.dp)
+            modifier = Modifier.size(height)
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(
