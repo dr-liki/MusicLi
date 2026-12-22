@@ -85,10 +85,12 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.MotionPhotosOn
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.RoundedCorner
 import androidx.compose.material.icons.rounded.Restore
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -423,6 +425,8 @@ fun SetupScreen(
                         onExternalArtistImagesChanged = setupViewModel::setExternalArtistImagesEnabled,
                         onSyncedVideoChanged = setupViewModel::setSyncedVideoEnabled,
                         onExploreChanged = setupViewModel::setExploreEnabled,
+                        onOnlineTagSearchChanged = setupViewModel::setOnlineTagSearchEnabled,
+                        onAnimatedArtworkChanged = setupViewModel::setAnimatedArtworkEnabled,
                     )
                     SetupPage.Finish -> FinishPage()
                     SetupPage.LibraryLayout -> LibraryLayoutPage(
@@ -1323,6 +1327,8 @@ fun ExternalServicesPage(
     onExternalArtistImagesChanged: (Boolean) -> Unit,
     onSyncedVideoChanged: (Boolean) -> Unit,
     onExploreChanged: (Boolean) -> Unit,
+    onOnlineTagSearchChanged: (Boolean) -> Unit,
+    onAnimatedArtworkChanged: (Boolean) -> Unit,
 ) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -1384,6 +1390,20 @@ fun ExternalServicesPage(
                 checked = uiState.exploreEnabled,
                 onCheckedChange = onExploreChanged,
                 icon = { Icon(painterResource(R.drawable.rounded_explore_24), null) }
+            )
+            ExternalServiceToggleCard(
+                title = stringResource(R.string.setup_external_online_tags_title),
+                description = stringResource(R.string.setup_external_online_tags_description),
+                checked = uiState.onlineTagSearchEnabled,
+                onCheckedChange = onOnlineTagSearchChanged,
+                icon = { Icon(Icons.Rounded.Search, null) }
+            )
+            ExternalServiceToggleCard(
+                title = stringResource(R.string.setup_external_animated_artwork_title),
+                description = stringResource(R.string.setup_external_animated_artwork_description),
+                checked = uiState.animatedArtworkEnabled,
+                onCheckedChange = onAnimatedArtworkChanged,
+                icon = { Icon(Icons.Rounded.MotionPhotosOn, null) }
             )
 
             Text(

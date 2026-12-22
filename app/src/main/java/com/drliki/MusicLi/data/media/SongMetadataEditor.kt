@@ -206,7 +206,8 @@ class SongMetadataEditor(
         album: String,
         genre: String?,
         trackNumber: Int,
-        discNumber: Int?
+        discNumber: Int?,
+        yearUpdate: MetadataValueUpdate<Int> = MetadataValueUpdate.Keep
     ) {
         val existingArtists = musicDao.getAllArtistsListRaw()
         val existingByNormalizedName =
@@ -278,7 +279,12 @@ class SongMetadataEditor(
             trackNumber = trackNumber,
             discNumber = discNumber,
             artistsToEnsure = artistsToEnsure,
-            crossRefs = crossRefs
+            crossRefs = crossRefs,
+            updateYear = yearUpdate !is MetadataValueUpdate.Keep,
+            year = when (yearUpdate) {
+                is MetadataValueUpdate.Set -> yearUpdate.value
+                MetadataValueUpdate.Clear, MetadataValueUpdate.Keep -> 0
+            }
         )
     }
 
@@ -473,6 +479,7 @@ class SongMetadataEditor(
                             newDiscNumber = newDiscNumber,
                             replayGainTrackUpdate = replayGainTrackUpdate,
                             replayGainAlbumUpdate = replayGainAlbumUpdate,
+                            customMetadataChanges = customMetadataChanges,
                             coverArtUpdate = coverArtUpdate
                         )
                         if (!tagLibSuccess) {
@@ -562,7 +569,8 @@ class SongMetadataEditor(
                 album = newAlbum,
                 genre = normalizedGenre,
                 trackNumber = newTrackNumber,
-                discNumber = newDiscNumber
+                discNumber = newDiscNumber,
+                yearUpdate = customMetadataChanges.year
             )
 
             coverArtUpdate?.let {
@@ -1039,6 +1047,7 @@ class SongMetadataEditor(
         newDiscNumber: Int?,
         replayGainTrackUpdate: ReplayGainUpdate = ReplayGainUpdate.Keep,
         replayGainAlbumUpdate: ReplayGainUpdate = ReplayGainUpdate.Keep,
+        customMetadataChanges: CustomMetadataChanges = CustomMetadataChanges(),
         coverArtUpdate: CoverArtUpdate? = null
     ): Boolean {
         when (val flacResult = isProblematicFlacFile(filePath)) {
@@ -1082,6 +1091,16 @@ class SongMetadataEditor(
                     propertyMap["DISCNUMBER"] = arrayOf(newDiscNumber.toString())
                 } else {
                     propertyMap.remove("DISCNUMBER")
+                }
+                when (val yearUpdate = customMetadataChanges.year) {
+                    MetadataValueUpdate.Keep -> Unit
+                    MetadataValueUpdate.Clear -> {
+                        propertyMap.remove("DATE")
+                        propertyMap.remove("YEAR")
+                    }
+                    is MetadataValueUpdate.Set<*> -> {
+                        propertyMap["DATE"] = arrayOf(yearUpdate.value.toString())
+                    }
                 }
                 propertyMap.applyReplayGainUpdate(REPLAYGAIN_TRACK_GAIN_KEY, replayGainTrackUpdate)
                 propertyMap.applyReplayGainUpdate(REPLAYGAIN_ALBUM_GAIN_KEY, replayGainAlbumUpdate)
@@ -1197,6 +1216,11 @@ class SongMetadataEditor(
                 tag.setField(FieldKey.DISC_NO, newDiscNumber.toString())
             } else {
                 tag.deleteField(FieldKey.DISC_NO)
+            }
+            when (val yearUpdate = customMetadataChanges.year) {
+                MetadataValueUpdate.Keep -> Unit
+                MetadataValueUpdate.Clear -> tag.deleteField(FieldKey.YEAR)
+                is MetadataValueUpdate.Set -> tag.setField(FieldKey.YEAR, yearUpdate.value.toString())
             }
             tag.applyReplayGainUpdate(REPLAYGAIN_TRACK_GAIN_KEY, replayGainTrackUpdate)
             tag.applyReplayGainUpdate(REPLAYGAIN_ALBUM_GAIN_KEY, replayGainAlbumUpdate)

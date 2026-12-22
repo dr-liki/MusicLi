@@ -836,25 +836,6 @@ fun SongInfoBottomSheet(
                                             }
                                         }
 
-                                        if (!isExploreStream) {
-                                            item {
-                                                FilledTonalButton(
-                                                    modifier = Modifier
-                                                        .fillMaxWidth()
-                                                        .heightIn(min = 66.dp),
-                                                    shape = CircleShape,
-                                                    onClick = { songInfoViewModel.searchMusicBrainz(song) }
-                                                ) {
-                                                    Icon(
-                                                        Icons.Rounded.TravelExplore,
-                                                        contentDescription = stringResource(R.string.musicbrainz_lookup)
-                                                    )
-                                                    Spacer(Modifier.width(10.dp))
-                                                    Text(stringResource(R.string.musicbrainz_lookup))
-                                                }
-                                            }
-                                        }
-
                                         item {
                                             Spacer(Modifier.height(80.dp))
                                         }
@@ -1065,100 +1046,6 @@ fun SongInfoBottomSheet(
             showEditSheet = false
         },
     )
-
-    when (val state = musicBrainzState) {
-        SongInfoBottomSheetViewModel.MusicBrainzUiState.Idle,
-        SongInfoBottomSheetViewModel.MusicBrainzUiState.Applied -> Unit
-
-        SongInfoBottomSheetViewModel.MusicBrainzUiState.Loading -> {
-            MusicLiDialog(
-                onDismissRequest = {},
-                title = stringResource(R.string.musicbrainz_lookup)
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    LoadingIndicator(modifier = Modifier.size(28.dp))
-                    Text(
-                        text = stringResource(R.string.musicbrainz_searching),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-        }
-
-        is SongInfoBottomSheetViewModel.MusicBrainzUiState.Error -> {
-            MusicLiDialog(
-                onDismissRequest = songInfoViewModel::dismissMusicBrainz,
-                isDestructive = true,
-                title = stringResource(R.string.musicbrainz_lookup_failed),
-                confirmText = stringResource(R.string.cloud_download_retry),
-                onConfirm = { songInfoViewModel.searchMusicBrainz(song) },
-                dismissText = stringResource(R.string.cancel),
-                onDismiss = songInfoViewModel::dismissMusicBrainz
-            ) {
-                Text(
-                    text = state.message,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-
-        is SongInfoBottomSheetViewModel.MusicBrainzUiState.Results -> {
-            MusicLiDialog(
-                onDismissRequest = songInfoViewModel::dismissMusicBrainz,
-                title = stringResource(R.string.musicbrainz_choose_match),
-                scrollable = false,
-                dismissText = stringResource(R.string.cancel),
-                onDismiss = songInfoViewModel::dismissMusicBrainz
-            ) {
-                if (state.matches.isEmpty()) {
-                    Text(
-                        text = stringResource(R.string.musicbrainz_no_results),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                } else {
-                    LazyColumn(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        items(state.matches, key = { it.recordingId + (it.releaseId ?: "") }) { match ->
-                            Surface(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable {
-                                        songInfoViewModel.applyMusicBrainzMatch(song, match)
-                                    },
-                                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                                shape = RoundedCornerShape(16.dp)
-                            ) {
-                                Column(Modifier.padding(14.dp)) {
-                                    Text(match.title, fontWeight = FontWeight.Bold)
-                                    Text(
-                                        listOfNotNull(
-                                            match.artist.takeIf { it.isNotBlank() },
-                                            match.album.takeIf { it.isNotBlank() },
-                                            match.year.takeIf { it > 0 }?.toString()
-                                        ).joinToString(" · "),
-                                        style = MaterialTheme.typography.bodyMedium
-                                    )
-                                    Text(
-                                        stringResource(R.string.musicbrainz_match_score, match.score),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.primary
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
 
     val artistPickerSheetState = rememberModalSheetState(skipPartiallyExpanded = true)
     if (showArtistPicker && resolvedArtists.isNotEmpty()) {

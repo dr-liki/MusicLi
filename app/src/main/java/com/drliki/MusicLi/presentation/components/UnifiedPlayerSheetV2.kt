@@ -105,6 +105,8 @@ import com.drliki.MusicLi.presentation.viewmodel.PlayerViewModel
 import com.drliki.MusicLi.presentation.viewmodel.StablePlayerState
 import com.drliki.MusicLi.ui.theme.LocalPixelPlayerAmoledTheme
 import com.drliki.MusicLi.presentation.components.player.FullPlayerAtmosphereBackground
+import com.drliki.MusicLi.presentation.canvas.FluidArtworkBackground
+import com.drliki.MusicLi.presentation.viewmodel.CanvasArtworkViewModel
 import com.drliki.MusicLi.ui.theme.LocalPixelPlayerDarkTheme
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -818,6 +820,8 @@ fun UnifiedPlayerSheetV2(
                             }
                     ) {
                         val artModel = infrequentPlayerState.currentSong?.albumArtUriString
+                        val canvasBackdropVm: CanvasArtworkViewModel = hiltViewModel()
+                        val fluidBackdropEnabled by canvasBackdropVm.fluidArtworkBackgroundEnabled.collectAsStateWithLifecycle()
                         if (isPortraitVideoBackdropActive) {
                             SyncedBackgroundVideoLayer(
                                 viewModel = syncedVideoViewModel,
@@ -826,6 +830,17 @@ fun UnifiedPlayerSheetV2(
                                 effectivePlaybackSpeed = effectivePlaybackSpeed,
                                 isRemotePlaybackActive = isRemotePlaybackActive,
                                 fallbackArtworkUri = artModel,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .graphicsLayer {
+                                        alpha = playerContentExpansionFraction.value.coerceIn(0f, 1f)
+                                    }
+                            )
+                        } else if (fluidBackdropEnabled && !artModel.isNullOrBlank()) {
+                            FluidArtworkBackground(
+                                artworkUri = artModel,
+                                isPlaying = infrequentPlayerState.isPlaying && currentSheetContentState == PlayerSheetState.EXPANDED,
+                                fallbackColor = albumColorScheme.primaryContainer,
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .graphicsLayer {

@@ -1,0 +1,384 @@
+package com.drliki.MusicLi.data.metadata
+
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import com.drliki.MusicLi.data.explore.JioSaavnApiClient
+import com.drliki.MusicLi.data.explore.SaavnSongDto
+import com.drliki.MusicLi.data.explore.decodeSaavnHtml
+import com.drliki.MusicLi.data.media.CoverArtUpdate
+import com.drliki.MusicLi.data.musicbrainz.MusicBrainzApiService
+import com.drliki.MusicLi.data.network.deezer.DeezerApiService
+import com.drliki.MusicLi.data.preferences.UserPreferencesRepository
+import java.io.ByteArrayOutputStream
+import java.util.concurrent.ConcurrentHashMap
+import javax.inject.Inject
+import javax.inject.Singleton
+import kotlin.math.min
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.supervisorScope
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import timber.log.Timber
+
+@Singleton
+class OnlineTagSearchRepository @Inject constructor(
+    private val itunesApi: ItunesSearchApiService,
+    private val jioSaavnApiClient: JioSaavnApiClient,
+    private val musicBrainzApi: MusicBrainzApiService,
+    private val deezerApi: DeezerApiService,
+    private val userPreferencesRepository: UserPreferencesRepository,
+    private val okHttpClient: OkHttpClient,
+) {
+    suspend fun search(
+        query: String,
+        expectedTitle: String,
+        expectedArtist: String,
+        expectedAlbum: String?,
+        expectedDurationMs: Long?,
+        selectedProvider: OnlineTagProvider? = null,
+    ): OnlineTagSearchResult = withContext(Dispatchers.IO) {
+        val cleanQuery = query.trim()
+        if (cleanQuery.isEmpty()) return@withContext OnlineTagSearchResult(emptyList())
+
+        val targetProviders = if (selectedProvider != null) {
+            listOf(selectedProvider)
+        } else {
+            OnlineTagProvider.entries
+        }
+
+        val errors = ConcurrentHashMap<OnlineTagProvider, String>()
+        val results = supervisorScope {
+            val jobs = targetProviders.map { provider ->
+                provider to async {
+                    try {
+                        when (provider) {
+                            OnlineTagProvider.ITUNES -> itunesApi.searchTracks(
+                                query = cleanQuery,
+                                expectedTitle = expectedTitle,
+                                expectedArtist = expectedArtist,
+                                expectedAlbum = expectedAlbum,
+                                expectedDurationMs = expectedDurationMs,
+                            )
+
+                            OnlineTagProvider.JIOSAAVN -> searchJioSaavn(
+                                query = cleanQuery,
+                                expectedTitle = expectedTitle,
+                                expectedArtist = expectedArtist,
+                                expectedAlbum = expectedAlbum,
+                                expectedDurationMs = expectedDurationMs,
+                            )
+
+                            OnlineTagProvider.MUSICBRAINZ -> searchMusicBrainz(
+                                expectedTitle = expectedTitle.ifBlank { cleanQuery },
+                                expectedArtist = expectedArtist,
+                                expectedAlbum = expectedAlbum,
+                                expectedDurationMs = expectedDurationMs,
+                            )
+
+                            OnlineTagProvider.DEEZER -> searchDeezer(
+                                query = cleanQuery,
+                                expectedTitle = expectedTitle,
+                                expectedArtist = expectedArtist,
+                                expectedAlbum = expectedAlbum,
+                                expectedDurationMs = expectedDurationMs,
+                            )
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Timber.w(e, "Online tag search failed for ${provider.displayName}")
+                        errors[provider] = e.message ?: "Lookup failed"
+                        emptyList()
+                    }
+                }
+            }
+            jobs.flatMap { (_, deferred) -> deferred.await() }
+        }
+
+        OnlineTagSearchResult(
+            candidates = deduplicateAndSort(results),
+            providerErrors = errors.toMap(),
+        )
+    }
+
+    /**
+     * Downloads the cover art for [candidate] and scales oversized images down to at most 1200px
+     * JPEG so embedded tags stay snappy across players and MediaStore.
+     */
+    suspend fun fetchCoverArt(candidate: OnlineTagCandidate): CoverArtUpdate? = withContext(Dispatchers.IO) {
+        val urls = listOfNotNull(
+            candidate.artworkUrl?.takeIf { it.isNotBlank() },
+            candidate.artworkFallbackUrl?.takeIf { it.isNotBlank() },
+            candidate.previewThumbUrl?.takeIf { it.isNotBlank() },
+        ).distinct()
+
+        for (url in urls) {
+            val bytes = runCatching { downloadBytes(url) }.getOrNull() ?: continue
+            val normalized = normalizeArtworkBytes(bytes) ?: continue
+            return@withContext CoverArtUpdate(
+                bytes = normalized,
+                mimeType = "image/jpeg",
+            )
+        }
+        null
+    }
+
+    private suspend fun searchJioSaavn(
+        query: String,
+        expectedTitle: String,
+        expectedArtist: String,
+        expectedAlbum: String?,
+        expectedDurationMs: Long?,
+    ): List<OnlineTagCandidate> {
+        val baseUrl = userPreferencesRepository.exploreApiBaseUrlFlow.first()
+        val allowMirror = userPreferencesRepository.exploreAllowMirrorFallbackFlow.first()
+        jioSaavnApiClient.setAllowMirrorFallback(allowMirror)
+        val response = jioSaavnApiClient.searchSongs(
+            baseUrl = baseUrl,
+            query = query,
+            page = 0,
+            limit = 12,
+        )
+        return response.data?.results.orEmpty().mapIndexedNotNull { index, dto ->
+            mapJioSaavnDto(dto, index, expectedTitle, expectedArtist, expectedAlbum, expectedDurationMs)
+        }
+    }
+
+    private suspend fun searchMusicBrainz(
+        expectedTitle: String,
+        expectedArtist: String,
+        expectedAlbum: String?,
+        expectedDurationMs: Long?,
+    ): List<OnlineTagCandidate> {
+        if (expectedTitle.isBlank() || expectedArtist.isBlank()) return emptyList()
+        return musicBrainzApi.searchRecording(
+            title = OnlineTagMatcher.stripNoise(expectedTitle),
+            artist = expectedArtist,
+            album = expectedAlbum,
+            durationMs = expectedDurationMs,
+        ).map { match ->
+            val coverArt = match.releaseId?.let { "https://coverartarchive.org/release/$it/front-500" }
+            val thumbArt = match.releaseId?.let { "https://coverartarchive.org/release/$it/front-250" }
+            val year = match.year.takeIf { it in 1000..2100 }
+            val score = OnlineTagMatcher.computeScore(
+                expectedTitle = expectedTitle,
+                expectedArtist = expectedArtist,
+                expectedAlbum = expectedAlbum,
+                expectedDurationMs = expectedDurationMs,
+                candidateTitle = match.title,
+                candidateArtist = match.artist,
+                candidateAlbum = match.album,
+                candidateDurationMs = match.durationMs,
+                hasArtwork = coverArt != null,
+                hasGenre = false,
+                hasYear = year != null,
+            )
+            OnlineTagCandidate(
+                id = "mb:${match.recordingId}:${match.releaseId.orEmpty()}",
+                provider = OnlineTagProvider.MUSICBRAINZ,
+                title = match.title,
+                artist = match.artist,
+                album = match.album,
+                year = year,
+                durationMs = match.durationMs,
+                artworkUrl = coverArt,
+                previewThumbUrl = thumbArt ?: coverArt,
+                disambiguation = match.disambiguation,
+                matchScore = maxOf(score, (match.score * 0.9f).toInt()),
+            )
+        }
+    }
+
+    private suspend fun searchDeezer(
+        query: String,
+        expectedTitle: String,
+        expectedArtist: String,
+        expectedAlbum: String?,
+        expectedDurationMs: Long?,
+    ): List<OnlineTagCandidate> {
+        val response = deezerApi.searchTracks(query = query, limit = 12)
+        return response.data.mapNotNull { track ->
+            val title = track.title.trim().takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+            val artist = track.artist?.name?.trim().orEmpty()
+            val album = track.album?.title?.trim().orEmpty()
+            val durationMs = track.durationSeconds.takeIf { it > 0 }?.let { it * 1000L }
+            val hiResArt = track.album?.coverXl?.takeIf { it.isNotBlank() }
+                ?: track.album?.coverBig?.takeIf { it.isNotBlank() }
+            val fallbackArt = track.album?.coverBig?.takeIf { it.isNotBlank() }
+            val thumbArt = track.album?.coverMedium?.takeIf { it.isNotBlank() } ?: fallbackArt ?: hiResArt
+            val score = OnlineTagMatcher.computeScore(
+                expectedTitle = expectedTitle,
+                expectedArtist = expectedArtist,
+                expectedAlbum = expectedAlbum,
+                expectedDurationMs = expectedDurationMs,
+                candidateTitle = title,
+                candidateArtist = artist,
+                candidateAlbum = album,
+                candidateDurationMs = durationMs,
+                hasArtwork = hiResArt != null,
+                hasGenre = false,
+                hasYear = false,
+            )
+            OnlineTagCandidate(
+                id = "deezer:${track.id}",
+                provider = OnlineTagProvider.DEEZER,
+                title = title,
+                artist = artist,
+                album = album,
+                durationMs = durationMs,
+                artworkUrl = hiResArt,
+                artworkFallbackUrl = fallbackArt,
+                previewThumbUrl = thumbArt,
+                matchScore = score,
+            )
+        }
+    }
+
+    private fun downloadBytes(url: String): ByteArray? {
+        val request = Request.Builder().url(url).get().build()
+        return okHttpClient.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) return@use null
+            val bytes = response.body.bytes()
+            bytes.takeIf { it.isNotEmpty() && it.size <= MAX_DOWNLOAD_BYTES }
+        }
+    }
+
+    private fun normalizeArtworkBytes(raw: ByteArray): ByteArray? {
+        val decoded = BitmapFactory.decodeByteArray(raw, 0, raw.size) ?: return raw.takeIf { it.size <= 1_500_000 }
+        val maxDim = maxOf(decoded.width, decoded.height)
+        val scaled = if (maxDim > MAX_ARTWORK_DIMENSION_PX) {
+            val scale = MAX_ARTWORK_DIMENSION_PX.toFloat() / maxDim.toFloat()
+            val targetW = (decoded.width * scale).toInt().coerceAtLeast(1)
+            val targetH = (decoded.height * scale).toInt().coerceAtLeast(1)
+            Bitmap.createScaledBitmap(decoded, targetW, targetH, true).also {
+                if (it !== decoded) decoded.recycle()
+            }
+        } else {
+            decoded
+        }
+        return try {
+            ByteArrayOutputStream().use { out ->
+                scaled.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, out)
+                out.toByteArray()
+            }
+        } finally {
+            scaled.recycle()
+        }
+    }
+
+    companion object {
+        private const val MAX_DOWNLOAD_BYTES = 10 * 1024 * 1024
+        private const val MAX_ARTWORK_DIMENSION_PX = 1200
+        private const val JPEG_QUALITY = 90
+
+        internal fun mapJioSaavnDto(
+            dto: SaavnSongDto,
+            index: Int,
+            expectedTitle: String,
+            expectedArtist: String,
+            expectedAlbum: String?,
+            expectedDurationMs: Long?,
+        ): OnlineTagCandidate? {
+            val title = decodeSaavnHtml(dto.name).trim().takeIf { it.isNotEmpty() } ?: return null
+            val primaryArtists = dto.artists?.primary.orEmpty()
+                .mapNotNull { decodeSaavnHtml(it.name).trim().takeIf(String::isNotEmpty) }
+            val fallbackArtists = dto.artists?.all.orEmpty()
+                .filter { it.role.equals("primary_artists", ignoreCase = true) || it.role.equals("singer", ignoreCase = true) }
+                .mapNotNull { decodeSaavnHtml(it.name).trim().takeIf(String::isNotEmpty) }
+            val artist = (primaryArtists.ifEmpty { fallbackArtists })
+                .distinct()
+                .joinToString(", ")
+                .ifBlank { "Unknown Artist" }
+
+            val composers = dto.artists?.all.orEmpty()
+                .filter { it.role.equals("music", ignoreCase = true) }
+                .mapNotNull { decodeSaavnHtml(it.name).trim().takeIf(String::isNotEmpty) }
+                .distinct()
+                .joinToString(", ")
+
+            val album = decodeSaavnHtml(dto.album?.name).trim()
+            val language = OnlineTagMatcher.toTitleCase(decodeSaavnHtml(dto.language))
+            val year = (dto.year ?: dto.releaseDate)
+                ?.trim()
+                ?.take(4)
+                ?.toIntOrNull()
+                ?.takeIf { it in 1000..2100 }
+            val durationMs = dto.duration?.takeIf { it > 0.0 }?.let { (it * 1000.0).toLong() }
+
+            val images = dto.image.orEmpty()
+            val hiResArt = images.firstOrNull { it.quality?.contains("500") == true }?.url
+                ?: images.lastOrNull()?.url
+            val thumbArt = images.firstOrNull { it.quality?.contains("150") == true }?.url ?: hiResArt
+
+            val score = OnlineTagMatcher.computeScore(
+                expectedTitle = expectedTitle,
+                expectedArtist = expectedArtist,
+                expectedAlbum = expectedAlbum,
+                expectedDurationMs = expectedDurationMs,
+                candidateTitle = title,
+                candidateArtist = artist,
+                candidateAlbum = album,
+                candidateDurationMs = durationMs,
+                hasArtwork = !hiResArt.isNullOrBlank(),
+                hasGenre = false,
+                hasYear = year != null,
+            )
+
+            return OnlineTagCandidate(
+                id = "saavn:${dto.id ?: "${title}_$index"}",
+                provider = OnlineTagProvider.JIOSAAVN,
+                title = title,
+                artist = artist,
+                album = album,
+                composer = composers,
+                genre = "", // Kept blank by default; language fills genre when toggle is ON.
+                language = language,
+                year = year,
+                durationMs = durationMs,
+                artworkUrl = hiResArt?.takeIf { it.isNotBlank() },
+                previewThumbUrl = thumbArt?.takeIf { it.isNotBlank() },
+                matchScore = score,
+            )
+        }
+
+        internal fun deduplicateAndSort(candidates: List<OnlineTagCandidate>): List<OnlineTagCandidate> {
+            val seen = LinkedHashMap<String, OnlineTagCandidate>()
+            for (candidate in candidates.sortedByDescending { it.matchScore }) {
+                val key = buildString {
+                    append(candidate.provider.name)
+                    append('|')
+                    append(OnlineTagMatcher.normalize(candidate.title))
+                    append('|')
+                    append(OnlineTagMatcher.normalize(candidate.artist))
+                    append('|')
+                    append(OnlineTagMatcher.normalize(candidate.album))
+                    append('|')
+                    append(candidate.year ?: 0)
+                }
+                val existing = seen[key]
+                if (existing == null || richness(candidate) > richness(existing)) {
+                    seen[key] = candidate
+                }
+            }
+            return seen.values.sortedWith(
+                compareByDescending<OnlineTagCandidate> { it.matchScore }
+                    .thenByDescending { richness(it) }
+            )
+        }
+
+        private fun richness(c: OnlineTagCandidate): Int = min(
+            10,
+            (if (!c.artworkUrl.isNullOrBlank()) 2 else 0) +
+                (if (c.genre.isNotBlank()) 2 else 0) +
+                (if (!c.language.isNullOrBlank()) 1 else 0) +
+                (if (c.year != null) 2 else 0) +
+                (if (c.trackNumber != null) 1 else 0) +
+                (if (c.albumArtist.isNotBlank()) 1 else 0) +
+                (if (c.composer.isNotBlank()) 1 else 0)
+        )
+    }
+}

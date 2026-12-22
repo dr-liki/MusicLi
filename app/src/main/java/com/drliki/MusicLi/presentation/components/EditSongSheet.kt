@@ -1,4 +1,4 @@
-package com.drliki.MusicLi.presentation.components
+﻿package com.drliki.MusicLi.presentation.components
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -17,6 +17,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.rounded.CalendarToday
 import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.FormatListNumbered
 import androidx.compose.material.icons.rounded.Info
@@ -24,6 +25,12 @@ import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Notes
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Undo
+import android.graphics.BitmapFactory
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.drliki.MusicLi.presentation.viewmodel.OnlineTagSearchViewModel
 import androidx.compose.material3.*
 import androidx.compose.material3.BasicAlertDialog
 import androidx.compose.runtime.*
@@ -151,6 +158,8 @@ private fun EditSongContent(
     var lyrics by remember { mutableStateOf(song.lyrics ?: "") }
     var trackNumber by remember { mutableStateOf(song.trackNumber.toString()) }
     var discNumber by remember { mutableStateOf(song.discNumber?.toString() ?: "") }
+    var originalYear by remember { mutableStateOf(song.year.takeIf { it > 0 }) }
+    var year by remember { mutableStateOf(song.year.takeIf { it > 0 }?.toString() ?: "") }
     var replayGainTrackGainDb by remember { mutableStateOf("") }
     var replayGainAlbumGainDb by remember { mutableStateOf("") }
     var metadataWasRead by remember { mutableStateOf(false) }
@@ -164,6 +173,26 @@ private fun EditSongContent(
     var isCoverArtDeleted by remember { mutableStateOf(false) }
     var showCoverArtCropper by remember { mutableStateOf(false) }
     var pendingCoverArtUri by remember { mutableStateOf<Uri?>(null) }
+
+    val onlineTagViewModel: OnlineTagSearchViewModel = hiltViewModel()
+    val onlineTagSearchEnabled by onlineTagViewModel.onlineTagSearchEnabled.collectAsStateWithLifecycle()
+    val languageAsGenreEnabled by onlineTagViewModel.languageAsGenreEnabled.collectAsStateWithLifecycle()
+    val onlineTagUiState by onlineTagViewModel.uiState.collectAsStateWithLifecycle()
+    var showOnlineTagSheet by remember { mutableStateOf(false) }
+    var appliedSourceName by remember { mutableStateOf<String?>(null) }
+    var appliedNote by remember { mutableStateOf<String?>(null) }
+    var preMatchTitle by remember { mutableStateOf<String?>(null) }
+    var preMatchArtist by remember { mutableStateOf<String?>(null) }
+    var preMatchAlbum by remember { mutableStateOf<String?>(null) }
+    var preMatchAlbumArtist by remember { mutableStateOf<String?>(null) }
+    var preMatchComposer by remember { mutableStateOf<String?>(null) }
+    var preMatchGenre by remember { mutableStateOf<String?>(null) }
+    var preMatchTrack by remember { mutableStateOf<String?>(null) }
+    var preMatchDisc by remember { mutableStateOf<String?>(null) }
+    var preMatchYear by remember { mutableStateOf<String?>(null) }
+    var preMatchCoverPreview by remember { mutableStateOf<ImageBitmap?>(null) }
+    var preMatchCoverUpdate by remember { mutableStateOf<CoverArtUpdate?>(null) }
+    var preMatchCoverDeleted by remember { mutableStateOf(false) }
 
     var showInfoDialog by remember { mutableStateOf(false) }
     val context = LocalContext.current
@@ -184,6 +213,8 @@ private fun EditSongContent(
         lyrics = song.lyrics ?: ""
         trackNumber = song.trackNumber.toString()
         discNumber = song.discNumber?.toString() ?: ""
+        originalYear = song.year.takeIf { it > 0 }
+        year = originalYear?.toString() ?: ""
         replayGainTrackGainDb = ""
         replayGainAlbumGainDb = ""
         metadataWasRead = false
@@ -195,6 +226,9 @@ private fun EditSongContent(
         coverArtPreview = null
         editedCoverArt = null
         isCoverArtDeleted = false
+        appliedSourceName = null
+        appliedNote = null
+        onlineTagViewModel.reset()
 
         if (song.path.isNotBlank()) {
             val embeddedMetadata = withContext(Dispatchers.IO) {
@@ -222,6 +256,10 @@ private fun EditSongContent(
             }
 
             embeddedMetadata?.composer?.takeIf { it.isNotBlank() }?.let { composer = it }
+            embeddedMetadata?.year?.takeIf { it in 1000..2100 }?.let { fileYear ->
+                originalYear = fileYear
+                year = fileYear.toString()
+            }
             replayGainTrackGainDb = formatReplayGainForInput(embeddedMetadata?.replayGainTrackGainDb)
             replayGainAlbumGainDb = formatReplayGainForInput(embeddedMetadata?.replayGainAlbumGainDb)
             metadataWasRead = embeddedMetadata != null
@@ -301,6 +339,38 @@ private fun EditSongContent(
                     )
                 },
                 actions = {
+                    if (onlineTagSearchEnabled) {
+                        FilledTonalButton(
+                            modifier = Modifier.padding(end = 6.dp),
+                            onClick = {
+                                val initialQuery = listOf(title.trim(), artist.trim())
+                                    .filter { it.isNotEmpty() }
+                                    .joinToString(" ")
+                                onlineTagViewModel.updateQuery(initialQuery)
+                                showOnlineTagSheet = true
+                                onlineTagViewModel.search(
+                                    query = initialQuery,
+                                    expectedTitle = title.trim(),
+                                    expectedArtist = artist.trim(),
+                                    expectedAlbum = album.trim().takeIf { it.isNotEmpty() },
+                                    expectedDurationMs = song.duration.takeIf { it > 0L },
+                                )
+                            },
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                        ) {
+                            Icon(
+                                Icons.Rounded.Search,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = stringResource(R.string.online_tag_search_action),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
                     FilledTonalIconButton(
                         modifier = Modifier.padding(end = 10.dp),
                         onClick = { showInfoDialog = true },
@@ -357,6 +427,87 @@ private fun EditSongContent(
                         isCoverArtDeleted = false
                     }
                 )
+            }
+
+            if (onlineTagUiState.isFetchingCover) {
+                item {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                            )
+                            Text(
+                                text = stringResource(R.string.online_tag_fetching_cover),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            )
+                        }
+                    }
+                }
+            }
+
+            appliedSourceName?.let { sourceName ->
+                item {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = stringResource(R.string.online_tag_applied_banner, sourceName),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                )
+                                appliedNote?.let { note ->
+                                    Text(
+                                        text = note,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f),
+                                    )
+                                }
+                            }
+                            TextButton(
+                                onClick = {
+                                    title = preMatchTitle ?: title
+                                    artist = preMatchArtist ?: artist
+                                    album = preMatchAlbum ?: album
+                                    albumArtist = preMatchAlbumArtist ?: albumArtist
+                                    composer = preMatchComposer ?: composer
+                                    genre = preMatchGenre ?: genre
+                                    trackNumber = preMatchTrack ?: trackNumber
+                                    discNumber = preMatchDisc ?: discNumber
+                                    year = preMatchYear ?: year
+                                    coverArtPreview = preMatchCoverPreview
+                                    editedCoverArt = preMatchCoverUpdate
+                                    isCoverArtDeleted = preMatchCoverDeleted
+                                    appliedSourceName = null
+                                    appliedNote = null
+                                }
+                            ) {
+                                Icon(Icons.Rounded.Undo, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text(stringResource(R.string.online_tag_revert))
+                            }
+                        }
+                    }
+                }
             }
 
             item {
@@ -679,6 +830,32 @@ private fun EditSongContent(
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
                         modifier = Modifier.padding(start = 4.dp),
+                        text = stringResource(R.string.song_field_year),
+                        color = MaterialTheme.colorScheme.tertiary,
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                    OutlinedTextField(
+                        value = year,
+                        shape = textFieldShape,
+                        colors = textFieldColors,
+                        onValueChange = { next ->
+                            if (next.length <= 4 && next.all(Char::isDigit)) {
+                                year = next
+                            }
+                        },
+                        placeholder = { Text(stringResource(R.string.song_field_year)) },
+                        leadingIcon = { Icon(Icons.Rounded.CalendarToday, tint = MaterialTheme.colorScheme.tertiary, contentDescription = stringResource(R.string.cd_year_icon)) },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                    )
+                }
+            }
+
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        modifier = Modifier.padding(start = 4.dp),
                         text = stringResource(R.string.song_field_replaygain_track_db),
                         color = MaterialTheme.colorScheme.primary,
                         style = MaterialTheme.typography.labelLarge
@@ -807,7 +984,9 @@ private fun EditSongContent(
                                 originalRating = originalRating,
                                 editedRating = rating,
                                 originalFields = originalCustomFields,
-                                editedFields = customFields
+                                editedFields = customFields,
+                                originalYear = originalYear,
+                                editedYearRaw = year
                             ).onSuccess { customMetadataChanges ->
                                 customMetadataError = null
                                 onSave(
@@ -838,6 +1017,76 @@ private fun EditSongContent(
             )
 
         }
+    }
+
+    if (showOnlineTagSheet && onlineTagSearchEnabled) {
+        OnlineTagSearchSheet(
+            uiState = onlineTagUiState,
+            currentSongDurationMs = song.duration,
+            languageAsGenreEnabled = languageAsGenreEnabled,
+            onLanguageAsGenreChanged = onlineTagViewModel::setLanguageAsGenre,
+            onQueryChange = onlineTagViewModel::updateQuery,
+            onSearch = { q ->
+                onlineTagViewModel.search(
+                    query = q,
+                    expectedTitle = title.trim(),
+                    expectedArtist = artist.trim(),
+                    expectedAlbum = album.trim().takeIf { it.isNotEmpty() },
+                    expectedDurationMs = song.duration.takeIf { it > 0L },
+                )
+            },
+            onProviderSelect = onlineTagViewModel::selectProvider,
+            onSelectCandidate = { candidate ->
+                // Snapshot current values once so Revert always restores pre-match state.
+                if (appliedSourceName == null) {
+                    preMatchTitle = title
+                    preMatchArtist = artist
+                    preMatchAlbum = album
+                    preMatchAlbumArtist = albumArtist
+                    preMatchComposer = composer
+                    preMatchGenre = genre
+                    preMatchTrack = trackNumber
+                    preMatchDisc = discNumber
+                    preMatchYear = year
+                    preMatchCoverPreview = coverArtPreview
+                    preMatchCoverUpdate = editedCoverArt
+                    preMatchCoverDeleted = isCoverArtDeleted
+                }
+
+                // Fill non-empty fields only; always preserve Lyrics, Rating, ReplayGain & Custom fields.
+                if (candidate.title.isNotBlank()) title = candidate.title
+                if (candidate.artist.isNotBlank()) artist = candidate.artist
+                if (candidate.album.isNotBlank()) album = candidate.album
+                if (candidate.albumArtist.isNotBlank()) albumArtist = candidate.albumArtist
+                if (candidate.composer.isNotBlank()) composer = candidate.composer
+                val effectiveGenre = onlineTagViewModel.resolveEffectiveGenre(candidate)
+                if (effectiveGenre.isNotBlank()) genre = effectiveGenre
+                candidate.trackNumber?.takeIf { it > 0 }?.let { trackNumber = it.toString() }
+                candidate.discNumber?.takeIf { it > 0 }?.let { discNumber = it.toString() }
+                candidate.year?.takeIf { it in 1000..2100 }?.let { year = it.toString() }
+
+                appliedSourceName = candidate.provider.displayName
+                appliedNote = null
+                showOnlineTagSheet = false
+
+                onlineTagViewModel.fetchCoverArt(candidate) { coverUpdate ->
+                    val bytes = coverUpdate?.bytes
+                    if (coverUpdate != null && bytes != null) {
+                        val decoded = runCatching {
+                            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+                        }.getOrNull()
+                        if (decoded != null) {
+                            coverArtPreview = decoded
+                            editedCoverArt = coverUpdate
+                            isCoverArtDeleted = false
+                        }
+                    } else if (!candidate.artworkUrl.isNullOrBlank()) {
+                        appliedNote = context.getString(R.string.online_tag_applied_no_cover)
+                    }
+                }
+            },
+            onDismiss = { showOnlineTagSheet = false },
+        )
     }
 }
 

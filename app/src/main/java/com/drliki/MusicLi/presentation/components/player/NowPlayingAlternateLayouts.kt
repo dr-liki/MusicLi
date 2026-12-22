@@ -72,6 +72,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
@@ -96,6 +97,8 @@ import com.drliki.MusicLi.data.model.Song
 import com.drliki.MusicLi.presentation.components.AutoScrollingTextOnDemand
 import com.drliki.MusicLi.presentation.components.LocalMaterialTheme
 import com.drliki.MusicLi.presentation.components.queue.sourceIcon
+import com.drliki.MusicLi.data.canvas.CanvasArtwork
+import com.drliki.MusicLi.presentation.canvas.CanvasArtworkOverlay
 import com.drliki.MusicLi.presentation.video.FullBleedExpressiveArtworkBackdrop
 import com.drliki.MusicLi.ui.theme.RoundedSans
 import kotlin.math.PI
@@ -118,6 +121,8 @@ internal data class NowPlayingAlternateLayoutState(
     val syncedVideoEnabled: Boolean,
     val isSyncedVideoActive: Boolean,
     val videoAspectRatio: Float = 16f / 9f,
+    val canvasArtwork: CanvasArtwork? = null,
+    val showCanvasArtwork: Boolean = false,
     val isBuffering: Boolean,
     val isPlayingProvider: () -> Boolean,
     val isFavoriteProvider: () -> Boolean,
@@ -191,6 +196,36 @@ internal fun ExpressiveFullPlayerLayout(state: NowPlayingAlternateLayoutState) {
                     .fillMaxSize()
                     .graphicsLayer { alpha = state.expansionFractionProvider().coerceIn(0f, 1f) },
             )
+            val canvas = state.canvasArtwork
+            if (state.showCanvasArtwork && canvas != null) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer { alpha = state.expansionFractionProvider().coerceIn(0f, 1f) }
+                ) {
+                    CanvasArtworkOverlay(
+                        canvas = canvas,
+                        isPlaying = isPlaying,
+                        preferTall = true,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                    // Keep top controls and lower mini-lyrics / transport legible over bright motion art.
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.verticalGradient(
+                                    0.00f to Color.Black.copy(alpha = 0.34f),
+                                    0.28f to Color.Transparent,
+                                    0.48f to Color.Transparent,
+                                    0.66f to Color.Black.copy(alpha = 0.45f),
+                                    0.84f to Color.Black.copy(alpha = 0.74f),
+                                    1.00f to Color.Black.copy(alpha = 0.90f),
+                                )
+                            )
+                    )
+                }
+            }
         }
         Column(
             modifier = Modifier

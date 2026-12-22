@@ -281,6 +281,42 @@ object SettingsRegistry {
                 onToggle = { viewModel, checked -> viewModel.setSyncedVideoEnabled(checked) }
             ),
             SettingSpec(
+                id = "online_tag_search",
+                itemKey = "item_online_tag_search",
+                titleRes = R.string.setcat_online_tag_search_title,
+                subtitleRes = R.string.setcat_online_tag_search_subtitle,
+                category = SettingsCategory.LIBRARY,
+                subscreenRoute = Screen.Accounts.createRoute(),
+                type = SettingType.SWITCH,
+                keywordsStatic = listOf("metadata", "tags", "itunes", "musicbrainz", "jiosaavn", "deezer", "edit song", "search online", "year"),
+                getValue = { it.onlineTagSearchEnabled },
+                onToggle = { viewModel, checked -> viewModel.setOnlineTagSearchEnabled(checked) }
+            ),
+            SettingSpec(
+                id = "animated_artwork",
+                itemKey = "item_animated_artwork",
+                titleRes = R.string.setcat_animated_artwork_title,
+                subtitleRes = R.string.setcat_animated_artwork_subtitle,
+                category = SettingsCategory.LIBRARY,
+                subscreenRoute = Screen.Accounts.createRoute(),
+                type = SettingType.SWITCH,
+                keywordsStatic = listOf("canvas", "animated artwork", "motion", "apple music", "moving cover", "loop"),
+                getValue = { it.animatedArtworkEnabled },
+                onToggle = { viewModel, checked -> viewModel.setAnimatedArtworkEnabled(checked) }
+            ),
+            SettingSpec(
+                id = "animated_artwork_cellular",
+                itemKey = "item_animated_artwork_cellular",
+                titleRes = R.string.setcat_animated_artwork_cellular_title,
+                subtitleRes = R.string.setcat_animated_artwork_cellular_subtitle,
+                category = SettingsCategory.LIBRARY,
+                subscreenRoute = Screen.Accounts.createRoute(),
+                type = SettingType.SWITCH,
+                keywordsStatic = listOf("canvas", "mobile data", "cellular", "wifi", "animated artwork"),
+                getValue = { it.animatedArtworkCellularAllowed },
+                onToggle = { viewModel, checked -> viewModel.setAnimatedArtworkCellularAllowed(checked) }
+            ),
+            SettingSpec(
                 id = "playback_default_video_quality",
                 itemKey = "item_playback_default_video_quality",
                 titleRes = R.string.setcat_default_video_quality_label,
@@ -964,6 +1000,18 @@ object SettingsRegistry {
                 keywordsStatic = listOf("full screen", "fullscreen", "status bar", "immersive", "now playing"),
                 getValue = { it.fullscreenPlayerEnabled },
                 onToggle = { viewModel, checked -> viewModel.setFullscreenPlayerEnabled(checked) }
+            ),
+            SettingSpec(
+                id = "appearance_fluid_backdrop",
+                itemKey = "item_appearance_fluid_backdrop",
+                titleRes = R.string.setcat_fluid_backdrop_title,
+                subtitleRes = R.string.setcat_fluid_backdrop_subtitle,
+                category = SettingsCategory.APPEARANCE,
+                subscreenRoute = Screen.SettingsCategory.createRoute("appearance"),
+                type = SettingType.SWITCH,
+                keywordsStatic = listOf("fluid", "animated backdrop", "swirl", "blur", "now playing", "background", "lastwave"),
+                getValue = { it.fluidArtworkBackgroundEnabled },
+                onToggle = { viewModel, checked -> viewModel.setFluidArtworkBackgroundEnabled(checked) }
             ),
             SettingSpec(
                 id = "appearance_high_refresh_rate",

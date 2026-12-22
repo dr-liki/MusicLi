@@ -25,3 +25,32 @@ data class DeezerArtist(
     @SerializedName("nb_album") val albumCount: Int = 0,
     @SerializedName("nb_fan") val fanCount: Int = 0
 )
+
+/**
+ * Response from Deezer track search API (`GET /search`).
+ */
+data class DeezerTrackSearchResponse(
+    @SerializedName("data") val data: List<DeezerTrack> = emptyList(),
+    @SerializedName("total") val total: Int = 0
+)
+
+data class DeezerTrack(
+    @SerializedName("id") val id: Long,
+    @SerializedName("title") val title: String,
+    @SerializedName("duration") val durationSeconds: Int = 0,
+    @SerializedName("artist") val artist: DeezerTrackArtist? = null,
+    @SerializedName("album") val album: DeezerTrackAlbum? = null,
+)
+
+data class DeezerTrackArtist(
+    @SerializedName("id") val id: Long = 0L,
+    @SerializedName("name") val name: String = "",
+)
+
+data class DeezerTrackAlbum(
+    @SerializedName("id") val id: Long = 0L,
+    @SerializedName("title") val title: String = "",
+    @SerializedName("cover_medium") val coverMedium: String? = null,
+    @SerializedName("cover_big") val coverBig: String? = null,
+    @SerializedName("cover_xl") val coverXl: String? = null,
+)

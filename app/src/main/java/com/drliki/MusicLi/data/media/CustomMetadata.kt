@@ -27,10 +27,13 @@ sealed interface MetadataValueUpdate<out T> {
 
 data class CustomMetadataChanges(
     val rating: MetadataValueUpdate<Int> = MetadataValueUpdate.Keep,
+    val year: MetadataValueUpdate<Int> = MetadataValueUpdate.Keep,
     val fields: List<CustomMetadataFieldUpdate> = emptyList()
 ) {
     val hasChanges: Boolean
-        get() = rating !is MetadataValueUpdate.Keep || fields.isNotEmpty()
+        get() = rating !is MetadataValueUpdate.Keep ||
+            year !is MetadataValueUpdate.Keep ||
+            fields.isNotEmpty()
 }
 
 enum class MetadataTagFamily {
@@ -54,6 +57,8 @@ private val RESERVED_CUSTOM_METADATA_KEYS = setOf(
     "BAND",
     "COMPOSER",
     "GENRE",
+    "DATE",
+    "YEAR",
     "LYRICS",
     "UNSYNCEDLYRICS",
     "TRACK",
@@ -213,13 +218,34 @@ internal fun buildCustomMetadataChanges(
     originalRating: Int?,
     editedRating: Int?,
     originalFields: List<CustomMetadataField>,
-    editedFields: List<CustomMetadataField>
+    editedFields: List<CustomMetadataField>,
+    originalYear: Int? = null,
+    editedYearRaw: String? = null
 ): Result<CustomMetadataChanges> = runCatching {
     val ratingUpdate = when {
         !metadataWasRead && editedRating == null -> MetadataValueUpdate.Keep
         editedRating == originalRating -> MetadataValueUpdate.Keep
         editedRating == null -> MetadataValueUpdate.Clear
         else -> MetadataValueUpdate.Set(editedRating)
+    }
+
+    val yearUpdate = if (editedYearRaw == null) {
+        MetadataValueUpdate.Keep
+    } else {
+        val trimmedYear = editedYearRaw.trim()
+        when {
+            trimmedYear.isEmpty() -> {
+                if (originalYear != null && originalYear > 0) MetadataValueUpdate.Clear else MetadataValueUpdate.Keep
+            }
+            else -> {
+                val parsed = trimmedYear.toIntOrNull()
+                    ?: throw IllegalArgumentException("Year must be a 4-digit number (1000–2100)")
+                if (parsed !in 1000..2100) {
+                    throw IllegalArgumentException("Year must be between 1000 and 2100")
+                }
+                if (parsed == originalYear) MetadataValueUpdate.Keep else MetadataValueUpdate.Set(parsed)
+            }
+        }
     }
 
     val normalizedOriginal = originalFields.associate { field ->
@@ -246,7 +272,7 @@ internal fun buildCustomMetadataChanges(
     }
 
     validateCustomMetadataChanges(
-        CustomMetadataChanges(rating = ratingUpdate, fields = updates)
+        CustomMetadataChanges(rating = ratingUpdate, year = yearUpdate, fields = updates)
     ).getOrThrow()
 }
 

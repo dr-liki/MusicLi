@@ -1,0 +1,38 @@
+<resources>
+    <string name="online_tag_search_title">Search metadata</string>
+    <string name="online_tag_search_action">Search online</string>
+    <string name="online_tag_search_hint">Song title and artist</string>
+    <string name="online_tag_searching">Searching online catalogs…</string>
+    <string name="online_tag_no_results">No matching tracks found.</string>
+    <string name="online_tag_refresh">Refresh</string>
+    <string name="online_tag_partial_error">Some sources couldn\'t respond: %1$s</string>
+    <string name="online_tag_tap_to_preview">Tap a match to preview before saving</string>
+    <string name="online_tag_language_mode_active">Language will replace genre when applied</string>
+    <string name="online_tag_language_as_genre_title">Save language as genre</string>
+    <string name="online_tag_language_as_genre_desc">Replace source genre with the song language when available</string>
+    <string name="online_tag_applied_banner">Applied from %1$s · Review before saving</string>
+    <string name="online_tag_applied_no_cover">Tags updated (cover art unavailable)</string>
+    <string name="online_tag_revert">Revert</string>
+    <string name="online_tag_fetching_cover">Downloading cover art…</string>
+    <string name="song_field_year">Year</string>
+    <string name="cd_year_icon">Release year</string>
+    <string name="clear">Clear</string>
+    <string name="close">Close</string>
+
+    <string name="setup_external_online_tags_title">Online metadata search</string>
+    <string name="setup_external_online_tags_description">Search iTunes, JioSaavn, MusicBrainz, and Deezer inside Edit Song</string>
+    <string name="setup_external_animated_artwork_title">Animated artwork (Canvas)</string>
+    <string name="setup_external_animated_artwork_description">Loop Apple Music Motion covers on Now Playing (Wi-Fi only by default)</string>
+
+    <string name="setcat_online_tag_search_title">Online metadata search</string>
+    <string name="setcat_online_tag_search_subtitle">Show Search online in Edit Song (iTunes, JioSaavn, MusicBrainz &amp; Deezer)</string>
+    <string name="setcat_animated_artwork_title">Animated artwork (Canvas)</string>
+    <string name="setcat_animated_artwork_subtitle">Loop Apple Music Motion covers inside Now Playing</string>
+    <string name="setcat_animated_artwork_cellular_title">Allow Canvas on mobile data</string>
+    <string name="setcat_animated_artwork_cellular_subtitle">Off uses Wi-Fi only to save mobile data</string>
+    <string name="setcat_animated_artwork_clear_cache_title">Canvas disk cache</string>
+    <string name="setcat_animated_artwork_clear_cache_subtitle">%1$s cached (150 MB max) · Tap to clear</string>
+    <string name="setcat_animated_artwork_cache_cleared">Canvas cache cleared</string>
+    <string name="setcat_fluid_backdrop_title">Fluid animated backdrop</string>
+    <string name="setcat_fluid_backdrop_subtitle">Offline swirling album-art backdrop behind Now Playing controls</string>
+</resources>

@@ -172,6 +172,11 @@ data class SettingsUiState(
     val preferredVideoQuality: Int = 720,
     val syncedVideoRankingMode: SyncedVideoRankingMode = SyncedVideoRankingMode.default,
     val hideStillArtVideos: Boolean = true,
+    val onlineTagSearchEnabled: Boolean = true,
+    val onlineTagLanguageAsGenre: Boolean = false,
+    val animatedArtworkEnabled: Boolean = true,
+    val animatedArtworkCellularAllowed: Boolean = false,
+    val fluidArtworkBackgroundEnabled: Boolean = false,
     val pipAutoEnterMode: PipAutoEnterMode = PipAutoEnterMode.default,
     val pipShowLyrics: Boolean = true,
     val showHomePlayQueue: Boolean = true,
@@ -870,6 +875,36 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             userPreferencesRepository.hideStillArtVideosFlow.collect { hide ->
                 _uiState.update { it.copy(hideStillArtVideos = hide) }
+            }
+        }
+
+        viewModelScope.launch {
+            userPreferencesRepository.onlineTagSearchEnabledFlow.collect { enabled ->
+                _uiState.update { it.copy(onlineTagSearchEnabled = enabled) }
+            }
+        }
+
+        viewModelScope.launch {
+            userPreferencesRepository.onlineTagLanguageAsGenreFlow.collect { enabled ->
+                _uiState.update { it.copy(onlineTagLanguageAsGenre = enabled) }
+            }
+        }
+
+        viewModelScope.launch {
+            userPreferencesRepository.animatedArtworkEnabledFlow.collect { enabled ->
+                _uiState.update { it.copy(animatedArtworkEnabled = enabled) }
+            }
+        }
+
+        viewModelScope.launch {
+            userPreferencesRepository.animatedArtworkCellularAllowedFlow.collect { allowed ->
+                _uiState.update { it.copy(animatedArtworkCellularAllowed = allowed) }
+            }
+        }
+
+        viewModelScope.launch {
+            userPreferencesRepository.fluidArtworkBackgroundEnabledFlow.collect { enabled ->
+                _uiState.update { it.copy(fluidArtworkBackgroundEnabled = enabled) }
             }
         }
 
@@ -1632,6 +1667,36 @@ class SettingsViewModel @Inject constructor(
     fun setSyncedVideoEnabled(enabled: Boolean) {
         viewModelScope.launch {
             userPreferencesRepository.setSyncedVideoEnabled(enabled)
+        }
+    }
+
+    fun setOnlineTagSearchEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            userPreferencesRepository.setOnlineTagSearchEnabled(enabled)
+        }
+    }
+
+    fun setOnlineTagLanguageAsGenre(enabled: Boolean) {
+        viewModelScope.launch {
+            userPreferencesRepository.setOnlineTagLanguageAsGenre(enabled)
+        }
+    }
+
+    fun setAnimatedArtworkEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            userPreferencesRepository.setAnimatedArtworkEnabled(enabled)
+        }
+    }
+
+    fun setAnimatedArtworkCellularAllowed(allowed: Boolean) {
+        viewModelScope.launch {
+            userPreferencesRepository.setAnimatedArtworkCellularAllowed(allowed)
+        }
+    }
+
+    fun setFluidArtworkBackgroundEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            userPreferencesRepository.setFluidArtworkBackgroundEnabled(enabled)
         }
     }
 

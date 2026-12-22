@@ -859,6 +859,14 @@ fun SettingsCategoryScreen(
                                     leadingIcon = { Icon(Icons.Outlined.PlayCircle, null, tint = MaterialTheme.colorScheme.secondary) },
                                     modifier = Modifier.settingHighlight("item_appearance_fullscreen_player", highlightKey)
                                 )
+                                SwitchSettingItem(
+                                    title = stringResource(R.string.setcat_fluid_backdrop_title),
+                                    subtitle = stringResource(R.string.setcat_fluid_backdrop_subtitle),
+                                    checked = uiState.fluidArtworkBackgroundEnabled,
+                                    onCheckedChange = settingsViewModel::setFluidArtworkBackgroundEnabled,
+                                    leadingIcon = { Icon(Icons.Outlined.Style, null, tint = MaterialTheme.colorScheme.secondary) },
+                                    modifier = Modifier.settingHighlight("item_appearance_fluid_backdrop", highlightKey)
+                                )
                                 ThemeSelectorItem(
                                     label = stringResource(R.string.setcat_player_theme_label),
                                     description = stringResource(R.string.setcat_player_theme_desc),

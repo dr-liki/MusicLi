@@ -46,6 +46,8 @@ data class SetupUiState(
     val externalArtistImagesEnabled: Boolean = true,
     val syncedVideoEnabled: Boolean = true,
     val exploreEnabled: Boolean = true,
+    val onlineTagSearchEnabled: Boolean = true,
+    val animatedArtworkEnabled: Boolean = true,
     val alarmsPermissionGranted: Boolean = false,
     val appThemeMode: String = AppThemeMode.DARK,
     val isInspectingBackup: Boolean = false,
@@ -120,6 +122,8 @@ class SetupViewModel @Inject constructor(
                 userPreferencesRepository.externalArtistImagesEnabledFlow,
                 userPreferencesRepository.syncedVideoEnabledFlow,
                 userPreferencesRepository.exploreEnabledFlow,
+                userPreferencesRepository.onlineTagSearchEnabledFlow,
+                userPreferencesRepository.animatedArtworkEnabledFlow,
                 themePreferencesRepository.appThemeModeFlow
             ) { values ->
                 @Suppress("UNCHECKED_CAST")
@@ -133,7 +137,9 @@ class SetupViewModel @Inject constructor(
                     externalArtistImagesEnabled = values[5] as Boolean,
                     syncedVideoEnabled = values[6] as Boolean,
                     exploreEnabled = values[7] as Boolean,
-                    appThemeMode = values[8] as String
+                    onlineTagSearchEnabled = values[8] as Boolean,
+                    animatedArtworkEnabled = values[9] as Boolean,
+                    appThemeMode = values[10] as String
                 )
             }.collect { update ->
                 _uiState.update { state ->
@@ -146,6 +152,8 @@ class SetupViewModel @Inject constructor(
                         externalArtistImagesEnabled = update.externalArtistImagesEnabled,
                         syncedVideoEnabled = update.syncedVideoEnabled,
                         exploreEnabled = update.exploreEnabled,
+                        onlineTagSearchEnabled = update.onlineTagSearchEnabled,
+                        animatedArtworkEnabled = update.animatedArtworkEnabled,
                         appThemeMode = update.appThemeMode
                     )
                 }
@@ -168,6 +176,8 @@ class SetupViewModel @Inject constructor(
         val externalArtistImagesEnabled: Boolean,
         val syncedVideoEnabled: Boolean,
         val exploreEnabled: Boolean,
+        val onlineTagSearchEnabled: Boolean,
+        val animatedArtworkEnabled: Boolean,
         val appThemeMode: String
     )
 
@@ -299,6 +309,18 @@ class SetupViewModel @Inject constructor(
     fun setExploreEnabled(enabled: Boolean) {
         viewModelScope.launch {
             userPreferencesRepository.setExploreEnabled(enabled)
+        }
+    }
+
+    fun setOnlineTagSearchEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            userPreferencesRepository.setOnlineTagSearchEnabled(enabled)
+        }
+    }
+
+    fun setAnimatedArtworkEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            userPreferencesRepository.setAnimatedArtworkEnabled(enabled)
         }
     }
 

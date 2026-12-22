@@ -149,6 +149,11 @@ class MetadataEditStateHolder @Inject constructor(
                 musicRepository.resetLyrics(resolvedSongId)
             }
 
+            val resolvedYear = when (val yearUpdate = customMetadataChanges.year) {
+                is com.drliki.MusicLi.data.media.MetadataValueUpdate.Set -> yearUpdate.value
+                com.drliki.MusicLi.data.media.MetadataValueUpdate.Clear -> 0
+                com.drliki.MusicLi.data.media.MetadataValueUpdate.Keep -> song.year
+            }
             val updatedSong = song.copy(
                 title = newTitle,
                 artist = newArtist,
@@ -158,6 +163,7 @@ class MetadataEditStateHolder @Inject constructor(
                 lyrics = normalizedLyrics,
                 trackNumber = newTrackNumber,
                 discNumber = newDiscNumber,
+                year = resolvedYear,
                 albumArtUriString = refreshedAlbumArtUri,
             )
 

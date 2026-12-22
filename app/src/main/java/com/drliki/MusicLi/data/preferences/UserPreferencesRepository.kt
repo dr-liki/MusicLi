@@ -335,6 +335,11 @@ constructor(
         val HIDE_STILL_ART_VIDEOS = booleanPreferencesKey("hide_still_art_videos")
         val PIP_AUTO_ENTER_MODE = stringPreferencesKey("pip_auto_enter_mode")
         val PIP_SHOW_LYRICS = booleanPreferencesKey("pip_show_lyrics")
+        val ONLINE_TAG_SEARCH_ENABLED = booleanPreferencesKey("online_tag_search_enabled")
+        val ONLINE_TAG_LANGUAGE_AS_GENRE = booleanPreferencesKey("online_tag_language_as_genre")
+        val ANIMATED_ARTWORK_ENABLED = booleanPreferencesKey("animated_artwork_enabled")
+        val ANIMATED_ARTWORK_CELLULAR_ALLOWED = booleanPreferencesKey("animated_artwork_cellular_allowed")
+        val FLUID_ARTWORK_BACKGROUND_ENABLED = booleanPreferencesKey("fluid_artwork_background_enabled")
 
         val UPDATE_CHANNEL = stringPreferencesKey("update_channel")
         val UPDATE_AUTO_CHECK = booleanPreferencesKey("update_auto_check")
@@ -1116,6 +1121,56 @@ constructor(
     suspend fun setHideStillArtVideos(enabled: Boolean) {
         dataStore.edit { preferences ->
             preferences[PreferencesKeys.HIDE_STILL_ART_VIDEOS] = enabled
+        }
+    }
+
+    val onlineTagSearchEnabledFlow: Flow<Boolean> = dataStore.data.map { preferences ->
+        preferences[PreferencesKeys.ONLINE_TAG_SEARCH_ENABLED] ?: true
+    }
+
+    suspend fun setOnlineTagSearchEnabled(enabled: Boolean) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.ONLINE_TAG_SEARCH_ENABLED] = enabled
+        }
+    }
+
+    val onlineTagLanguageAsGenreFlow: Flow<Boolean> = dataStore.data.map { preferences ->
+        preferences[PreferencesKeys.ONLINE_TAG_LANGUAGE_AS_GENRE] ?: false
+    }
+
+    suspend fun setOnlineTagLanguageAsGenre(enabled: Boolean) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.ONLINE_TAG_LANGUAGE_AS_GENRE] = enabled
+        }
+    }
+
+    val animatedArtworkEnabledFlow: Flow<Boolean> = dataStore.data.map { preferences ->
+        preferences[PreferencesKeys.ANIMATED_ARTWORK_ENABLED] ?: true
+    }
+
+    suspend fun setAnimatedArtworkEnabled(enabled: Boolean) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.ANIMATED_ARTWORK_ENABLED] = enabled
+        }
+    }
+
+    val animatedArtworkCellularAllowedFlow: Flow<Boolean> = dataStore.data.map { preferences ->
+        preferences[PreferencesKeys.ANIMATED_ARTWORK_CELLULAR_ALLOWED] ?: false
+    }
+
+    suspend fun setAnimatedArtworkCellularAllowed(enabled: Boolean) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.ANIMATED_ARTWORK_CELLULAR_ALLOWED] = enabled
+        }
+    }
+
+    val fluidArtworkBackgroundEnabledFlow: Flow<Boolean> = dataStore.data.map { preferences ->
+        preferences[PreferencesKeys.FLUID_ARTWORK_BACKGROUND_ENABLED] ?: false
+    }
+
+    suspend fun setFluidArtworkBackgroundEnabled(enabled: Boolean) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.FLUID_ARTWORK_BACKGROUND_ENABLED] = enabled
         }
     }
 

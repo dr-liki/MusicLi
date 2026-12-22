@@ -1721,6 +1721,7 @@ interface MusicDao {
             genre = :genre,
             track_number = :trackNumber,
             disc_number = :discNumber,
+            year = CASE WHEN :updateYear = 1 THEN :year ELSE year END,
             title_user_edited = 1,
             artist_user_edited = 1,
             album_user_edited = 1,
@@ -1736,7 +1737,9 @@ interface MusicDao {
         album: String,
         genre: String?,
         trackNumber: Int,
-        discNumber: Int?
+        discNumber: Int?,
+        updateYear: Int = 0,
+        year: Int = 0
     )
 
     @Transaction
@@ -1751,7 +1754,9 @@ interface MusicDao {
         trackNumber: Int,
         discNumber: Int?,
         artistsToEnsure: List<ArtistEntity>,
-        crossRefs: List<SongArtistCrossRef>
+        crossRefs: List<SongArtistCrossRef>,
+        updateYear: Boolean = false,
+        year: Int = 0
     ) {
         if (artistsToEnsure.isNotEmpty()) {
             insertArtistsIgnoreConflicts(artistsToEnsure)
@@ -1766,7 +1771,9 @@ interface MusicDao {
             album = album,
             genre = genre,
             trackNumber = trackNumber,
-            discNumber = discNumber
+            discNumber = discNumber,
+            updateYear = if (updateYear) 1 else 0,
+            year = year
         )
 
         deleteCrossRefsForSong(songId)
