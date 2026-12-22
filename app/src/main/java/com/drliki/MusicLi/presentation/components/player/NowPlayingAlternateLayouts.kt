@@ -22,6 +22,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -76,6 +77,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -94,6 +96,7 @@ import com.drliki.MusicLi.data.model.Song
 import com.drliki.MusicLi.presentation.components.AutoScrollingTextOnDemand
 import com.drliki.MusicLi.presentation.components.LocalMaterialTheme
 import com.drliki.MusicLi.presentation.components.queue.sourceIcon
+import com.drliki.MusicLi.presentation.video.FullBleedExpressiveArtworkBackdrop
 import com.drliki.MusicLi.ui.theme.RoundedSans
 import kotlin.math.PI
 import kotlin.math.cos
@@ -177,181 +180,208 @@ internal fun ExpressiveFullPlayerLayout(state: NowPlayingAlternateLayoutState) {
     val scheme = LocalMaterialTheme.current
     val isPlaying = state.isPlayingProvider()
     val isFavorite = state.isFavoriteProvider()
-    val onContainer = scheme.onPrimaryContainer
+    val useFullBleedArtwork = !state.isLandscape && !state.isPortraitFullBleedVideo
+    val useLightOverlayControls = state.isPortraitFullBleedVideo || useFullBleedArtwork
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(state.paddingValues)
-            .padding(horizontal = 20.dp)
-            .padding(bottom = 12.dp)
-            .graphicsLayer { alpha = state.expansionFractionProvider().coerceIn(0f, 1f) }
-    ) {
-        AnimatedVisibility(
-            visible = !state.isCompactHeight &&
-                (!state.isPortraitFullBleedVideo || state.showPortraitTopControls),
-            enter = fadeIn(tween(260, easing = FastOutSlowInEasing)) +
-                slideInVertically(initialOffsetY = { -it / 2 }, animationSpec = tween(260)),
-            exit = fadeOut(tween(180, easing = FastOutSlowInEasing)) +
-                slideOutVertically(targetOffsetY = { -it / 2 }, animationSpec = tween(180)),
-        ) {
-            AlternatePlayerHeader(
-                queueName = state.queueName,
-                currentQueueSourceType = state.currentQueueSourceType,
-                currentQueueIsLocked = state.currentQueueIsLocked,
-                syncedVideoEnabled = state.syncedVideoEnabled,
-                isSyncedVideoActive = state.isSyncedVideoActive,
-                isPortraitFullBleedVideo = state.isPortraitFullBleedVideo,
-                enterPip = state.enterPip,
-                centerSubtitle = false,
-                showVideoButton = false,
-                showMoreButton = false,
-                onCollapse = state.onCollapse,
-                onQueuePillClick = state.onOpenSavedQueues,
-                onVideoClick = state.onVideoClick,
-                onExitPortraitVideo = state.onExitPortraitVideo,
-                onMoreClick = state.onSongInfoClick,
+    Box(modifier = Modifier.fillMaxSize()) {
+        if (useFullBleedArtwork) {
+            FullBleedExpressiveArtworkBackdrop(
+                artworkUri = state.song.albumArtUriString,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { alpha = state.expansionFractionProvider().coerceIn(0f, 1f) },
             )
         }
-
-        if (state.isLandscape) {
-            Row(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .padding(top = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(20.dp),
-                verticalAlignment = Alignment.CenterVertically
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(state.paddingValues)
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 12.dp)
+                .graphicsLayer { alpha = state.expansionFractionProvider().coerceIn(0f, 1f) }
+        ) {
+            AnimatedVisibility(
+                visible = !state.isCompactHeight &&
+                    (!state.isPortraitFullBleedVideo || state.showPortraitTopControls),
+                enter = fadeIn(tween(260, easing = FastOutSlowInEasing)) +
+                    slideInVertically(initialOffsetY = { -it / 2 }, animationSpec = tween(260)),
+                exit = fadeOut(tween(180, easing = FastOutSlowInEasing)) +
+                    slideOutVertically(targetOffsetY = { -it / 2 }, animationSpec = tween(180)),
             ) {
-                Box(
-                    modifier = Modifier
-                        .weight(0.46f)
-                        .fillMaxHeight(),
-                    contentAlignment = Alignment.Center
-                ) {
-                    state.albumCoverSection(Modifier)
-                }
-                Column(
-                    modifier = Modifier
-                        .weight(0.54f)
-                        .fillMaxHeight(),
-                    verticalArrangement = Arrangement.SpaceBetween
-                ) {
-                    state.miniLyricsSection()
-                    AlternateMetadataRow(
-                        song = state.song,
-                        artistsText = state.artistsText,
-                        isFavorite = isFavorite,
-                        compact = true,
-                        expansionFractionProvider = state.expansionFractionProvider,
-                        onArtistClick = state.onArtistClick,
-                        onBookmarkClick = state.onBookmarkClick,
-                        onFavoriteToggle = state.onFavoriteToggle,
-                    )
-                    state.playerProgressSection()
-                    ExpressivePlayerControls(
-                        isPlayingProvider = { isPlaying },
-                        isBufferingProvider = { state.isBuffering },
-                        onPlayPause = state.onPlayPause,
-                        onPrevious = state.onPrevious,
-                        onNext = state.onNext,
-                        isShuffleEnabled = state.isShuffleEnabled,
-                        repeatMode = state.repeatMode,
-                        onShuffleToggle = state.onShuffleToggle,
-                        onRepeatToggle = state.onRepeatToggle,
-                        onLyricsClick = state.onLyricsClick,
-                        showVideoButton = state.syncedVideoEnabled,
-                        isVideoActive = state.isSyncedVideoActive,
-                        onVideoClick = state.onVideoClick,
-                        onMoreClick = state.onSongInfoClick,
-                        playPauseContainer = if (state.isPortraitFullBleedVideo) {
-                            Color.White.copy(alpha = 0.24f)
-                        } else {
-                            scheme.primary
-                        },
-                        playPauseContent = if (state.isPortraitFullBleedVideo) {
-                            Color.White
-                        } else {
-                            scheme.onPrimary
-                        },
-                        skipContainer = if (state.isPortraitFullBleedVideo) {
-                            Color.White.copy(alpha = 0.14f)
-                        } else {
-                            scheme.secondaryContainer
-                        },
-                        skipContent = if (state.isPortraitFullBleedVideo) {
-                            Color.White
-                        } else {
-                            scheme.onSecondaryContainer
-                        },
-                        isBlurActive = true,
-                    )
-                }
-            }
-        } else {
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth(),
-                contentAlignment = Alignment.Center
-            ) {
-                state.albumCoverSection(
-                    if (state.isPortraitFullBleedVideo) Modifier.fillMaxSize() else Modifier
+                AlternatePlayerHeader(
+                    queueName = state.queueName,
+                    currentQueueSourceType = state.currentQueueSourceType,
+                    currentQueueIsLocked = state.currentQueueIsLocked,
+                    syncedVideoEnabled = state.syncedVideoEnabled,
+                    isSyncedVideoActive = state.isSyncedVideoActive,
+                    isPortraitFullBleedVideo = state.isPortraitFullBleedVideo,
+                    enterPip = state.enterPip,
+                    centerSubtitle = false,
+                    showVideoButton = false,
+                    showMoreButton = false,
+                    transparentControls = useLightOverlayControls,
+                    onCollapse = state.onCollapse,
+                    onQueuePillClick = state.onOpenSavedQueues,
+                    onVideoClick = state.onVideoClick,
+                    onExitPortraitVideo = state.onExitPortraitVideo,
+                    onMoreClick = state.onSongInfoClick,
                 )
             }
-            Spacer(Modifier.height(6.dp))
-            state.miniLyricsSection()
-            Spacer(Modifier.height(4.dp))
-            AlternateMetadataRow(
-                song = state.song,
-                artistsText = state.artistsText,
-                isFavorite = isFavorite,
-                compact = false,
-                expansionFractionProvider = state.expansionFractionProvider,
-                onArtistClick = state.onArtistClick,
-                onBookmarkClick = state.onBookmarkClick,
-                onFavoriteToggle = state.onFavoriteToggle,
-            )
-            Spacer(Modifier.height(6.dp))
-            state.playerProgressSection()
-            Spacer(Modifier.height(6.dp))
-            ExpressivePlayerControls(
-                isPlayingProvider = { isPlaying },
-                isBufferingProvider = { state.isBuffering },
-                onPlayPause = state.onPlayPause,
-                onPrevious = state.onPrevious,
-                onNext = state.onNext,
-                isShuffleEnabled = state.isShuffleEnabled,
-                repeatMode = state.repeatMode,
-                onShuffleToggle = state.onShuffleToggle,
-                onRepeatToggle = state.onRepeatToggle,
-                onLyricsClick = state.onLyricsClick,
-                showVideoButton = state.syncedVideoEnabled,
-                isVideoActive = state.isSyncedVideoActive,
-                onVideoClick = state.onVideoClick,
-                onMoreClick = state.onSongInfoClick,
-                playPauseContainer = if (state.isPortraitFullBleedVideo) {
-                    Color.White.copy(alpha = 0.24f)
-                } else {
-                    scheme.primary
-                },
-                playPauseContent = if (state.isPortraitFullBleedVideo) {
-                    Color.White
-                } else {
-                    scheme.onPrimary
-                },
-                skipContainer = if (state.isPortraitFullBleedVideo) {
-                    Color.White.copy(alpha = 0.14f)
-                } else {
-                    scheme.secondaryContainer
-                },
-                skipContent = if (state.isPortraitFullBleedVideo) {
-                    Color.White
-                } else {
-                    scheme.onSecondaryContainer
-                },
-                isBlurActive = true,
-            )
+
+            if (state.isLandscape) {
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .padding(top = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(20.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .weight(0.46f)
+                            .fillMaxHeight(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        state.albumCoverSection(Modifier)
+                    }
+                    Column(
+                        modifier = Modifier
+                            .weight(0.54f)
+                            .fillMaxHeight(),
+                        verticalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        state.miniLyricsSection()
+                        AlternateMetadataRow(
+                            song = state.song,
+                            artistsText = state.artistsText,
+                            isFavorite = isFavorite,
+                            compact = true,
+                            expansionFractionProvider = state.expansionFractionProvider,
+                            onArtistClick = state.onArtistClick,
+                            onBookmarkClick = state.onBookmarkClick,
+                            onFavoriteToggle = state.onFavoriteToggle,
+                        )
+                        state.playerProgressSection()
+                        ExpressivePlayerControls(
+                            isPlayingProvider = { isPlaying },
+                            isBufferingProvider = { state.isBuffering },
+                            onPlayPause = state.onPlayPause,
+                            onPrevious = state.onPrevious,
+                            onNext = state.onNext,
+                            isShuffleEnabled = state.isShuffleEnabled,
+                            repeatMode = state.repeatMode,
+                            onShuffleToggle = state.onShuffleToggle,
+                            onRepeatToggle = state.onRepeatToggle,
+                            onLyricsClick = state.onLyricsClick,
+                            showVideoButton = state.syncedVideoEnabled,
+                            isVideoActive = state.isSyncedVideoActive,
+                            onVideoClick = state.onVideoClick,
+                            onMoreClick = state.onSongInfoClick,
+                            playPauseContainer = if (state.isPortraitFullBleedVideo) {
+                                Color.White.copy(alpha = 0.24f)
+                            } else {
+                                scheme.primary
+                            },
+                            playPauseContent = if (state.isPortraitFullBleedVideo) {
+                                Color.White
+                            } else {
+                                scheme.onPrimary
+                            },
+                            skipContainer = if (state.isPortraitFullBleedVideo) {
+                                Color.White.copy(alpha = 0.14f)
+                            } else {
+                                scheme.secondaryContainer
+                            },
+                            skipContent = if (state.isPortraitFullBleedVideo) {
+                                Color.White
+                            } else {
+                                scheme.onSecondaryContainer
+                            },
+                            isBlurActive = true,
+                        )
+                    }
+                }
+            } else {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .pointerInput(state.song.id, useFullBleedArtwork) {
+                            if (!useFullBleedArtwork) return@pointerInput
+                            var dragTotal = 0f
+                            detectHorizontalDragGestures(
+                                onDragStart = { dragTotal = 0f },
+                                onHorizontalDrag = { _, dragAmount -> dragTotal += dragAmount },
+                                onDragEnd = {
+                                    when {
+                                        dragTotal < -90f -> state.onNext()
+                                        dragTotal > 90f -> state.onPrevious()
+                                    }
+                                    dragTotal = 0f
+                                },
+                            )
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (state.isPortraitFullBleedVideo) {
+                        state.albumCoverSection(Modifier.fillMaxSize())
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                state.miniLyricsSection()
+                Spacer(Modifier.height(4.dp))
+                AlternateMetadataRow(
+                    song = state.song,
+                    artistsText = state.artistsText,
+                    isFavorite = isFavorite,
+                    compact = false,
+                    expansionFractionProvider = state.expansionFractionProvider,
+                    onArtistClick = state.onArtistClick,
+                    onBookmarkClick = state.onBookmarkClick,
+                    onFavoriteToggle = state.onFavoriteToggle,
+                )
+                Spacer(Modifier.height(6.dp))
+                state.playerProgressSection()
+                Spacer(Modifier.height(6.dp))
+                ExpressivePlayerControls(
+                    isPlayingProvider = { isPlaying },
+                    isBufferingProvider = { state.isBuffering },
+                    onPlayPause = state.onPlayPause,
+                    onPrevious = state.onPrevious,
+                    onNext = state.onNext,
+                    isShuffleEnabled = state.isShuffleEnabled,
+                    repeatMode = state.repeatMode,
+                    onShuffleToggle = state.onShuffleToggle,
+                    onRepeatToggle = state.onRepeatToggle,
+                    onLyricsClick = state.onLyricsClick,
+                    showVideoButton = state.syncedVideoEnabled,
+                    isVideoActive = state.isSyncedVideoActive,
+                    onVideoClick = state.onVideoClick,
+                    onMoreClick = state.onSongInfoClick,
+                    playPauseContainer = if (useLightOverlayControls) {
+                        Color.White.copy(alpha = 0.24f)
+                    } else {
+                        scheme.primary
+                    },
+                    playPauseContent = if (useLightOverlayControls) {
+                        Color.White
+                    } else {
+                        scheme.onPrimary
+                    },
+                    skipContainer = if (useLightOverlayControls) {
+                        Color.White.copy(alpha = 0.14f)
+                    } else {
+                        scheme.secondaryContainer
+                    },
+                    skipContent = if (useLightOverlayControls) {
+                        Color.White
+                    } else {
+                        scheme.onSecondaryContainer
+                    },
+                    isBlurActive = true,
+                )
+            }
         }
     }
 }
@@ -853,6 +883,7 @@ private fun AlternatePlayerHeader(
     centerSubtitle: Boolean,
     showVideoButton: Boolean = true,
     showMoreButton: Boolean = true,
+    transparentControls: Boolean = false,
     onCollapse: () -> Unit,
     onQueuePillClick: () -> Unit,
     onVideoClick: () -> Unit,
@@ -861,10 +892,14 @@ private fun AlternatePlayerHeader(
 ) {
     val scheme = LocalMaterialTheme.current
     val tint = scheme.onPrimaryContainer
-    val pillBg = if (isPortraitFullBleedVideo) {
-        Color.Black.copy(alpha = 0.22f)
-    } else {
-        tint.copy(alpha = 0.12f)
+    val pillBg = when {
+        transparentControls -> Color.Transparent
+        isPortraitFullBleedVideo -> Color.Black.copy(alpha = 0.22f)
+        else -> tint.copy(alpha = 0.12f)
+    }
+    val actionIconBg = when {
+        transparentControls -> Color.Transparent
+        else -> Color.Black.copy(alpha = 0.22f)
     }
     Row(
         modifier = Modifier
@@ -937,7 +972,7 @@ private fun AlternatePlayerHeader(
                 Surface(
                     onClick = enterPip,
                     shape = CircleShape,
-                    color = Color.Black.copy(alpha = 0.22f),
+                    color = actionIconBg,
                     modifier = Modifier.size(38.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
@@ -954,7 +989,7 @@ private fun AlternatePlayerHeader(
                 Surface(
                     onClick = onExitPortraitVideo,
                     shape = CircleShape,
-                    color = Color.Black.copy(alpha = 0.22f),
+                    color = actionIconBg,
                     modifier = Modifier.size(38.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {

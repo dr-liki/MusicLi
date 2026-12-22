@@ -513,7 +513,6 @@ class SyncedVideoViewModel @Inject constructor(
 
         loadJob?.cancel()
         if (currentKey != null && currentKey != key) {
-            _isPortraitBackground.value = false
             _videoAspectRatio.value = 16f / 9f
             releaseSabrOrchestrator()
             if (_playerInitialized) {

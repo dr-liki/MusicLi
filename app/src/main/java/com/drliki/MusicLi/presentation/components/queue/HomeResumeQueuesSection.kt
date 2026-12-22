@@ -336,12 +336,14 @@ private fun HomeResumeQueueCard(
                     shape = CircleShape,
                     color = cardColors.accent,
                     contentColor = cardColors.onAccent,
-                    modifier = Modifier.height(36.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(36.dp),
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 14.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.PlayArrow,

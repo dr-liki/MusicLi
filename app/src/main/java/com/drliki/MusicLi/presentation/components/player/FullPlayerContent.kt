@@ -376,6 +376,9 @@ fun FullPlayerContent(
         val nextActive = !isSyncedVideoActive
         syncedVideoViewModel.setVideoActive(nextActive)
         if (nextActive) {
+            if (nowPlayingLayout == NowPlayingLayout.EXPRESSIVE) {
+                syncedVideoViewModel.setPortraitBackground(true)
+            }
             syncedVideoViewModel.loadVideo(
                 song.title,
                 song.displayArtist,
@@ -488,9 +491,11 @@ fun FullPlayerContent(
         }
     }
 
+    val useOverlayColorScheme = isPortraitFullBleedVideo ||
+        (nowPlayingLayout == NowPlayingLayout.EXPRESSIVE && !useTwoPaneLayout)
     val baseMaterialTheme = LocalMaterialTheme.current
-    val activePlayerColorScheme = remember(baseMaterialTheme, isPortraitFullBleedVideo) {
-        if (isPortraitFullBleedVideo) {
+    val activePlayerColorScheme = remember(baseMaterialTheme, useOverlayColorScheme) {
+        if (useOverlayColorScheme) {
             portraitVideoOverlayColorScheme(baseMaterialTheme)
         } else {
             baseMaterialTheme
@@ -500,7 +505,7 @@ fun FullPlayerContent(
     val playerOnBaseColor = activePlayerColorScheme.onPrimaryContainer
     val playerAccentColor = activePlayerColorScheme.primary
     val playerOnAccentColor = activePlayerColorScheme.onPrimary
-    val transportPlayPauseColors = if (isPortraitFullBleedVideo) {
+    val transportPlayPauseColors = if (useOverlayColorScheme) {
         TransportButtonColors(
             container = Color.White.copy(alpha = 0.22f),
             content = Color.White
@@ -508,7 +513,7 @@ fun FullPlayerContent(
     } else {
         expressivePlayPauseButtonColors(activePlayerColorScheme)
     }
-    val transportSkipColors = if (isPortraitFullBleedVideo) {
+    val transportSkipColors = if (useOverlayColorScheme) {
         TransportButtonColors(
             container = Color.White.copy(alpha = 0.14f),
             content = Color.White

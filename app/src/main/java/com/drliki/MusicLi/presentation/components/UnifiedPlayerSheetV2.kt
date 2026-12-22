@@ -825,6 +825,7 @@ fun UnifiedPlayerSheetV2(
                                 isPlayingProvider = { infrequentPlayerState.isPlaying },
                                 effectivePlaybackSpeed = effectivePlaybackSpeed,
                                 isRemotePlaybackActive = isRemotePlaybackActive,
+                                fallbackArtworkUri = artModel,
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .graphicsLayer {

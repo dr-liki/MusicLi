@@ -34,8 +34,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RenderEffect
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.drliki.MusicLi.presentation.components.SmartImage
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.C
 import androidx.media3.common.PlaybackParameters
@@ -285,13 +287,59 @@ internal fun SyncedVideoClockEffect(
 }
 
 @Composable
+fun FullBleedExpressiveArtworkBackdrop(
+    artworkUri: String?,
+    modifier: Modifier = Modifier,
+) {
+    Box(modifier = modifier.fillMaxSize().background(Color.Black)) {
+        if (!artworkUri.isNullOrBlank()) {
+            SmartImage(
+                model = artworkUri,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        // Subtle zoomed-in full-bleed framing matching PixelMusic style.
+                        scaleX = 1.06f
+                        scaleY = 1.06f
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                            renderEffect = buildProgressiveBottomVideoBlur(
+                                radiusPx = 28.dp.toPx(),
+                                top = size.height * 0.48f,
+                                bottom = size.height * 1.5f,
+                                feather = size.height * 0.20f,
+                            )
+                        }
+                    },
+            )
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        0.00f to Color.Black.copy(alpha = 0.34f),
+                        0.30f to Color.Transparent,
+                        0.50f to Color.Black.copy(alpha = 0.16f),
+                        0.68f to Color.Black.copy(alpha = 0.56f),
+                        0.84f to Color.Black.copy(alpha = 0.78f),
+                        1.00f to Color.Black.copy(alpha = 0.90f),
+                    )
+                )
+        )
+    }
+}
+
+@Composable
 fun SyncedBackgroundVideoLayer(
     viewModel: SyncedVideoViewModel,
     currentPositionProvider: () -> Long,
     isPlayingProvider: () -> Boolean,
     effectivePlaybackSpeed: Float,
     isRemotePlaybackActive: Boolean,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    fallbackArtworkUri: String? = null,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val isFullscreen by viewModel.isFullscreen.collectAsStateWithLifecycle()
@@ -300,7 +348,14 @@ fun SyncedBackgroundVideoLayer(
     val videoAspectRatio by viewModel.videoAspectRatio.collectAsStateWithLifecycle()
 
     if (readyState == null || isFullscreen || isInPip) {
-        Box(modifier = modifier.fillMaxSize().background(Color.Black))
+        if (!fallbackArtworkUri.isNullOrBlank()) {
+            FullBleedExpressiveArtworkBackdrop(
+                artworkUri = fallbackArtworkUri,
+                modifier = modifier,
+            )
+        } else {
+            Box(modifier = modifier.fillMaxSize().background(Color.Black))
+        }
         return
     }
 
