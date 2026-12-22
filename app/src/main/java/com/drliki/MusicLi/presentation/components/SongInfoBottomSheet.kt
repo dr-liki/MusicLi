@@ -48,6 +48,7 @@ import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.ContentCut
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Menu
@@ -87,6 +88,7 @@ import com.drliki.MusicLi.data.explore.isExploreStream
 import com.drliki.MusicLi.data.model.Song
 import com.drliki.MusicLi.data.offline.CloudOfflineRepository
 import com.drliki.MusicLi.data.offline.OfflineDownloadStatus
+import com.drliki.MusicLi.presentation.audioeditor.AudioEditorDialog
 import com.drliki.MusicLi.presentation.components.subcomps.AutoSizingTextToFill
 import com.drliki.MusicLi.utils.formatDuration
 import com.drliki.MusicLi.utils.shapes.RoundedStarShape
@@ -150,6 +152,7 @@ fun SongInfoBottomSheet(
 ) {
     val context = LocalContext.current
     var showEditSheet by remember { mutableStateOf(false) }
+    var showAudioEditor by remember { mutableStateOf(false) }
     var showArtistPicker by remember { mutableStateOf(false) }
     var showTonePickerDialog by remember { mutableStateOf(false) }
     var toneConfirmationTarget by remember { mutableStateOf<ToneTarget?>(null) }
@@ -790,6 +793,22 @@ fun SongInfoBottomSheet(
                                             }
                                         } else if (!isCloudSong) {
                                             item {
+                                                FilledTonalButton(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .heightIn(min = 66.dp),
+                                                    shape = CircleShape,
+                                                    onClick = { showAudioEditor = true },
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.ContentCut,
+                                                        contentDescription = null,
+                                                    )
+                                                    Spacer(Modifier.width(10.dp))
+                                                    Text("Audio cutter")
+                                                }
+                                            }
+                                            item {
                                                 RingtoneActionButton(
                                                     modifier = Modifier
                                                         .fillMaxWidth()
@@ -797,6 +816,23 @@ fun SongInfoBottomSheet(
                                                     showText = true,
                                                     onClick = { showTonePickerDialog = true },
                                                 )
+                                            }
+                                        } else if (!offlineFilePath.isNullOrBlank()) {
+                                            item {
+                                                FilledTonalButton(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .heightIn(min = 66.dp),
+                                                    shape = CircleShape,
+                                                    onClick = { showAudioEditor = true },
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.ContentCut,
+                                                        contentDescription = null,
+                                                    )
+                                                    Spacer(Modifier.width(10.dp))
+                                                    Text("Audio cutter")
+                                                }
                                             }
                                         }
 
@@ -994,6 +1030,16 @@ fun SongInfoBottomSheet(
                 }
             }
         }
+    }
+
+    if (showAudioEditor) {
+        AudioEditorDialog(
+            song = song,
+            sourcePath = if (isCloudSong) offlineFilePath else song.path.takeIf { it.isNotBlank() },
+            allowReplaceOriginal = !isCloudSong,
+            onDismiss = { showAudioEditor = false },
+            onSaved = { showAudioEditor = false },
+        )
     }
 
     EditSongSheet(

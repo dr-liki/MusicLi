@@ -720,7 +720,7 @@ internal fun StudioDockFullPlayerLayout(state: NowPlayingAlternateLayoutState) {
         } else {
             // Keep top margin compact and add generous bottom breathing room below the 5-button dock.
             // Equal flexible spacers around Set 2 keep Set 1 and Set 3 equidistant from Set 2.
-            val topPadding = 12.dp
+            val topPadding = 24.dp
             val bottomPadding = 24.dp
             val contentWidth = (maxWidth - 48.dp).coerceAtLeast(0.dp)
             val transportToDockGap = 24.dp
