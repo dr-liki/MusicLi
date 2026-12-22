@@ -325,7 +325,7 @@ private fun HomeResumeQueueCard(
                 trackColor = cardColors.content.copy(alpha = 0.14f),
             )
 
-            // Bottom Action Bar: compact Resume + Preview pills on left, red Delete + 3-dot on right.
+            // Bottom Action Bar: Resume pill, Preview icon, red Delete icon, and 3-dot icon in sequence at matching 36.dp height.
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -336,16 +336,17 @@ private fun HomeResumeQueueCard(
                     shape = CircleShape,
                     color = cardColors.accent,
                     contentColor = cardColors.onAccent,
+                    modifier = Modifier.height(36.dp),
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                        modifier = Modifier.padding(horizontal = 14.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.PlayArrow,
                             contentDescription = null,
-                            modifier = Modifier.size(16.dp),
+                            modifier = Modifier.size(18.dp),
                         )
                         Text(
                             text = stringResource(R.string.home_resume_queue_action_short),
@@ -360,33 +361,23 @@ private fun HomeResumeQueueCard(
                     shape = CircleShape,
                     color = cardColors.content.copy(alpha = 0.12f),
                     contentColor = cardColors.content,
+                    modifier = Modifier.size(36.dp),
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
+                    Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = Icons.Rounded.Visibility,
-                            contentDescription = null,
-                            modifier = Modifier.size(15.dp),
-                        )
-                        Text(
-                            text = stringResource(R.string.queue_badge_preview),
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
-                            maxLines = 1,
+                            contentDescription = stringResource(R.string.queue_badge_preview),
+                            modifier = Modifier.size(18.dp),
                         )
                     }
                 }
-
-                Spacer(Modifier.weight(1f))
 
                 Surface(
                     onClick = onDelete,
                     shape = CircleShape,
                     color = MaterialTheme.colorScheme.errorContainer,
                     contentColor = MaterialTheme.colorScheme.onErrorContainer,
-                    modifier = Modifier.size(34.dp),
+                    modifier = Modifier.size(36.dp),
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
@@ -403,7 +394,7 @@ private fun HomeResumeQueueCard(
                         shape = CircleShape,
                         color = cardColors.content.copy(alpha = 0.12f),
                         contentColor = cardColors.content,
-                        modifier = Modifier.size(34.dp),
+                        modifier = Modifier.size(36.dp),
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(

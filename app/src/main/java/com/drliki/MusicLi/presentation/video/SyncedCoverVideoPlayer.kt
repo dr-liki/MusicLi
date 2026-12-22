@@ -95,14 +95,25 @@ fun SyncedCoverVideoPlayer(
     val readyState = uiState as? SyncedVideoUiState.Ready
     var videoAspectRatio by remember(readyState?.bundle?.videoId, readyState?.activeStream?.itag) {
         mutableFloatStateOf(
-            if (readyState != null) computeVideoAspectRatio(viewModel.player, readyState.activeStream) else 16f / 9f
+            readyState?.activeStream?.let { s ->
+                val w = s.width?.takeIf { it > 0 }
+                val h = s.height?.takeIf { it > 0 }
+                if (w != null && h != null) w.toFloat() / h.toFloat() else null
+            } ?: 16f / 9f
         )
     }
 
     if (readyState != null) {
         DisposableEffect(readyState.bundle.videoId, readyState.activeStream.itag) {
             val player = viewModel.player
-            videoAspectRatio = computeVideoAspectRatio(player, readyState.activeStream)
+            val streamRatio = readyState.activeStream.let { s ->
+                val w = s.width?.takeIf { it > 0 }
+                val h = s.height?.takeIf { it > 0 }
+                if (w != null && h != null) w.toFloat() / h.toFloat() else null
+            }
+            if (streamRatio != null && streamRatio.isFinite() && streamRatio > 0f) {
+                videoAspectRatio = streamRatio
+            }
             val listener = object : androidx.media3.common.Player.Listener {
                 override fun onVideoSizeChanged(videoSize: androidx.media3.common.VideoSize) {
                     if (videoSize.width > 0 && videoSize.height > 0) {
@@ -138,8 +149,8 @@ fun SyncedCoverVideoPlayer(
         contentAlignment = Alignment.Center,
     ) {
         val aspectFittedModifier = if (maxHeight != androidx.compose.ui.unit.Dp.Unspecified && maxHeight < maxWidth) {
-            val containerAspect = maxWidth / maxHeight
-            if (containerAspect > containerAspectRatio) {
+            val expectedHeightAtFullWidth = maxWidth / containerAspectRatio
+            if (expectedHeightAtFullWidth > maxHeight + 1.dp) {
                 Modifier
                     .fillMaxHeight()
                     .aspectRatio(containerAspectRatio)

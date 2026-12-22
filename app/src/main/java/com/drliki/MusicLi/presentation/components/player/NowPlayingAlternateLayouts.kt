@@ -693,29 +693,40 @@ internal fun StudioDockFullPlayerLayout(state: NowPlayingAlternateLayoutState) {
             val topPadding = 12.dp
             val bottomPadding = 24.dp
             val contentWidth = (maxWidth - 48.dp).coerceAtLeast(0.dp)
-            val reservedForControls = transportHeight + 12.dp + dockHeight +
+            val transportToDockGap = 24.dp
+            val reservedForControls = transportHeight + transportToDockGap + dockHeight +
                 (if (isCompactVertical) 152.dp else 172.dp) + topPadding + bottomPadding
             val maxMediaHeight = (availableHeight - reservedForControls).coerceAtLeast(0.dp)
-            val boundedArtHeight = if (state.isSyncedVideoActive) {
-                val safeVideoAspect = state.videoAspectRatio.coerceIn(0.6f, 2.6f)
-                (contentWidth / safeVideoAspect).coerceAtMost(maxMediaHeight)
-            } else {
-                minOf(contentWidth, maxMediaHeight)
-            }
+            // Keep Set 1 fixed at the square album-art slot height so the video sits dead-center
+            // in the album art position and Set 2 never shifts when toggling video on or off.
+            val artSlotHeight = minOf(contentWidth, maxMediaHeight)
             Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(start = 24.dp, end = 24.dp, top = topPadding, bottom = bottomPadding),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                // Set 1: Album art / inline video box pinned to progress bar width
+                // Set 1: Album art / centered full-width inline video slot
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(boundedArtHeight),
+                        .height(artSlotHeight),
                     contentAlignment = Alignment.Center
                 ) {
-                    state.albumCoverSection(Modifier.fillMaxSize())
+                    if (state.isSyncedVideoActive) {
+                        val safeVideoAspect = state.videoAspectRatio.coerceIn(0.6f, 2.6f)
+                        val targetVideoHeight = (contentWidth / safeVideoAspect).coerceAtMost(artSlotHeight)
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(targetVideoHeight),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            state.albumCoverSection(Modifier.fillMaxWidth())
+                        }
+                    } else {
+                        state.albumCoverSection(Modifier.fillMaxSize())
+                    }
                 }
 
                 Spacer(modifier = Modifier.weight(1f))
@@ -748,7 +759,7 @@ internal fun StudioDockFullPlayerLayout(state: NowPlayingAlternateLayoutState) {
                 Column(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                    verticalArrangement = Arrangement.spacedBy(transportToDockGap)
                 ) {
                     StudioTransportRow(
                         isPlaying = isPlaying,
