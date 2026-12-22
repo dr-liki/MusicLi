@@ -319,6 +319,7 @@ fun FullPlayerContent(
     val isSyncedVideoActive by syncedVideoViewModel.isVideoActive.collectAsStateWithLifecycle()
     val isVideoFullscreen by syncedVideoViewModel.isFullscreen.collectAsStateWithLifecycle()
     val isPortraitBackground by syncedVideoViewModel.isPortraitBackground.collectAsStateWithLifecycle()
+    val videoAspectRatio by syncedVideoViewModel.videoAspectRatio.collectAsStateWithLifecycle()
     val syncedVideoEnabled by playerViewModel.syncedVideoEnabled.collectAsStateWithLifecycle()
     val stablePlayerState by playerViewModel.stablePlayerState.collectAsStateWithLifecycle()
     val effectivePlaybackSpeed by playerViewModel.effectivePlaybackSpeed.collectAsStateWithLifecycle()
@@ -1396,6 +1397,7 @@ fun FullPlayerContent(
                     showPortraitTopControls = showPortraitTopControls,
                     syncedVideoEnabled = syncedVideoEnabled,
                     isSyncedVideoActive = isSyncedVideoActive,
+                    videoAspectRatio = videoAspectRatio,
                     isBuffering = stablePlayerState.isBuffering,
                     isPlayingProvider = isPlayingProvider,
                     isFavoriteProvider = isFavoriteProvider,

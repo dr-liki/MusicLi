@@ -251,4 +251,16 @@ class VideoCandidateMatchTest {
             )?.videoId
         )
     }
+
+    @Test
+    fun unrelatedGamingAndTitleMismatchUploadsAreRejected() {
+        assertTrue(isUnrelatedVideoUpload("PUBG Mobile Montage | Full Video", "Pro Gamer", "Kesariya"))
+        assertTrue(isUnrelatedVideoUpload("BGMI Clutch 4K", "TSeries", "Kesariya"))
+        assertTrue(isUnrelatedVideoUpload("Song Full Video", "CoolGamingYT", "Kesariya"))
+        assertFalse(isUnrelatedVideoUpload("PUBG Theme Song Official Video", "Official Channel", "PUBG Theme"))
+        assertFalse(isUnrelatedVideoUpload("Kesariya (Official Video) 4K", "Sony Music India", "Kesariya"))
+
+        assertFalse(hasMinimumTitleTokenOverlap("Random PUBG Montage", "Kesariya"))
+        assertTrue(hasMinimumTitleTokenOverlap("Kesariya Full Video", "Kesariya"))
+    }
 }

@@ -114,6 +114,7 @@ internal data class NowPlayingAlternateLayoutState(
     val showPortraitTopControls: Boolean,
     val syncedVideoEnabled: Boolean,
     val isSyncedVideoActive: Boolean,
+    val videoAspectRatio: Float = 16f / 9f,
     val isBuffering: Boolean,
     val isPlayingProvider: () -> Boolean,
     val isFavoriteProvider: () -> Boolean,
@@ -626,7 +627,7 @@ internal fun StudioDockFullPlayerLayout(state: NowPlayingAlternateLayoutState) {
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(horizontal = 20.dp)
-                    .padding(top = 10.dp, bottom = 10.dp),
+                    .padding(top = 10.dp, bottom = 24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Bottom
             ) {
@@ -687,21 +688,27 @@ internal fun StudioDockFullPlayerLayout(state: NowPlayingAlternateLayoutState) {
                 }
             }
         } else {
-            // Equal outer top & bottom margin, and equal flexible spacers around Set 2 so
-            // Set 1 (album art / video) and Set 3 (transport + dock) stay equidistant from Set 2.
-            val edgePadding = 12.dp
+            // Keep top margin compact and add generous bottom breathing room below the 5-button dock.
+            // Equal flexible spacers around Set 2 keep Set 1 and Set 3 equidistant from Set 2.
+            val topPadding = 12.dp
+            val bottomPadding = 24.dp
+            val contentWidth = (maxWidth - 48.dp).coerceAtLeast(0.dp)
+            val reservedForControls = transportHeight + 12.dp + dockHeight +
+                (if (isCompactVertical) 168.dp else 196.dp) + topPadding + bottomPadding
+            val maxMediaHeight = (availableHeight - reservedForControls).coerceAtLeast(0.dp)
             val boundedArtHeight = if (state.isSyncedVideoActive) {
-                ((maxWidth - 48.dp) * 9f / 16f).coerceIn(170.dp, availableHeight * 0.34f)
+                val safeVideoAspect = state.videoAspectRatio.coerceIn(0.6f, 2.6f)
+                (contentWidth / safeVideoAspect).coerceAtMost(maxMediaHeight)
             } else {
-                minOf(maxWidth - 48.dp, availableHeight * 0.36f).coerceIn(160.dp, 310.dp)
+                minOf(contentWidth, maxMediaHeight)
             }
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(horizontal = 24.dp, vertical = edgePadding),
+                    .padding(start = 24.dp, end = 24.dp, top = topPadding, bottom = bottomPadding),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                // Set 1: Album art / inline video box
+                // Set 1: Album art / inline video box pinned to progress bar width
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()

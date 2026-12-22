@@ -527,8 +527,6 @@ fun HomeScreen(
                                 },
                                 themeStateHolder = playerViewModel.themeStateHolder,
                                 currentSongId = currentSong?.id,
-                                isPlaybackPlaying = isPlaybackPlaying,
-                                albumArtPaletteStyle = albumArtPaletteStyle,
                                 contentPadding = PaddingValues(start = 8.dp, end = 24.dp)
                             )
                         }
@@ -615,6 +613,8 @@ fun HomeScreen(
                                     }
                                 },
                                 currentSongId = currentSong?.id,
+                                isPlaybackPlaying = isPlaybackPlaying,
+                                albumArtPaletteStyle = albumArtPaletteStyle,
                                 contentPadding = PaddingValues(start = 16.dp, end = 24.dp)
                             )
                         }
@@ -662,8 +662,6 @@ fun HomeScreen(
                                 },
                                 themeStateHolder = playerViewModel.themeStateHolder,
                                 currentSongId = currentSong?.id,
-                                isPlaybackPlaying = isPlaybackPlaying,
-                                albumArtPaletteStyle = albumArtPaletteStyle,
                                 contentPadding = PaddingValues(start = 8.dp, end = 24.dp)
                             )
                         }
@@ -712,6 +710,8 @@ fun HomeScreen(
                                     }
                                 },
                                 currentSongId = currentSong?.id,
+                                isPlaybackPlaying = isPlaybackPlaying,
+                                albumArtPaletteStyle = albumArtPaletteStyle,
                                 contentPadding = PaddingValues(start = 16.dp, end = 24.dp)
                             )
                         }

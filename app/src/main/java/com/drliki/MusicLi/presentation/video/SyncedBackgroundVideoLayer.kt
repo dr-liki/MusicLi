@@ -8,7 +8,9 @@ import android.os.Build
 import android.os.SystemClock
 import android.view.TextureView
 import androidx.annotation.RequiresApi
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -70,28 +72,68 @@ internal fun letterboxBarFraction(pixels: IntArray, width: Int, height: Int): Fl
     return if (bar < 0.03f) 0f else bar.coerceAtMost(0.25f)
 }
 
+private val letterboxBarCache = java.util.concurrent.ConcurrentHashMap<String, Float>()
+private const val LETTERBOX_CACHE_MAX_SIZE = 128
+
+internal fun isFrameMostlyBlack(pixels: IntArray, width: Int, height: Int): Boolean {
+    if (width <= 0 || height <= 0 || pixels.size < width * height) return true
+    var brightPixels = 0
+    val sampleStep = maxOf(1, (width * height) / 400)
+    var sampled = 0
+    var i = 0
+    while (i < width * height) {
+        val c = pixels[i]
+        val luma = (((c shr 16) and 0xFF) * 3 + ((c shr 8) and 0xFF) * 6 + (c and 0xFF)) / 10
+        if (luma > 28) brightPixels++
+        sampled++
+        i += sampleStep
+    }
+    return sampled == 0 || brightPixels * 20 < sampled
+}
+
 @Composable
 internal fun rememberLetterboxBar(textureView: TextureView?, key: Any?): Float {
-    var bar by remember(key) { mutableFloatStateOf(0f) }
+    val cacheKey = key as? String
+    val cachedBar = remember(cacheKey) { cacheKey?.let(letterboxBarCache::get) }
+    var bar by remember(key) { mutableFloatStateOf(cachedBar ?: 0f) }
     LaunchedEffect(textureView, key) {
         val tv = textureView ?: return@LaunchedEffect
         var seen = Float.MAX_VALUE
-        for ((index, waitMs) in listOf(1_500L, 2_500L, 4_000L).withIndex()) {
+        var hasValidSample = false
+        for (waitMs in listOf(180L, 450L, 1_100L, 2_400L)) {
             delay(waitMs)
             if (!tv.isAvailable) continue
             val bmp = runCatching { tv.getBitmap(32, 90) }.getOrNull() ?: continue
-            val sample = try {
+            val sample: Float? = try {
                 val px = IntArray(bmp.width * bmp.height)
                 bmp.getPixels(px, 0, bmp.width, 0, 0, bmp.width, bmp.height)
-                letterboxBarFraction(px, bmp.width, bmp.height)
+                if (isFrameMostlyBlack(px, bmp.width, bmp.height)) {
+                    null
+                } else {
+                    letterboxBarFraction(px, bmp.width, bmp.height)
+                }
             } finally {
                 bmp.recycle()
             }
+            if (sample == null) continue
             seen = minOf(seen, sample)
-            if (index >= 1) bar = seen
+            hasValidSample = true
+            bar = seen
+            if (cacheKey != null) {
+                if (letterboxBarCache.size >= LETTERBOX_CACHE_MAX_SIZE) {
+                    letterboxBarCache.clear()
+                }
+                letterboxBarCache[cacheKey] = seen
+            }
+            // If the first valid bright frame has no bars, keep checking briefly only once or twice.
+            if (hasValidSample && seen == 0f && waitMs >= 1_100L) break
         }
     }
-    return animateFloatAsState(targetValue = bar, label = "letterboxBar").value
+    return animateFloatAsState(
+        targetValue = bar,
+        animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+        label = "letterboxBar",
+    ).value
 }
 
 @RequiresApi(Build.VERSION_CODES.S)

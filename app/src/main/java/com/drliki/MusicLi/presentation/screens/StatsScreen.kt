@@ -112,9 +112,12 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import com.drliki.MusicLi.presentation.components.explore.LocalExplorePaletteStyle
+import com.drliki.MusicLi.presentation.components.explore.rememberExploreCardColors
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -201,6 +204,7 @@ fun StatsScreen(
     recapEntryViewModel: RecapEntryViewModel = hiltViewModel()
 ) {
     val uiState by statsViewModel.uiState.collectAsStateWithLifecycle()
+    val albumArtPaletteStyle by playerViewModel.albumArtPaletteStyle.collectAsStateWithLifecycle()
     val recapEntries by recapEntryViewModel.statsEntries.collectAsStateWithLifecycle()
     val summary = uiState.summary
     val lazyListState = rememberLazyListState()
@@ -537,38 +541,40 @@ fun StatsScreen(
                                             modifier = Modifier.padding(horizontal = ScreenGutter),
                                         )
                                     }
-                                    DiscoveryShelvesSection(
-                                        forgottenFavorites = uiState.forgottenFavorites,
-                                        risingThisWeek = uiState.risingThisWeek,
-                                        onPlaySong = { song, songs, label ->
-                                            coroutineScope.launch {
-                                                val queue = statsViewModel.refreshExploreSongsIfNeeded(songs)
-                                                val resolvedSong = queue.firstOrNull { it.id == song.id } ?: song
-                                                val descriptor = when (label) {
-                                                    "Rising This Week" -> QueueContextDescriptor(
-                                                        queueId = QueueKey.mixRising(),
-                                                        title = label,
-                                                        sourceType = QueueSourceType.MIX,
-                                                        contextRef = "rising_this_week",
+                                    CompositionLocalProvider(LocalExplorePaletteStyle provides albumArtPaletteStyle) {
+                                        DiscoveryShelvesSection(
+                                            forgottenFavorites = uiState.forgottenFavorites,
+                                            risingThisWeek = uiState.risingThisWeek,
+                                            onPlaySong = { song, songs, label ->
+                                                coroutineScope.launch {
+                                                    val queue = statsViewModel.refreshExploreSongsIfNeeded(songs)
+                                                    val resolvedSong = queue.firstOrNull { it.id == song.id } ?: song
+                                                    val descriptor = when (label) {
+                                                        "Rising This Week" -> QueueContextDescriptor(
+                                                            queueId = QueueKey.mixRising(),
+                                                            title = label,
+                                                            sourceType = QueueSourceType.MIX,
+                                                            contextRef = "rising_this_week",
+                                                        )
+                                                        "Rediscover Favorites" -> QueueContextDescriptor(
+                                                            queueId = QueueKey.mixRediscover(),
+                                                            title = label,
+                                                            sourceType = QueueSourceType.MIX,
+                                                            contextRef = "rediscover_favorites",
+                                                        )
+                                                        else -> null
+                                                    }
+                                                    playerViewModel.showAndPlaySong(
+                                                        song = resolvedSong,
+                                                        contextSongs = queue,
+                                                        queueName = label,
+                                                        queueDescriptor = descriptor,
                                                     )
-                                                    "Rediscover Favorites" -> QueueContextDescriptor(
-                                                        queueId = QueueKey.mixRediscover(),
-                                                        title = label,
-                                                        sourceType = QueueSourceType.MIX,
-                                                        contextRef = "rediscover_favorites",
-                                                    )
-                                                    else -> null
                                                 }
-                                                playerViewModel.showAndPlaySong(
-                                                    song = resolvedSong,
-                                                    contextSongs = queue,
-                                                    queueName = label,
-                                                    queueDescriptor = descriptor,
-                                                )
-                                            }
-                                        },
-                                        modifier = Modifier.padding(horizontal = ScreenGutter)
-                                    )
+                                            },
+                                            modifier = Modifier.padding(horizontal = ScreenGutter)
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -590,15 +596,17 @@ fun StatsScreen(
                                         modifier = Modifier.padding(horizontal = ScreenGutter),
                                     )
                                 }
-                                HeavyRotationSection(
-                                    summary = summary,
-                                    artistImages = artistImages,
-                                    selected = selectedRotation,
-                                    onSelected = { selectedRotation = it },
-                                    onEntryClick = onRotationEntryClick,
-                                    onViewAllClick = { viewAllDimension = selectedRotation },
-                                    modifier = Modifier.padding(horizontal = ScreenGutter)
-                                )
+                                CompositionLocalProvider(LocalExplorePaletteStyle provides albumArtPaletteStyle) {
+                                    HeavyRotationSection(
+                                        summary = summary,
+                                        artistImages = artistImages,
+                                        selected = selectedRotation,
+                                        onSelected = { selectedRotation = it },
+                                        onEntryClick = onRotationEntryClick,
+                                        onViewAllClick = { viewAllDimension = selectedRotation },
+                                        modifier = Modifier.padding(horizontal = ScreenGutter)
+                                    )
+                                }
                             }
                         }
                         item(key = "heatmaps", contentType = "heatmaps") {
@@ -2397,8 +2405,13 @@ private fun RotationSpotlightCard(
     val haptics = LocalHapticFeedback.current
     val interactionSource = remember { MutableInteractionSource() }
     val pressScale = animatedPressScale(interactionSource)
-    val container = MaterialTheme.colorScheme.secondaryContainer
-    val content = MaterialTheme.colorScheme.onSecondaryContainer
+    val dynamicColors = if (entry.dimension == RotationDimension.Tracks) {
+        rememberExploreCardColors(entry.artUri)
+    } else null
+    val container = dynamicColors?.container ?: MaterialTheme.colorScheme.secondaryContainer
+    val content = dynamicColors?.content ?: MaterialTheme.colorScheme.onSecondaryContainer
+    val badgeBg = dynamicColors?.accent ?: MaterialTheme.colorScheme.tertiary
+    val badgeFg = dynamicColors?.onAccent ?: MaterialTheme.colorScheme.onTertiary
     val badgeShape = MaterialShapes.Cookie9Sided.toShape()
 
     Row(
@@ -2440,14 +2453,14 @@ private fun RotationSpotlightCard(
                     .background(container)
                     .padding(3.dp)
                     .clip(badgeShape)
-                    .background(MaterialTheme.colorScheme.tertiary),
+                    .background(badgeBg),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     text = NumberFormat.getIntegerInstance().format(1),
                     style = MaterialTheme.typography.titleMedium,
                     fontFamily = rememberStatsFlexFont(weight = 800, width = 110f),
-                    color = MaterialTheme.colorScheme.onTertiary
+                    color = badgeFg
                 )
             }
         }
@@ -2522,8 +2535,14 @@ private fun RotationRankRow(
     val interactionSource = remember { MutableInteractionSource() }
     val pressScale = animatedPressScale(interactionSource, pressedScale = 0.97f)
     val meter = animatedFraction(fractionOfLeader)
-    val meterColor = MaterialTheme.colorScheme.primary
-    val meterTrack = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+    val dynamicColors = if (entry.dimension == RotationDimension.Tracks) {
+        rememberExploreCardColors(entry.artUri)
+    } else null
+    val rowContainer = dynamicColors?.container ?: MaterialTheme.colorScheme.surfaceContainer
+    val rowContent = dynamicColors?.content ?: MaterialTheme.colorScheme.onSurface
+    val rowSubContent = dynamicColors?.subContent ?: MaterialTheme.colorScheme.onSurfaceVariant
+    val meterColor = dynamicColors?.accent ?: MaterialTheme.colorScheme.primary
+    val meterTrack = (dynamicColors?.accent ?: MaterialTheme.colorScheme.primary).copy(alpha = 0.14f)
 
     Row(
         modifier = modifier
@@ -2534,8 +2553,8 @@ private fun RotationRankRow(
                 scaleY = scale
             }
             .clip(shape)
-            .background(MaterialTheme.colorScheme.surfaceContainer)
-            .clickable(interactionSource = interactionSource, indication = ripple()) {
+            .background(rowContainer)
+            .clickable(interactionSource = interactionSource, indication = ripple(color = rowContent)) {
                 haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
                 onClick(entry)
             }
@@ -2548,7 +2567,7 @@ private fun RotationRankRow(
             modifier = Modifier.width(20.dp),
             style = MaterialTheme.typography.titleMedium,
             fontFamily = rememberStatsFlexFont(weight = 740, width = 108f),
-            color = MaterialTheme.colorScheme.primary,
+            color = meterColor,
             textAlign = TextAlign.Center
         )
         RotationArtwork(
@@ -2565,7 +2584,7 @@ private fun RotationRankRow(
                 text = entry.title,
                 style = MaterialTheme.typography.titleSmall,
                 fontFamily = rememberStatsFlexFont(weight = 640, width = 104f),
-                color = MaterialTheme.colorScheme.onSurface,
+                color = rowContent,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -2573,7 +2592,7 @@ private fun RotationRankRow(
                 Text(
                     text = supporting,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = rowSubContent,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -2602,13 +2621,13 @@ private fun RotationRankRow(
                 text = formatListeningDurationCompact(entry.durationMs),
                 style = MaterialTheme.typography.labelLarge,
                 fontFamily = rememberStatsFlexFont(weight = 700, width = 106f),
-                color = MaterialTheme.colorScheme.onSurface,
+                color = rowContent,
                 maxLines = 1
             )
             Text(
                 text = pluralStringResource(R.plurals.stats_plays_count, entry.playCount, entry.playCount),
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = rowSubContent,
                 maxLines = 1
             )
         }

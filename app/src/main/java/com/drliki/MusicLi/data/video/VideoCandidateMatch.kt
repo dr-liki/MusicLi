@@ -18,6 +18,42 @@ private val UNRELATED_UPLOAD_WORDS = setOf(
     "edit", "edits", "status", "tiktok", "reels",
 )
 
+/**
+ * Returns true when a YouTube upload looks like an unrelated gaming/montage/edit clip
+ * (unless the wanted song title itself contains that word).
+ */
+internal fun isUnrelatedVideoUpload(
+    candidateTitle: String,
+    candidateChannel: String,
+    wantedTitle: String = "",
+): Boolean {
+    val normalizedTitle = TextMatch.normalize(candidateTitle)
+    val words = normalizedTitle.split(' ').toSet()
+    val wantedWords = TextMatch.normalize(wantedTitle).split(' ').toSet()
+    if (UNRELATED_UPLOAD_WORDS.any { it in words && it !in wantedWords }) return true
+    if ("free fire" in normalizedTitle && "free fire" !in TextMatch.normalize(wantedTitle)) return true
+    if ("e sports" in normalizedTitle && "e sports" !in TextMatch.normalize(wantedTitle)) return true
+    val compactChannel = TextMatch.normalize(candidateChannel).replace(" ", "")
+    if (("gaming" in compactChannel || "gamer" in compactChannel) &&
+        "gaming" !in wantedWords && "gamer" !in wantedWords
+    ) return true
+    return false
+}
+
+/**
+ * Returns true when the candidate title shares at least one significant word with the wanted song title.
+ */
+internal fun hasMinimumTitleTokenOverlap(
+    candidateTitle: String,
+    wantedTitle: String,
+): Boolean {
+    val wantedTokens = TextMatch.tokens(TextMatch.baseTitle(wantedTitle))
+        .ifEmpty { TextMatch.normalize(wantedTitle).split(' ').filter { it.length >= 2 }.toSet() }
+    if (wantedTokens.isEmpty()) return true
+    val candidateTokens = TextMatch.normalize(candidateTitle).split(' ').toSet()
+    return wantedTokens.any { it in candidateTokens }
+}
+
 private val LABEL_CHANNELS = listOf(
     "tseries", "tips", "saregama", "sonymusic", "zeemusic", "yrf", "universal", "musicindia",
     "warner", "adityamusic", "timesmusic", "laharimusic", "speedrecords", "thinkmusic",
@@ -218,14 +254,10 @@ fun scoreVideoCandidate(
     if (wantedTokens.isEmpty() || !words.containsAll(wantedTokens)) return null
 
     if (!TextMatch.isSameTake(candidateTitle, wantedTitle, wantedArtist, candidateArtist)) return null
-    val wantedWordsForUploads = TextMatch.normalize(wantedTitle).split(' ').toSet()
-    if (UNRELATED_UPLOAD_WORDS.any { it in words && it !in wantedWordsForUploads } ||
-        "free fire" in title || "e sports" in title
-    ) return null
+    if (isUnrelatedVideoUpload(candidateTitle, candidateArtist, wantedTitle)) return null
 
     fun compact(value: String) = TextMatch.normalize(value).replace(" ", "")
     val channel = compact(candidateArtist)
-    if ("gaming" in channel || "gamer" in channel) return null
     val compactTitle = title.replace(" ", "")
     val fromLabel = LABEL_CHANNELS.any { it in channel }
     var artistOwnsChannel = false

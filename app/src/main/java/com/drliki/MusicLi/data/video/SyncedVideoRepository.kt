@@ -220,15 +220,24 @@ class SyncedVideoRepository @Inject constructor(
                     title = rawDbEntity.videoTitle.orEmpty(),
                     channel = rawDbEntity.videoChannel.orEmpty(),
                 )
+            val staleAutoUnrelated = rawDbEntity != null &&
+                !rawDbEntity.isManualOverride &&
+                rawDbEntity.videoTitle != null &&
+                (isUnrelatedVideoUpload(
+                    candidateTitle = rawDbEntity.videoTitle.orEmpty(),
+                    candidateChannel = rawDbEntity.videoChannel.orEmpty(),
+                    wantedTitle = trackTitle,
+                ) || !hasMinimumTitleTokenOverlap(rawDbEntity.videoTitle.orEmpty(), trackTitle))
+            val staleAutoMatch = staleAutoStillArt || staleAutoUnrelated
             val dbEntity = if (rawDbEntity != null &&
-                (rawDbEntity.isManualOverride || (!ignoreAutoCache && !staleAutoStillArt))
+                (rawDbEntity.isManualOverride || (!ignoreAutoCache && !staleAutoMatch))
             ) {
                 rawDbEntity
             } else null
 
             val userOverride = selectedVideoId?.takeIf { it.isNotBlank() }
                 ?: dbEntity?.videoId
-                ?: if (!ignoreAutoCache && !staleAutoStillArt) savedVideoOverride(trackTitle, trackArtist) else null
+                ?: if (!ignoreAutoCache && !staleAutoMatch) savedVideoOverride(trackTitle, trackArtist) else null
 
             var resolvedCandidate: RawVideoResult? = null
             val (targetVideoId, isDirectOmv) = if (!userOverride.isNullOrBlank()) {
@@ -590,7 +599,11 @@ class SyncedVideoRepository @Inject constructor(
         val query = fallbackVideoSearchQuery(cleanTitle, cleanArtist, genre, rankingMode)
         val results = streamExtractor.searchVideosChecked(query, limit = 15)
 
-        val candidates = results.filter { it.videoId.isNotBlank() }
+        val candidates = results.filter {
+            it.videoId.isNotBlank() &&
+                !isUnrelatedVideoUpload(it.title, it.channel, cleanTitle) &&
+                hasMinimumTitleTokenOverlap(it.title, cleanTitle)
+        }
         if (candidates.isEmpty()) return@withContext null
 
         val realVideos = if (hideStillArtVideos) {

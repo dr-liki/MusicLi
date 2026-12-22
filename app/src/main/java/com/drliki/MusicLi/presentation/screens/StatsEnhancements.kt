@@ -63,6 +63,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
+import com.drliki.MusicLi.presentation.components.explore.rememberExploreCardColors
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -796,6 +797,7 @@ private fun DiscoveryShelfRow(
             contentPadding = PaddingValues(horizontal = 2.dp),
         ) {
             items(songs, key = { it.id }) { song ->
+                val cardColors = rememberExploreCardColors(song.albumArtUriString)
                 Card(
                     modifier = Modifier
                         .width(136.dp)
@@ -803,7 +805,7 @@ private fun DiscoveryShelfRow(
                         .clickable { onSongClick(song) },
                     shape = RoundedCornerShape(18.dp),
                     colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                        containerColor = cardColors.container,
                     ),
                 ) {
                     Column(
@@ -825,13 +827,14 @@ private fun DiscoveryShelfRow(
                             text = song.title,
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.SemiBold,
+                            color = cardColors.content,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                         Text(
                             text = song.displayArtist,
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = cardColors.subContent,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )

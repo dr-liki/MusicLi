@@ -166,8 +166,7 @@ private fun HomeResumeQueueCard(
     Card(
         modifier = Modifier
             .width(336.dp)
-            .clip(RoundedCornerShape(26.dp))
-            .clickable(onClick = onClick),
+            .clip(RoundedCornerShape(26.dp)),
         shape = RoundedCornerShape(26.dp),
         colors = CardDefaults.cardColors(
             containerColor = cardColors.container,
@@ -380,7 +379,21 @@ private fun HomeResumeQueueCard(
                     }
                 }
 
-                Spacer(Modifier.weight(1f))
+                Surface(
+                    onClick = onDelete,
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.errorContainer,
+                    contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                    modifier = Modifier.size(34.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.DeleteOutline,
+                            contentDescription = stringResource(R.string.action_delete_queue),
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
 
                 Box {
                     Surface(
@@ -403,22 +416,6 @@ private fun HomeResumeQueueCard(
                         expanded = menuExpanded,
                         onDismissRequest = { menuExpanded = false },
                     ) {
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.tile_resume_queue)) },
-                            leadingIcon = { Icon(Icons.Rounded.PlayArrow, null) },
-                            onClick = {
-                                menuExpanded = false
-                                onClick()
-                            },
-                        )
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.queue_badge_preview)) },
-                            leadingIcon = { Icon(Icons.Rounded.Visibility, null) },
-                            onClick = {
-                                menuExpanded = false
-                                onPeek()
-                            },
-                        )
                         DropdownMenuItem(
                             text = {
                                 Text(
@@ -450,25 +447,6 @@ private fun HomeResumeQueueCard(
                             onClick = {
                                 menuExpanded = false
                                 onToggleLock()
-                            },
-                        )
-                        DropdownMenuItem(
-                            text = {
-                                Text(
-                                    text = stringResource(R.string.action_delete_queue),
-                                    color = MaterialTheme.colorScheme.error,
-                                )
-                            },
-                            leadingIcon = {
-                                Icon(
-                                    Icons.Rounded.DeleteOutline,
-                                    null,
-                                    tint = MaterialTheme.colorScheme.error,
-                                )
-                            },
-                            onClick = {
-                                menuExpanded = false
-                                onDelete()
                             },
                         )
                     }
