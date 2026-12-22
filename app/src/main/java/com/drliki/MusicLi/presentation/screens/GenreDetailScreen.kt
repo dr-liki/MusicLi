@@ -875,6 +875,15 @@ private fun GenreDetailListItem.fastScrollLabel(sortOption: SortOption): String?
             is GenreDetailListItem.Spacer,
             is GenreDetailListItem.Divider -> null
         }
+
+        SortOption.YEAR -> when (this) {
+            is GenreDetailListItem.SongItem -> song.year.takeIf { it > 0 }?.toString()
+            else -> null
+        }
+
+        SortOption.DATE_ADDED,
+        SortOption.DATE_MODIFIED,
+        SortOption.DURATION -> null
     }
 
 @Composable
@@ -1156,6 +1165,7 @@ fun GenreSongItemWrapper(
                  isPlaying = isPlaying,
                  isCurrentSong = isCurrent,
                  showAlbumArt = item.showAlbumArt,
+                 trailingBadgeText = item.metadataBadge,
                  customShape = songItemShape,
                  onClick = { onSongClick(song) },
                  onMoreOptionsClick = onMoreOptionsClick,

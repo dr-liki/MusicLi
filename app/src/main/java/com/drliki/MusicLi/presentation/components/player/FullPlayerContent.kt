@@ -833,6 +833,9 @@ fun FullPlayerContent(
                 placeholderOnColor = placeholderOnColor,
                 albumArtQuality = albumArtQuality,
                 fitCarouselToHeight = isCompactLandscape,
+                forceFullWidthSquare = nowPlayingLayout == NowPlayingLayout.STUDIO_DOCK &&
+                    !isPortraitFullBleedVideo &&
+                    !useTwoPaneLayout,
                 requestedScrollIndex = pendingCarouselIndex,
                 onSongSelected = onAlbumSongSelected,
                 onAlbumClick = { albumSong ->
@@ -1603,6 +1606,7 @@ private fun FullPlayerAlbumCoverSection(
     placeholderOnColor: Color,
     albumArtQuality: AlbumArtQuality,
     fitCarouselToHeight: Boolean,
+    forceFullWidthSquare: Boolean = false,
     requestedScrollIndex: Int?,
     onSongSelected: (Song, Int) -> Unit,
     onAlbumClick: (Song) -> Unit,
@@ -1616,20 +1620,21 @@ private fun FullPlayerAlbumCoverSection(
         label = "AlbumArtScale"
     )
 
+    val effectiveCarouselStyle = if (forceFullWidthSquare) CarouselStyle.NO_PEEK else carouselStyle
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
-            .padding(vertical = 8.dp),
+            .padding(vertical = if (forceFullWidthSquare) 0.dp else 8.dp),
         contentAlignment = Alignment.Center
     ) {
         val pageWidthFraction = when {
-            currentPlaybackQueue.size == 1 || carouselStyle == CarouselStyle.NO_PEEK -> 1f
-            carouselStyle == CarouselStyle.TWO_PEEK -> 0.6f
+            forceFullWidthSquare || currentPlaybackQueue.size == 1 || effectiveCarouselStyle == CarouselStyle.NO_PEEK -> 1f
+            effectiveCarouselStyle == CarouselStyle.TWO_PEEK -> 0.6f
             else -> 0.8f
         }
         val baseCarouselHeight = maxWidth * pageWidthFraction
         val carouselHeight = if (maxHeight != Dp.Infinity && maxHeight > 0.dp) {
-            minOf(baseCarouselHeight, maxHeight * 0.85f)
+            minOf(baseCarouselHeight, if (forceFullWidthSquare) maxHeight else maxHeight * 0.85f)
         } else {
             baseCarouselHeight
         }
@@ -1687,7 +1692,7 @@ private fun FullPlayerAlbumCoverSection(
                     }
                 },
                 onAlbumClick = onAlbumClick,
-                carouselStyle = carouselStyle,
+                carouselStyle = effectiveCarouselStyle,
                 modifier = Modifier
                     .height(carouselHeight)
                     .graphicsLayer {

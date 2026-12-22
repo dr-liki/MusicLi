@@ -404,6 +404,7 @@
     <string name="bulk_lyrics_notif_permission_title">File permission needed</string>
     <string name="bulk_lyrics_notif_permission_body">Open Auto-embed synced lyrics to grant file modification access.</string>
     <string name="tile_resume_queue">Resume Queue</string>
+    <string name="home_resume_queue_action_short">Resume</string>
     <string name="setcat_home_resume_queues_title">Show Resume Queues shelf</string>
     <string name="setcat_home_resume_queues_subtitle">Display saved queues from folders, albums, artists, playlists, and Mixes on Home</string>
     <string name="setcat_multi_queue_section">Multi-Queue &amp; Resumption</string>

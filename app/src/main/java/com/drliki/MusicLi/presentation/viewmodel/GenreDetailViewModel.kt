@@ -21,7 +21,20 @@ import kotlinx.coroutines.withContext
 import com.drliki.MusicLi.di.DispatcherProvider
 import javax.inject.Inject
 
-enum class SortOption { ARTIST, ALBUM, TITLE }
+enum class SortOption {
+    ARTIST,
+    ALBUM,
+    TITLE,
+    DATE_ADDED,
+    DATE_MODIFIED,
+    YEAR,
+    DURATION;
+
+    fun defaultAscending(): Boolean = when (this) {
+        DATE_ADDED, DATE_MODIFIED, YEAR -> false
+        ARTIST, ALBUM, TITLE, DURATION -> true
+    }
+}
 
 /** Matches the name MusicRepository gives its Unknown bucket. */
 private const val UNKNOWN_GENRE_NAME = "Unknown"
@@ -78,7 +91,8 @@ sealed class GenreDetailListItem {
         val isLastInAlbum: Boolean,
         val isLastAlbumInSection: Boolean,
         val useArtistStyle: Boolean,
-        val showAlbumArt: Boolean = false
+        val showAlbumArt: Boolean = false,
+        val metadataBadge: String? = null
     ) : GenreDetailListItem()
 
     data class Spacer(
@@ -238,7 +252,7 @@ class GenreDetailViewModel @Inject constructor(
     fun updateSortOption(newSort: SortOption) {
         val currentState = _uiState.value
         if (currentState.sortOption == newSort) return
-        applySortAndDirection(newSort = newSort, newAscending = currentState.isAscending)
+        applySortAndDirection(newSort = newSort, newAscending = newSort.defaultAscending())
     }
 
     /**
@@ -265,7 +279,7 @@ class GenreDetailViewModel @Inject constructor(
             }
             val (updatedSections, updatedFlattened, updatedSorted) = withContext(dispatchers.default) {
                 val sections = buildDisplaySections(currentState.songs, newSort, newAscending)
-                val flattened = flattenSections(sections, artistMap)
+                val flattened = flattenSections(sections, artistMap, newSort)
                 val sorted = sortSongsForPlayback(currentState.songs, newSort, newAscending)
                 Triple(sections, flattened, sorted)
             }
@@ -282,7 +296,11 @@ class GenreDetailViewModel @Inject constructor(
         }
     }
 
-    private fun flattenSections(sections: List<SectionData>, artistMap: Map<String, String?> = emptyMap()): List<GenreDetailListItem> {
+    private fun flattenSections(
+        sections: List<SectionData>,
+        artistMap: Map<String, String?> = emptyMap(),
+        sortOption: SortOption = SortOption.ARTIST,
+    ): List<GenreDetailListItem> {
         val items = mutableListOf<GenreDetailListItem>()
         sections.forEach { section ->
             when (section) {
@@ -337,7 +355,8 @@ class GenreDetailViewModel @Inject constructor(
                             isLastInAlbum = songIndex == section.songs.lastIndex,
                             isLastAlbumInSection = true,
                             useArtistStyle = false,
-                            showAlbumArt = true
+                            showAlbumArt = true,
+                            metadataBadge = formatSortMetadataBadge(song, sortOption),
                         ))
                     }
                 }
@@ -372,6 +391,10 @@ class GenreDetailViewModel @Inject constructor(
                 val primary = if (isAscending) base else base.reversed()
                 songs.sortedWith(primary)
             }
+            SortOption.DATE_ADDED -> sortFlatSongs(songs, sort, isAscending)
+            SortOption.DATE_MODIFIED -> sortFlatSongs(songs, sort, isAscending)
+            SortOption.YEAR -> sortFlatSongs(songs, sort, isAscending)
+            SortOption.DURATION -> sortFlatSongs(songs, sort, isAscending)
         }
     }
 
@@ -417,13 +440,71 @@ class GenreDetailViewModel @Inject constructor(
                     )
                 }
             }
-            SortOption.TITLE -> {
-                val base = compareBy<Song> { it.title.lowercase(Locale.ROOT) }
-                    .thenBy { it.artist.lowercase(Locale.ROOT) }
-                val sorted = songs.sortedWith(if (isAscending) base else base.reversed())
-                listOf(SectionData.FlatList(sorted))
-            }
+            SortOption.TITLE,
+            SortOption.DATE_ADDED,
+            SortOption.DATE_MODIFIED,
+            SortOption.YEAR,
+            SortOption.DURATION -> listOf(SectionData.FlatList(sortFlatSongs(songs, sort, isAscending)))
         }
     }
+}
+
+internal fun sortFlatSongs(
+    songs: List<Song>,
+    sort: SortOption,
+    isAscending: Boolean,
+): List<Song> {
+    val tieBreaker = compareBy<Song> { it.title.lowercase(Locale.ROOT) }
+        .thenBy { it.artist.lowercase(Locale.ROOT) }
+    return when (sort) {
+        SortOption.DATE_ADDED -> {
+            val cmp = compareBy<Song> { it.dateAdded }
+            songs.sortedWith((if (isAscending) cmp else cmp.reversed()).then(tieBreaker))
+        }
+        SortOption.DATE_MODIFIED -> {
+            val cmp = compareBy<Song> { it.dateModified }
+            songs.sortedWith((if (isAscending) cmp else cmp.reversed()).then(tieBreaker))
+        }
+        SortOption.YEAR -> {
+            // Keep songs with unknown year (<= 0) at the end regardless of direction.
+            val known = songs.filter { it.year > 0 }
+            val unknown = songs.filter { it.year <= 0 }.sortedWith(tieBreaker)
+            val cmp = compareBy<Song> { it.year }
+            known.sortedWith((if (isAscending) cmp else cmp.reversed()).then(tieBreaker)) + unknown
+        }
+        SortOption.DURATION -> {
+            val cmp = compareBy<Song> { it.duration }
+            songs.sortedWith((if (isAscending) cmp else cmp.reversed()).then(tieBreaker))
+        }
+        else -> songs.sortedWith(if (isAscending) tieBreaker else tieBreaker.reversed())
+    }
+}
+
+internal fun formatSortMetadataBadge(song: Song, sortOption: SortOption): String? = when (sortOption) {
+    SortOption.YEAR -> song.year.takeIf { it > 0 }?.toString()
+    SortOption.DURATION -> formatShortDurationBadge(song.duration)
+    SortOption.DATE_ADDED -> formatEpochDateBadge(song.dateAdded)
+    SortOption.DATE_MODIFIED -> formatEpochDateBadge(song.dateModified)
+    SortOption.ARTIST, SortOption.ALBUM, SortOption.TITLE -> null
+}
+
+private fun formatShortDurationBadge(durationMs: Long): String? {
+    if (durationMs <= 0L) return null
+    val totalSeconds = durationMs / 1000L
+    val hours = totalSeconds / 3600L
+    val minutes = (totalSeconds % 3600L) / 60L
+    val seconds = totalSeconds % 60L
+    return if (hours > 0L) {
+        String.format(Locale.US, "%d:%02d:%02d", hours, minutes, seconds)
+    } else {
+        String.format(Locale.US, "%d:%02d", minutes, seconds)
+    }
+}
+
+private fun formatEpochDateBadge(rawTimestamp: Long): String? {
+    if (rawTimestamp <= 0L) return null
+    val epochMs = if (rawTimestamp > 100_000_000_000L) rawTimestamp else rawTimestamp * 1000L
+    val formatter = java.text.SimpleDateFormat("MMM d, yy", Locale.getDefault())
+    return runCatching { formatter.format(java.util.Date(epochMs)) }.getOrNull()
 }
 

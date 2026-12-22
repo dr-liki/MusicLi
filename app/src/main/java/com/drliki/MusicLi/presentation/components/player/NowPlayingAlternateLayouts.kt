@@ -694,7 +694,7 @@ internal fun StudioDockFullPlayerLayout(state: NowPlayingAlternateLayoutState) {
             val bottomPadding = 24.dp
             val contentWidth = (maxWidth - 48.dp).coerceAtLeast(0.dp)
             val reservedForControls = transportHeight + 12.dp + dockHeight +
-                (if (isCompactVertical) 168.dp else 196.dp) + topPadding + bottomPadding
+                (if (isCompactVertical) 152.dp else 172.dp) + topPadding + bottomPadding
             val maxMediaHeight = (availableHeight - reservedForControls).coerceAtLeast(0.dp)
             val boundedArtHeight = if (state.isSyncedVideoActive) {
                 val safeVideoAspect = state.videoAspectRatio.coerceIn(0.6f, 2.6f)

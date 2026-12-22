@@ -137,6 +137,7 @@ fun EnhancedSongListItem(
     selectionIndex: Int? = null,
     isSelectionMode: Boolean = false,
     showMoreOptionsButton: Boolean = true,
+    trailingBadgeText: String? = null,
     onLongPress: () -> Unit = {},
     onSwipeToQueue: (() -> Unit)? = null,
     onMoreOptionsClick: (Song) -> Unit,
@@ -417,6 +418,23 @@ fun EnhancedSongListItem(
                     )
                 }
                 
+                if (!trailingBadgeText.isNullOrBlank()) {
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = contentColor.copy(alpha = 0.08f),
+                        contentColor = contentColor.copy(alpha = 0.78f),
+                    ) {
+                        Text(
+                            text = trailingBadgeText,
+                            style = MaterialTheme.typography.labelSmall,
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                        )
+                    }
+                }
+
                 val showPlayingIndicator = isCurrentSong && !isSelectionMode
                 val showTrailingAction = showMoreOptionsButton && !isSelectionMode
 

@@ -863,39 +863,46 @@ fun ExploreArtistCircleRail(
     modifier: Modifier = Modifier,
 ) {
     val haptics = LocalHapticFeedback.current
+    val tileWidth = (screenWidthDp() * 0.39f).coerceIn(148.dp, 210.dp)
     LazyRow(
         modifier = modifier,
         contentPadding = RailPadding,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(RailGap),
     ) {
         itemsIndexed(
             items = items,
             key = { _, it -> "artist_${it.key}" },
             contentType = { _, _ -> "explore_artist_circle" },
         ) { index, item ->
+            val colors = rememberExploreCardColors(item.artworkUrl)
+            val shape = RoundedCornerShape(24.dp)
             Column(
                 modifier = Modifier
-                    .width(84.dp)
-                    .exploreBounceClick(scaleDown = 0.94f) {
+                    .width(tileWidth)
+                    .clip(shape)
+                    .background(colors.container)
+                    .exploreBounceClick(scaleDown = 0.97f) {
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         onItemClick(index)
-                    },
+                    }
+                    .padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 14.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 if (item.artworkUrl.isNullOrBlank()) {
                     Box(
                         modifier = Modifier
-                            .size(80.dp)
+                            .fillMaxWidth()
+                            .aspectRatio(1f)
                             .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+                            .background(colors.accent.copy(alpha = 0.22f)),
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
                             text = item.title.take(1).uppercase(),
                             fontFamily = RoundedSans,
                             fontWeight = FontWeight.ExtraBold,
-                            fontSize = 26.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 36.sp,
+                            color = colors.content,
                         )
                     }
                 } else {
@@ -904,21 +911,24 @@ fun ExploreArtistCircleRail(
                         contentDescription = item.title,
                         contentScale = ContentScale.Crop,
                         shape = CircleShape,
-                        targetSize = SmartImageCompactListTargetSize,
-                        modifier = Modifier.size(80.dp),
+                        targetSize = ExploreTileArtTargetSize,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .aspectRatio(1f),
                     )
                 }
-                Text(
+                Spacer(Modifier.height(10.dp))
+                AutoScrollingText(
                     text = item.title,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    fontFamily = RoundedSans,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 13.sp,
-                    lineHeight = 15.sp,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(top = 7.dp),
+                    style = androidx.compose.ui.text.TextStyle(
+                        color = colors.content,
+                        fontFamily = RoundedSans,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 15.sp,
+                        textAlign = TextAlign.Center,
+                    ),
+                    role = ScrollingTextRole.CARD,
+                    gradientWidth = 10.dp,
                 )
             }
         }

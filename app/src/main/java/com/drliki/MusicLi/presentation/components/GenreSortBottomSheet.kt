@@ -11,15 +11,21 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.CalendarToday
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Event
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SortByAlpha
+import androidx.compose.material.icons.rounded.Update
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -70,6 +76,7 @@ fun GenreSortBottomSheet(
     ) {
         Column(
             modifier = Modifier
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 24.dp)
                 .padding(bottom = 48.dp)
         ) {
@@ -178,6 +185,42 @@ fun GenreSortBottomSheet(
                     onClick = {
                         if (currentSort == SortOption.TITLE) onDirectionToggle()
                         else onSortSelected(SortOption.TITLE)
+                    }
+                )
+                SortOptionCard(
+                    text = stringResource(R.string.genre_sort_date_added),
+                    icon = Icons.Rounded.CalendarToday,
+                    isSelected = currentSort == SortOption.DATE_ADDED,
+                    onClick = {
+                        if (currentSort == SortOption.DATE_ADDED) onDirectionToggle()
+                        else onSortSelected(SortOption.DATE_ADDED)
+                    }
+                )
+                SortOptionCard(
+                    text = stringResource(R.string.genre_sort_date_modified),
+                    icon = Icons.Rounded.Update,
+                    isSelected = currentSort == SortOption.DATE_MODIFIED,
+                    onClick = {
+                        if (currentSort == SortOption.DATE_MODIFIED) onDirectionToggle()
+                        else onSortSelected(SortOption.DATE_MODIFIED)
+                    }
+                )
+                SortOptionCard(
+                    text = stringResource(R.string.genre_sort_release_year),
+                    icon = Icons.Rounded.Event,
+                    isSelected = currentSort == SortOption.YEAR,
+                    onClick = {
+                        if (currentSort == SortOption.YEAR) onDirectionToggle()
+                        else onSortSelected(SortOption.YEAR)
+                    }
+                )
+                SortOptionCard(
+                    text = stringResource(R.string.genre_sort_duration),
+                    icon = Icons.Rounded.Schedule,
+                    isSelected = currentSort == SortOption.DURATION,
+                    onClick = {
+                        if (currentSort == SortOption.DURATION) onDirectionToggle()
+                        else onSortSelected(SortOption.DURATION)
                     }
                 )
             }

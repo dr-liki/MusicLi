@@ -325,7 +325,7 @@ private fun HomeResumeQueueCard(
                 trackColor = cardColors.content.copy(alpha = 0.14f),
             )
 
-            // Bottom Action Bar: Play/Resume pill + View pill + 3-dot menu button
+            // Bottom Action Bar: compact Resume + Preview pills on left, red Delete + 3-dot on right.
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -338,17 +338,17 @@ private fun HomeResumeQueueCard(
                     contentColor = cardColors.onAccent,
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.PlayArrow,
                             contentDescription = null,
-                            modifier = Modifier.size(17.dp),
+                            modifier = Modifier.size(16.dp),
                         )
                         Text(
-                            text = stringResource(R.string.tile_resume_queue),
+                            text = stringResource(R.string.home_resume_queue_action_short),
                             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                             maxLines = 1,
                         )
@@ -362,14 +362,14 @@ private fun HomeResumeQueueCard(
                     contentColor = cardColors.content,
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Visibility,
                             contentDescription = null,
-                            modifier = Modifier.size(16.dp),
+                            modifier = Modifier.size(15.dp),
                         )
                         Text(
                             text = stringResource(R.string.queue_badge_preview),
@@ -378,6 +378,8 @@ private fun HomeResumeQueueCard(
                         )
                     }
                 }
+
+                Spacer(Modifier.weight(1f))
 
                 Surface(
                     onClick = onDelete,
