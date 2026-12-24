@@ -73,6 +73,7 @@ class ExploreViewModelV120Test {
 
         return ExploreViewModel(
             exploreRepository = exploreRepository,
+            recommendationEngine = mockk(relaxed = true),
             downloader = downloader,
             userPreferencesRepository = userPreferencesRepository,
         )

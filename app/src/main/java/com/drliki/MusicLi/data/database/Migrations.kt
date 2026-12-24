@@ -383,3 +383,13 @@ val MIGRATION_9_10 = object : Migration(9, 10) {
     }
 }
 
+/**
+ * v10 -> v11: Mix playlists (PR #268) — a pair rule can carry an authored DJ-style transition
+ * (start point, window and volume keyframes) as JSON. Existing rules keep a NULL column.
+ */
+val MIGRATION_10_11 = object : Migration(10, 11) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.addColumnIfMissing("transition_rules", "mixJson", "`mixJson` TEXT")
+    }
+}
+

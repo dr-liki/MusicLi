@@ -72,11 +72,14 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.InputChip
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -270,6 +273,7 @@ fun ExploreScreen(
     var trendingInfoSong by remember { mutableStateOf<ExploreSong?>(null) }
     var showAlbumsSheet by remember { mutableStateOf(false) }
     var showPlaylistsSheet by remember { mutableStateOf(false) }
+    var showPopularPlaylistsSheet by remember { mutableStateOf(false) }
     val savedExploreQueue = remember(allQueues, activeQueueSummary) {
         allQueues.firstOrNull {
             it.queueId == QueueKey.explore() &&
@@ -767,6 +771,36 @@ fun ExploreScreen(
                         }
                     }
 
+                    if (feed.popularPlaylists.isNotEmpty()) {
+                        val popularCards = feed.popularPlaylists.map { playlist ->
+                            val isCurrent = activeQueueId == QueueKey.explorePlaylistDescriptor(playlist.id, playlist.title).queueId
+                            ExploreCardItem(
+                                key = playlist.id,
+                                title = playlist.title,
+                                subtitle = playlist.subtitle,
+                                artworkUrl = playlist.artworkUrl,
+                                badge = "HOT",
+                                isCurrent = isCurrent,
+                                isPlaying = isCurrent && isPlayerPlaying,
+                            )
+                        }
+                        item(key = "explore_popular_playlists_header") {
+                            ExploreShelfHeader(
+                                title = "Popular Playlists",
+                                subtitle = "Trending & listener favorites",
+                                action = ExploreHeaderAction.SeeAll { showPopularPlaylistsSheet = true },
+                            )
+                        }
+                        item(key = "explore_popular_playlists_rail") {
+                            ExploreVinylMixRail(
+                                items = popularCards,
+                                onItemClick = { index ->
+                                    feed.popularPlaylists.getOrNull(index)?.let(exploreViewModel::openPlaylist)
+                                },
+                            )
+                        }
+                    }
+
                     if (feed.topArtists.isNotEmpty()) {
                         val artistCards = feed.topArtists.map { artist ->
                             ExploreCardItem(
@@ -1084,6 +1118,26 @@ fun ExploreScreen(
         )
     }
 
+    if (showPopularPlaylistsSheet && uiState.feed.popularPlaylists.isNotEmpty()) {
+        val items = uiState.feed.popularPlaylists.map { pl ->
+            ExploreCardItem(
+                key = pl.id,
+                title = pl.title,
+                subtitle = pl.subtitle,
+                artworkUrl = pl.artworkUrl,
+            )
+        }
+        ExploreListSheet(
+            title = "Popular Playlists",
+            items = items,
+            onItemClick = { index ->
+                showPopularPlaylistsSheet = false
+                uiState.feed.popularPlaylists.getOrNull(index)?.let(exploreViewModel::openPlaylist)
+            },
+            onDismiss = { showPopularPlaylistsSheet = false },
+        )
+    }
+
     playlistPickerSong?.let { song ->
         val playerSong = remember(song) { song.toPlayerSong(320) }
         PlaylistBottomSheet(
@@ -1295,6 +1349,7 @@ private fun ExploreBrowseCategoryTile(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ExploreRecentSearchesSection(
     recentSearches: List<String>,
@@ -1306,7 +1361,7 @@ private fun ExploreRecentSearchesSection(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Row(
             modifier = Modifier
@@ -1324,65 +1379,50 @@ private fun ExploreRecentSearchesSection(
             TextButton(
                 onClick = onClearAllClick,
                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                modifier = Modifier.height(30.dp),
+                modifier = Modifier.height(28.dp),
             ) {
                 Text(
-                    text = "Clear all",
+                    text = "Clear",
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold,
                 )
             }
         }
 
-        Surface(
-            shape = RoundedCornerShape(20.dp),
-            color = MaterialTheme.colorScheme.surfaceContainer,
+        FlowRow(
             modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                recentSearches.forEachIndexed { index, recent ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { onSearchClick(recent) }
-                            .padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
+            recentSearches.take(10).forEach { recent ->
+                InputChip(
+                    selected = false,
+                    onClick = { onSearchClick(recent) },
+                    label = {
+                        Text(
+                            text = recent,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    },
+                    leadingIcon = {
                         Icon(
                             imageVector = Icons.Rounded.History,
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp),
+                            modifier = Modifier.size(16.dp),
                         )
-                        Spacer(Modifier.width(12.dp))
-                        Text(
-                            text = recent,
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
+                    },
+                    trailingIcon = {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "Remove search",
+                            modifier = Modifier
+                                .size(16.dp)
+                                .clickable { onRemoveClick(recent) },
                         )
-                        IconButton(
-                            onClick = { onRemoveClick(recent) },
-                            modifier = Modifier.size(34.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Close,
-                                contentDescription = "Remove search",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(16.dp),
-                            )
-                        }
-                    }
-                    if (index != recentSearches.lastIndex) {
-                        HorizontalDivider(
-                            modifier = Modifier.padding(horizontal = 14.dp),
-                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
-                        )
-                    }
-                }
+                    },
+                    shape = RoundedCornerShape(14.dp),
+                )
             }
         }
     }
@@ -1934,17 +1974,44 @@ private fun ExploreDetailSheetContent(
                 val savedQueue = allQueues.firstOrNull {
                     it.queueId == descriptor.queueId && it.trackCount > 0 && it.queueId != activeQueueId
                 }
+                var filterQuery by remember(album.id) { mutableStateOf("") }
+                val filteredSongs = remember(album.songs, filterQuery) {
+                    val q = filterQuery.trim()
+                    if (q.isEmpty()) album.songs else album.songs.filter {
+                        it.title.contains(q, ignoreCase = true) || it.artist.contains(q, ignoreCase = true)
+                    }
+                }
                 CollectionDetailHeader(
                     title = album.title,
                     subtitle = "${album.artist}${if (album.year > 0) " • ${album.year}" else ""}",
                     artworkUrl = album.artworkUrl,
                     onPlayAll = {
-                        album.songs.firstOrNull()?.let { first ->
-                            onStreamSong(album.songs, first, album.title, descriptor)
+                        filteredSongs.firstOrNull()?.let { first ->
+                            onStreamSong(filteredSongs, first, album.title, descriptor)
                         }
                     },
-                    onDownloadAll = { onDownloadAll(album.title, album.songs) },
+                    onDownloadAll = { onDownloadAll(album.title, filteredSongs) },
                 )
+                if (album.songs.size >= 5) {
+                    OutlinedTextField(
+                        value = filterQuery,
+                        onValueChange = { filterQuery = it },
+                        placeholder = { Text("Filter songs…") },
+                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                        trailingIcon = if (filterQuery.isNotEmpty()) {
+                            {
+                                IconButton(onClick = { filterQuery = "" }) {
+                                    Icon(Icons.Rounded.Close, contentDescription = "Clear", modifier = Modifier.size(18.dp))
+                                }
+                            }
+                        } else null,
+                        singleLine = true,
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 6.dp),
+                    )
+                }
                 if (savedQueue != null) {
                     QueueResumePill(
                         summary = savedQueue,
@@ -1953,12 +2020,12 @@ private fun ExploreDetailSheetContent(
                     )
                 }
                 LazyColumn(modifier = Modifier.fillMaxWidth()) {
-                    items(album.songs, key = { "det_album_song_${it.id}" }) { song ->
+                    items(filteredSongs, key = { "det_album_song_${it.id}" }) { song ->
                         ExploreSongRowItem(
                             song = song,
                             downloadItem = downloads.firstOrNull { it.song.id == song.id },
                             isDownloaded = downloadedIds.contains(song.id),
-                            onPlayClick = { onStreamSong(album.songs, song, album.title, descriptor) },
+                            onPlayClick = { onStreamSong(filteredSongs, song, album.title, descriptor) },
                             onDownloadClick = { onDownloadSong(song, album.title) },
                             onAddToPlaylistClick = { onAddSongToPlaylist(song) },
                             onPlayNextClick = { onPlayNextSong(song) },
@@ -1976,17 +2043,46 @@ private fun ExploreDetailSheetContent(
                 val savedQueue = allQueues.firstOrNull {
                     it.queueId == descriptor.queueId && it.trackCount > 0 && it.queueId != activeQueueId
                 }
+                var filterQuery by remember(playlist.id) { mutableStateOf("") }
+                val filteredSongs = remember(playlist.songs, filterQuery) {
+                    val q = filterQuery.trim()
+                    if (q.isEmpty()) playlist.songs else playlist.songs.filter {
+                        it.title.contains(q, ignoreCase = true) ||
+                            it.artist.contains(q, ignoreCase = true) ||
+                            it.albumName.contains(q, ignoreCase = true)
+                    }
+                }
                 CollectionDetailHeader(
                     title = playlist.title,
                     subtitle = playlist.subtitle,
                     artworkUrl = playlist.artworkUrl,
                     onPlayAll = {
-                        playlist.songs.firstOrNull()?.let { first ->
-                            onStreamSong(playlist.songs, first, playlist.title, descriptor)
+                        filteredSongs.firstOrNull()?.let { first ->
+                            onStreamSong(filteredSongs, first, playlist.title, descriptor)
                         }
                     },
-                    onDownloadAll = { onDownloadAll(playlist.title, playlist.songs) },
+                    onDownloadAll = { onDownloadAll(playlist.title, filteredSongs) },
                 )
+                if (playlist.songs.size >= 5) {
+                    OutlinedTextField(
+                        value = filterQuery,
+                        onValueChange = { filterQuery = it },
+                        placeholder = { Text("Filter songs…") },
+                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                        trailingIcon = if (filterQuery.isNotEmpty()) {
+                            {
+                                IconButton(onClick = { filterQuery = "" }) {
+                                    Icon(Icons.Rounded.Close, contentDescription = "Clear", modifier = Modifier.size(18.dp))
+                                }
+                            }
+                        } else null,
+                        singleLine = true,
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 6.dp),
+                    )
+                }
                 if (savedQueue != null) {
                     QueueResumePill(
                         summary = savedQueue,
@@ -1995,12 +2091,12 @@ private fun ExploreDetailSheetContent(
                     )
                 }
                 LazyColumn(modifier = Modifier.fillMaxWidth()) {
-                    items(playlist.songs, key = { "det_pl_song_${it.id}" }) { song ->
+                    items(filteredSongs, key = { "det_pl_song_${it.id}" }) { song ->
                         ExploreSongRowItem(
                             song = song,
                             downloadItem = downloads.firstOrNull { it.song.id == song.id },
                             isDownloaded = downloadedIds.contains(song.id),
-                            onPlayClick = { onStreamSong(playlist.songs, song, playlist.title, descriptor) },
+                            onPlayClick = { onStreamSong(filteredSongs, song, playlist.title, descriptor) },
                             onDownloadClick = { onDownloadSong(song, playlist.title) },
                             onAddToPlaylistClick = { onAddSongToPlaylist(song) },
                             onPlayNextClick = { onPlayNextSong(song) },
@@ -2018,33 +2114,70 @@ private fun ExploreDetailSheetContent(
                 val savedQueue = allQueues.firstOrNull {
                     it.queueId == descriptor.queueId && it.trackCount > 0 && it.queueId != activeQueueId
                 }
+                var artistSort by remember(artist.id) { mutableStateOf("popular") }
+                val displayedSongs = remember(artist.topSongs, artistSort) {
+                    when (artistSort) {
+                        "title" -> artist.topSongs.sortedBy { it.title.lowercase() }
+                        "year" -> artist.topSongs.sortedByDescending { it.year }
+                        else -> artist.topSongs
+                    }
+                }
+                val displayedAlbums = remember(artist.topAlbums, artistSort) {
+                    when (artistSort) {
+                        "title" -> artist.topAlbums.sortedBy { it.title.lowercase() }
+                        "year" -> artist.topAlbums.sortedByDescending { it.year }
+                        else -> artist.topAlbums
+                    }
+                }
                 CollectionDetailHeader(
                     title = artist.name,
                     subtitle = artist.role,
                     artworkUrl = artist.artworkUrl,
                     onPlayAll = {
-                        artist.topSongs.firstOrNull()?.let { first ->
-                            onStreamSong(artist.topSongs, first, artist.name, descriptor)
+                        displayedSongs.firstOrNull()?.let { first ->
+                            onStreamSong(displayedSongs, first, artist.name, descriptor)
                         }
                     },
-                    onDownloadAll = { onDownloadAll(artist.name, artist.topSongs) },
+                    onDownloadAll = { onDownloadAll(artist.name, displayedSongs) },
                 )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    FilterChip(
+                        selected = artistSort == "popular",
+                        onClick = { artistSort = "popular" },
+                        label = { Text("Popular") },
+                    )
+                    FilterChip(
+                        selected = artistSort == "title",
+                        onClick = { artistSort = "title" },
+                        label = { Text("A–Z") },
+                    )
+                    FilterChip(
+                        selected = artistSort == "year",
+                        onClick = { artistSort = "year" },
+                        label = { Text("Year") },
+                    )
+                }
                 if (savedQueue != null) {
                     QueueResumePill(
                         summary = savedQueue,
-                        onClick = { onResumeSavedQueue(savedQueue, artist.topSongs) },
+                        onClick = { onResumeSavedQueue(savedQueue, displayedSongs) },
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
                     )
                 }
                 LazyColumn(modifier = Modifier.fillMaxWidth()) {
-                    if (artist.topSongs.isNotEmpty()) {
+                    if (displayedSongs.isNotEmpty()) {
                         item { ExploreSectionHeader("Top Songs") }
-                        items(artist.topSongs, key = { "det_art_song_${it.id}" }) { song ->
+                        items(displayedSongs, key = { "det_art_song_${it.id}" }) { song ->
                             ExploreSongRowItem(
                                 song = song,
                                 downloadItem = downloads.firstOrNull { it.song.id == song.id },
                                 isDownloaded = downloadedIds.contains(song.id),
-                                onPlayClick = { onStreamSong(artist.topSongs, song, artist.name, descriptor) },
+                                onPlayClick = { onStreamSong(displayedSongs, song, artist.name, descriptor) },
                                 onDownloadClick = { onDownloadSong(song, null) },
                                 onAddToPlaylistClick = { onAddSongToPlaylist(song) },
                                 onPlayNextClick = { onPlayNextSong(song) },
@@ -2054,11 +2187,11 @@ private fun ExploreDetailSheetContent(
                             )
                         }
                     }
-                    if (artist.topAlbums.isNotEmpty()) {
+                    if (displayedAlbums.isNotEmpty()) {
                         item { Spacer(Modifier.height(12.dp)) }
                         item { ExploreShelfHeader(title = "Albums") }
                         item {
-                            val albumCards = artist.topAlbums.map { album ->
+                            val albumCards = displayedAlbums.map { album ->
                                 ExploreCardItem(
                                     key = album.id,
                                     title = album.title,
@@ -2069,7 +2202,7 @@ private fun ExploreDetailSheetContent(
                             ExploreTintedTileRail(
                                 items = albumCards,
                                 onItemClick = { index ->
-                                    artist.topAlbums.getOrNull(index)?.let(onOpenAlbum)
+                                    displayedAlbums.getOrNull(index)?.let(onOpenAlbum)
                                 },
                             )
                         }

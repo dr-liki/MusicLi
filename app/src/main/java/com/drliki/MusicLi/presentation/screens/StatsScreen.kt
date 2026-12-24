@@ -408,7 +408,7 @@ fun StatsScreen(
                     val resolvedQueue = statsViewModel.resolveSongs(playedSongIds.ifEmpty { listOf(entry.key) })
                     val queue = statsViewModel.refreshExploreSongsIfNeeded(resolvedQueue)
                     val song = queue.firstOrNull { it.id == entry.key } ?: return@launch
-                    playerViewModel.showAndPlaySong(
+                    playerViewModel.onSongListTap(
                         song = song,
                         contextSongs = queue,
                         queueName = heavyRotationQueueName,

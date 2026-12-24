@@ -1286,7 +1286,7 @@ fun SearchResultsList(
             } else {
                 listOf(song)
             }
-            playerViewModel.showAndPlaySong(
+            playerViewModel.onSongListTap(
                 song = song,
                 contextSongs = playbackQueue,
                 queueName = searchQueueName,

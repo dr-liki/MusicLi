@@ -153,13 +153,24 @@ class ExploreRepository @Inject constructor(
                     ).mapNotNull { it.toExploreAlbum() }
 
                     val rawPlaylists = (launch.charts + launch.topPlaylists).distinctBy { it.id }
-                    val combinedPlaylists = rotateList(
+                    val popularPlaylistQuery = if (isAllLanguages) "popular playlists" else "$language popular playlists"
+                    val featuredRaw = rotateList(
                         rawPlaylists.ifEmpty {
                             runCatching { api.getTrendingPlaylists(url, if (isAllLanguages) "english" else langKey, playlistQuery, page, 15).data?.results.orEmpty() }.getOrDefault(emptyList())
                         },
                         page = page,
                         limit = 15,
                     ).mapNotNull { it.toExplorePlaylist() }
+                    val popularCandidates = (
+                        rawPlaylists.drop(12) +
+                            runCatching { api.searchPlaylists(url, popularPlaylistQuery, page, 15).data?.results.orEmpty() }
+                                .getOrDefault(emptyList())
+                        ).mapNotNull { it.toExplorePlaylist() }
+                    val (combinedPlaylists, combinedPopularPlaylists) = splitFeaturedAndPopularPlaylists(
+                        featured = featuredRaw,
+                        candidates = popularCandidates,
+                        limit = 15,
+                    )
 
                     val searchedArtists = artistSearchResult.getOrNull()?.data?.results.orEmpty()
                     val rawArtists = if (langKey == "all" || langKey == "hindi" || langKey.isEmpty()) {
@@ -174,6 +185,7 @@ class ExploreRepository @Inject constructor(
                         trendingSongs = combinedSongs,
                         topAlbums = combinedAlbums,
                         featuredPlaylists = combinedPlaylists,
+                        popularPlaylists = combinedPopularPlaylists,
                         topArtists = combinedArtists,
                     )
                     if (combinedSongs.isEmpty() && combinedAlbums.isEmpty() && combinedPlaylists.isEmpty() && combinedArtists.isEmpty()) {
@@ -193,20 +205,30 @@ class ExploreRepository @Inject constructor(
                 val playlistsDeferred = async { runCatching { api.searchPlaylists(url, playlistQuery, page, 15) } }
                 val artistsDeferred = async { runCatching { api.searchArtists(url, artistQuery, page, 12) } }
 
+                val popularPlaylistQuery = if (isAllLanguages) "popular playlists" else "$language popular playlists"
+                val popularDeferred = async { runCatching { api.searchPlaylists(url, popularPlaylistQuery, page, 15) } }
                 val songsResult = songsDeferred.await()
                 val albumsResult = albumsDeferred.await()
                 val playlistsResult = playlistsDeferred.await()
+                val popularResult = popularDeferred.await()
                 val artistsResult = artistsDeferred.await()
 
                 val songs = songsResult.getOrNull()?.data?.results.orEmpty().mapNotNull { it.toExploreSong() }
                 val albums = albumsResult.getOrNull()?.data?.results.orEmpty().mapNotNull { it.toExploreAlbum() }
-                val playlists = playlistsResult.getOrNull()?.data?.results.orEmpty().mapNotNull { it.toExplorePlaylist() }
+                val featuredCandidates = playlistsResult.getOrNull()?.data?.results.orEmpty().mapNotNull { it.toExplorePlaylist() }
+                val popularCandidates = popularResult.getOrNull()?.data?.results.orEmpty().mapNotNull { it.toExplorePlaylist() }
+                val (playlists, popularPlaylists) = splitFeaturedAndPopularPlaylists(
+                    featured = featuredCandidates,
+                    candidates = popularCandidates,
+                    limit = 15,
+                )
                 val artists = artistsResult.getOrNull()?.data?.results.orEmpty().mapNotNull { it.toExploreArtist() }
 
                 val resultFeed = ExploreHomeFeed(
                     trendingSongs = songs,
                     topAlbums = albums,
                     featuredPlaylists = playlists,
+                    popularPlaylists = popularPlaylists,
                     topArtists = artists,
                 )
                 if (songs.isEmpty() && albums.isEmpty() && playlists.isEmpty() && artists.isEmpty()) {
@@ -534,6 +556,9 @@ class ExploreRepository @Inject constructor(
 
         getAlbumDetail(resolvedId).getOrThrow()
     }
+
+    internal fun mapSongDto(dto: SaavnSongDto, trackNumber: Int = 0): ExploreSong? =
+        dto.toExploreSong(trackNumber)
 
     private fun SaavnSongDto.toExploreSong(trackNumber: Int = 0): ExploreSong? {
         val songId = id?.takeIf { it.isNotBlank() } ?: return null

@@ -454,5 +454,25 @@ data class ExploreHomeFeed(
     val trendingSongs: List<ExploreSong> = emptyList(),
     val topAlbums: List<ExploreAlbum> = emptyList(),
     val featuredPlaylists: List<ExplorePlaylist> = emptyList(),
+    val popularPlaylists: List<ExplorePlaylist> = emptyList(),
     val topArtists: List<ExploreArtist> = emptyList(),
 )
+
+/**
+ * Splits combined playlists into distinct Featured & Popular lists with zero overlapping IDs.
+ */
+fun splitFeaturedAndPopularPlaylists(
+    featured: List<ExplorePlaylist>,
+    candidates: List<ExplorePlaylist>,
+    limit: Int = 12,
+): Pair<List<ExplorePlaylist>, List<ExplorePlaylist>> {
+    val cleanFeatured = featured.distinctBy { it.id }.take(limit)
+    val featuredIds = cleanFeatured.mapTo(HashSet()) { it.id }
+    val popular = candidates
+        .asSequence()
+        .filter { it.id.isNotBlank() && it.id !in featuredIds }
+        .distinctBy { it.id }
+        .take(limit)
+        .toList()
+    return cleanFeatured to popular
+}

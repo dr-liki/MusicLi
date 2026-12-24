@@ -373,7 +373,7 @@ fun DailyMixScreen(
                         isCurrentSong = currentSongId == song.id,
                         isPlaying = currentSongId == song.id && isPlaying,
                         onClick = {
-                            playerViewModel.showAndPlaySong(
+                            playerViewModel.onSongListTap(
                                 song = song,
                                 contextSongs = dailyMixSongs,
                                 queueName = dailyMixTitle,

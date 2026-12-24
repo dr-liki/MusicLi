@@ -430,6 +430,24 @@ fun ExploreDownloadsScreen(
                         },
                 )
 
+                ListItem(
+                    headlineContent = { Text(stringResource(R.string.explore_auto_play_similar_title)) },
+                    supportingContent = { Text(stringResource(R.string.explore_auto_play_similar_subtitle)) },
+                    leadingContent = { Icon(Icons.Rounded.Public, null) },
+                    trailingContent = {
+                        Switch(
+                            checked = optionsState.autoPlaySimilar,
+                            onCheckedChange = viewModel::setAutoPlaySimilar,
+                        )
+                    },
+                    modifier = Modifier
+                        .settingHighlight("item_explore_auto_play_similar", highlightKey)
+                        .clip(RoundedCornerShape(14.dp))
+                        .clickable {
+                            viewModel.setAutoPlaySimilar(!optionsState.autoPlaySimilar)
+                        },
+                )
+
                 val endpointStatus = when {
                     diagnostics.usedFallback -> stringResource(
                         R.string.presentation_batch_g_explore_status_fallback,

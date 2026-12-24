@@ -11,6 +11,7 @@ import com.drliki.MusicLi.data.explore.ExploreDownloadItem
 import com.drliki.MusicLi.data.explore.ExploreDownloadStatus
 import com.drliki.MusicLi.data.explore.ExploreHomeFeed
 import com.drliki.MusicLi.data.explore.ExplorePlaylist
+import com.drliki.MusicLi.data.explore.ExploreRecommendationEngine
 import com.drliki.MusicLi.data.explore.ExploreRepository
 import com.drliki.MusicLi.data.explore.ExploreSearchResults
 import com.drliki.MusicLi.data.explore.ExploreSong
@@ -77,6 +78,7 @@ data class ExploreOptionsState(
     val downloadSubfolders: Boolean = true,
     val downloadLyrics: Boolean = true,
     val downloadLanguageAsGenre: Boolean = true,
+    val autoPlaySimilar: Boolean = true,
     val apiBaseUrl: String = UserPreferencesRepository.DEFAULT_EXPLORE_API_BASE_URL,
     val allowMirrorFallback: Boolean = true,
 )
@@ -89,6 +91,7 @@ data class ExploreConnectionTestUiState(
 @HiltViewModel
 class ExploreViewModel @Inject constructor(
     private val exploreRepository: ExploreRepository,
+    private val recommendationEngine: ExploreRecommendationEngine,
     private val downloader: ExploreTrackDownloader,
     private val userPreferencesRepository: UserPreferencesRepository,
 ) : ViewModel() {
@@ -114,7 +117,8 @@ class ExploreViewModel @Inject constructor(
             userPreferencesRepository.exploreStreamQualityFlow,
             userPreferencesRepository.exploreDownloadQualityFlow,
             userPreferencesRepository.exploreDownloadSafUriFlow,
-        ) { streamQ, dlQ, safUri -> Triple(streamQ, dlQ, safUri) },
+            userPreferencesRepository.exploreAutoPlaySimilarFlow,
+        ) { streamQ, dlQ, safUri, autoPlaySimilar -> listOf<Any?>(streamQ, dlQ, safUri, autoPlaySimilar) },
         combine(
             userPreferencesRepository.exploreDownloadSubfoldersFlow,
             userPreferencesRepository.exploreDownloadLyricsFlow,
@@ -132,9 +136,10 @@ class ExploreViewModel @Inject constructor(
         },
     ) { first, second ->
         second.copy(
-            streamQualityKbps = first.first,
-            downloadQualityKbps = first.second,
-            downloadSafUri = first.third,
+            streamQualityKbps = first[0] as Int,
+            downloadQualityKbps = first[1] as Int,
+            downloadSafUri = first[2] as String?,
+            autoPlaySimilar = first[3] as Boolean,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), ExploreOptionsState())
 
@@ -509,4 +514,27 @@ class ExploreViewModel @Inject constructor(
     }
 
     suspend fun currentPreferredBitrateKbps(): Int = userPreferencesRepository.exploreStreamQualityFlow.first()
+
+    fun setAutoPlaySimilar(enabled: Boolean) {
+        viewModelScope.launch {
+            userPreferencesRepository.setExploreAutoPlaySimilar(enabled)
+        }
+    }
+
+    fun startRadio(
+        seed: ExploreSong,
+        activeQueueIds: Set<String> = emptySet(),
+        recentHistoryIds: Set<String> = emptySet(),
+        onReady: (List<ExploreSong>) -> Unit,
+    ) {
+        viewModelScope.launch {
+            val similar = recommendationEngine.getSimilarSongs(
+                seed = seed,
+                activeQueueIds = activeQueueIds,
+                recentHistoryIds = recentHistoryIds,
+                limit = 20,
+            )
+            onReady(listOf(seed) + similar)
+        }
+    }
 }

@@ -1,0 +1,13 @@
+<resources>
+    <string name="explore_popular_playlists_title">Popular Playlists</string>
+    <string name="explore_popular_playlists_subtitle">Trending &amp; listener favorites</string>
+    <string name="explore_recent_searches_title">Recent searches</string>
+    <string name="explore_recent_searches_clear">Clear</string>
+    <string name="explore_filter_in_collection">Filter songs…</string>
+    <string name="explore_start_radio">Start Radio</string>
+    <string name="explore_auto_play_similar_title">Auto-play similar tracks</string>
+    <string name="explore_auto_play_similar_subtitle">Queue non-repeating Explore recommendations automatically</string>
+    <string name="explore_artist_sort_popular">Popular</string>
+    <string name="explore_artist_sort_title">A–Z</string>
+    <string name="explore_artist_sort_year">Year</string>
+</resources>

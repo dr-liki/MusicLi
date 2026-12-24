@@ -101,6 +101,10 @@ data class SettingsUiState(
     val keepPlayingInBackground: Boolean = true,
     val keepScreenAwakeWhilePlaying: Boolean = false,
     val resumeOnHeadsetReconnect: Boolean = false,
+    val bluetoothAutoPlay: Boolean = false,
+    val bluetoothAutoPlaySource: String = com.drliki.MusicLi.data.preferences.BluetoothAutoPlaySource.LAST_QUEUE,
+    val bluetoothAutoPlayPlaylists: List<BluetoothAutoPlayPlaylistOption> = emptyList(),
+    val qsTilePlaySource: String = com.drliki.MusicLi.data.preferences.BluetoothAutoPlaySource.LAST_QUEUE,
     val showQueueHistory: Boolean = true,
     val isCrossfadeEnabled: Boolean = false,
     val smartCrossfadeEnabled: Boolean = false,
@@ -294,6 +298,7 @@ class SettingsViewModel @Inject constructor(
     private val syncManager: SyncManager,
     private val lyricsRepository: LyricsRepository,
     private val musicRepository: MusicRepository,
+    private val playlistPreferencesRepository: com.drliki.MusicLi.data.preferences.PlaylistPreferencesRepository,
     private val backupManager: BackupManager,
     private val multiQueueRepository: com.drliki.MusicLi.data.repository.MultiQueueRepository,
     private val folderArtworkSettingsCoordinator: FolderArtworkSettingsCoordinator,
@@ -344,6 +349,36 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             backupManager.getBackupHistory().collect { history ->
                 _uiState.update { it.copy(backupHistory = history.toImmutableList()) }
+            }
+        }
+
+        viewModelScope.launch {
+            userPreferencesRepository.bluetoothAutoPlayFlow.collect { enabled ->
+                _uiState.update { it.copy(bluetoothAutoPlay = enabled) }
+            }
+        }
+
+        viewModelScope.launch {
+            userPreferencesRepository.bluetoothAutoPlaySourceFlow.collect { source ->
+                _uiState.update { it.copy(bluetoothAutoPlaySource = source) }
+            }
+        }
+
+        viewModelScope.launch {
+            userPreferencesRepository.qsTilePlaySourceFlow.collect { source ->
+                _uiState.update { it.copy(qsTilePlaySource = source) }
+            }
+        }
+
+        viewModelScope.launch {
+            playlistPreferencesRepository.userPlaylistsFlow.collect { playlists ->
+                _uiState.update { state ->
+                    state.copy(
+                        bluetoothAutoPlayPlaylists = playlists
+                            .filter { !it.isQueueGenerated }
+                            .map { BluetoothAutoPlayPlaylistOption(id = it.id, name = it.name) }
+                    )
+                }
             }
         }
 
@@ -1422,6 +1457,24 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
+    fun setQsTilePlaySource(source: String) {
+        viewModelScope.launch {
+            userPreferencesRepository.setQsTilePlaySource(source)
+        }
+    }
+
+    fun setBluetoothAutoPlaySource(source: String) {
+        viewModelScope.launch {
+            userPreferencesRepository.setBluetoothAutoPlaySource(source)
+        }
+    }
+
+    fun setBluetoothAutoPlay(enabled: Boolean) {
+        viewModelScope.launch {
+            userPreferencesRepository.setBluetoothAutoPlay(enabled)
+        }
+    }
+
     fun setResumeOnHeadsetReconnect(enabled: Boolean) {
         viewModelScope.launch {
             userPreferencesRepository.setResumeOnHeadsetReconnect(enabled)
@@ -2217,3 +2270,6 @@ class SettingsViewModel @Inject constructor(
     }
 
 }
+
+/** A user playlist that can be picked as the Bluetooth auto play source. */
+data class BluetoothAutoPlayPlaylistOption(val id: String, val name: String)

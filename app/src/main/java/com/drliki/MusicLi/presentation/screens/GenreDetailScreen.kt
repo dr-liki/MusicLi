@@ -424,7 +424,7 @@ fun GenreDetailScreen(
                                 album = item.album,
                                 useArtistStyle = item.useArtistStyle,
                                 onSongClick = { song ->
-                                    playerViewModel.showAndPlaySong(
+                                    playerViewModel.onSongListTap(
                                         song = song,
                                         contextSongs = uiState.sortedSongs,
                                         queueName = genreDisplayName,
@@ -438,7 +438,7 @@ fun GenreDetailScreen(
                                 item = item,
                                 stablePlayerState = stablePlayerState,
                                 onSongClick = { song ->
-                                    playerViewModel.showAndPlaySong(
+                                    playerViewModel.onSongListTap(
                                         song = song,
                                         contextSongs = uiState.sortedSongs,
                                         queueName = genreDisplayName,

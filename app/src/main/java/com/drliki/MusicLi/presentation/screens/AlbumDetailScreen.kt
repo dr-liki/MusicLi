@@ -581,7 +581,7 @@ fun AlbumDetailScreen(
                                         showSongInfoBottomSheet = true
                                     },
                                     onClick = {
-                                        playerViewModel.showAndPlaySong(
+                                        playerViewModel.onSongListTap(
                                             song = song,
                                             contextSongs = songs,
                                             queueName = album.title,

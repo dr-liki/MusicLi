@@ -24,6 +24,7 @@ The OFL text is included in `app/src/main/assets/licenses/texts/OFL-1.1.txt`, ne
 | --- | --- | --- |
 | Audio waveform scaling, 6 ms anti-click cutting, and stereo-adapted DSP effects (`data/audioeditor/`) | `ilka-ctrl/cera`, `https://github.com/ilka-ctrl/cera` | GPL-3.0 |
 | Apple Music Motion animated artwork / canvas cache & `FluidArtworkBackground` design (`data/canvas/`, `presentation/canvas/`) | `Clash-Projects/LastWave-native`, `https://github.com/Clash-Projects/LastWave-native` | GPL-3.0 |
+| Smart non-repeating Explore recommendation engine & deep-link patterns (`data/explore/`) | `UranophileLab/Melodify-Android`, `https://github.com/UranophileLab/Melodify-Android` | MIT |
 
 Both files are read only on the device by the offline Smart Mix engine. The app makes no network request and runs no AI model to use them.
 

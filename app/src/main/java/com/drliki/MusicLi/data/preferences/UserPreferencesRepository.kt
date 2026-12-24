@@ -141,6 +141,7 @@ constructor(
         val FAVORITE_SONG_IDS = stringSetPreferencesKey("favorite_song_ids")
         val USER_PLAYLISTS = stringPreferencesKey("user_playlists_json_v1")
         val PLAYLIST_SONG_ORDER_MODES = stringPreferencesKey("playlist_song_order_modes")
+        val MIX_ENABLED_PLAYLIST_IDS = stringSetPreferencesKey("mix_enabled_playlist_ids")
 
         val SONGS_SORT_OPTION = stringPreferencesKey("songs_sort_option")
         val SONGS_SECONDARY_SORT_OPTION = stringPreferencesKey("songs_secondary_sort_option")
@@ -204,6 +205,9 @@ constructor(
         val IS_SHUFFLE_ON = booleanPreferencesKey("is_shuffle_on")
         val PERSISTENT_SHUFFLE_ENABLED = booleanPreferencesKey("persistent_shuffle_enabled")
         val RESUME_ON_HEADSET_RECONNECT = booleanPreferencesKey("resume_on_headset_reconnect")
+        val BLUETOOTH_AUTOPLAY = booleanPreferencesKey("bluetooth_autoplay")
+        val BLUETOOTH_AUTOPLAY_SOURCE = stringPreferencesKey("bluetooth_autoplay_source")
+        val QS_TILE_PLAY_SOURCE = stringPreferencesKey("qs_tile_play_source")
         val SHOW_QUEUE_HISTORY = booleanPreferencesKey("show_queue_history")
         val PLAYBACK_QUEUE_SNAPSHOT = stringPreferencesKey("playback_queue_snapshot_v1")
         val FULL_PLAYER_SHOW_FILE_INFO = booleanPreferencesKey("full_player_show_file_info")
@@ -366,6 +370,7 @@ constructor(
         val EXPLORE_DOWNLOAD_SUBFOLDERS = booleanPreferencesKey("explore_download_subfolders")
         val EXPLORE_DOWNLOAD_LYRICS = booleanPreferencesKey("explore_download_lyrics")
         val EXPLORE_DOWNLOAD_LANGUAGE_AS_GENRE = booleanPreferencesKey("explore_download_language_as_genre")
+        val EXPLORE_AUTO_PLAY_SIMILAR = booleanPreferencesKey("explore_auto_play_similar")
         val EXPLORE_DOWNLOAD_SAF_URI = stringPreferencesKey("explore_download_saf_uri")
         val EXPLORE_RECENT_SEARCHES = stringPreferencesKey("explore_recent_searches")
         val CHROMECAST_ENABLED = booleanPreferencesKey("chromecast_enabled")
@@ -1602,6 +1607,16 @@ constructor(
         }
     }
 
+    val exploreAutoPlaySimilarFlow: Flow<Boolean> = dataStore.data.map { preferences ->
+        preferences[PreferencesKeys.EXPLORE_AUTO_PLAY_SIMILAR] ?: true
+    }.distinctUntilChanged()
+
+    suspend fun setExploreAutoPlaySimilar(enabled: Boolean) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.EXPLORE_AUTO_PLAY_SIMILAR] = enabled
+        }
+    }
+
     val chromecastEnabledFlow: Flow<Boolean> = dataStore.data.map { preferences ->
         preferences[PreferencesKeys.CHROMECAST_ENABLED] ?: true
     }.distinctUntilChanged()
@@ -1696,6 +1711,23 @@ constructor(
                 preferences[PreferencesKeys.RESUME_ON_HEADSET_RECONNECT] ?: false
             }
 
+    val bluetoothAutoPlayFlow: Flow<Boolean> =
+            dataStore.data.map { preferences ->
+                preferences[PreferencesKeys.BLUETOOTH_AUTOPLAY] ?: false
+            }.distinctUntilChanged()
+
+    val bluetoothAutoPlaySourceFlow: Flow<String> =
+            dataStore.data.map { preferences ->
+                preferences[PreferencesKeys.BLUETOOTH_AUTOPLAY_SOURCE]?.takeIf { it.isNotBlank() }
+                    ?: BluetoothAutoPlaySource.LAST_QUEUE
+            }.distinctUntilChanged()
+
+    val qsTilePlaySourceFlow: Flow<String> =
+            dataStore.data.map { preferences ->
+                preferences[PreferencesKeys.QS_TILE_PLAY_SOURCE]?.takeIf { it.isNotBlank() }
+                    ?: BluetoothAutoPlaySource.LAST_QUEUE
+            }.distinctUntilChanged()
+
     val showQueueHistoryFlow: Flow<Boolean> =
             dataStore.data.map { preferences ->
                 preferences[PreferencesKeys.SHOW_QUEUE_HISTORY] ?: false
@@ -1758,6 +1790,35 @@ constructor(
                             .getOrDefault(emptyMap())
                 }
             }
+
+    /** Ids of the playlists the user turned into a DJ-style mix. */
+    val mixEnabledPlaylistIdsFlow: Flow<Set<String>> =
+            dataStore.data.map { preferences ->
+                preferences[PreferencesKeys.MIX_ENABLED_PLAYLIST_IDS] ?: emptySet()
+            }
+
+    /** Replaces the whole set (backup restore); empty clears it. */
+    suspend fun setMixEnabledPlaylistIds(ids: Set<String>) {
+        dataStore.edit { preferences ->
+            if (ids.isEmpty()) {
+                preferences.remove(PreferencesKeys.MIX_ENABLED_PLAYLIST_IDS)
+            } else {
+                preferences[PreferencesKeys.MIX_ENABLED_PLAYLIST_IDS] = ids
+            }
+        }
+    }
+
+    suspend fun setPlaylistMixEnabled(playlistId: String, enabled: Boolean) {
+        dataStore.edit { preferences ->
+            val current = preferences[PreferencesKeys.MIX_ENABLED_PLAYLIST_IDS] ?: emptySet()
+            val updated = if (enabled) current + playlistId else current - playlistId
+            if (updated.isEmpty()) {
+                preferences.remove(PreferencesKeys.MIX_ENABLED_PLAYLIST_IDS)
+            } else {
+                preferences[PreferencesKeys.MIX_ENABLED_PLAYLIST_IDS] = updated
+            }
+        }
+    }
 
     val legacyUserPlaylistsFlow: Flow<List<Playlist>> =
             dataStore.data.map { preferences ->
@@ -2271,6 +2332,24 @@ constructor(
     suspend fun setKeepScreenAwakeWhilePlaying(enabled: Boolean) {
         dataStore.edit { preferences ->
             preferences[PreferencesKeys.KEEP_SCREEN_AWAKE_WHILE_PLAYING] = enabled
+        }
+    }
+
+    suspend fun setBluetoothAutoPlaySource(source: String) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.BLUETOOTH_AUTOPLAY_SOURCE] = source
+        }
+    }
+
+    suspend fun setQsTilePlaySource(source: String) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.QS_TILE_PLAY_SOURCE] = source
+        }
+    }
+
+    suspend fun setBluetoothAutoPlay(enabled: Boolean) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.BLUETOOTH_AUTOPLAY] = enabled
         }
     }
 

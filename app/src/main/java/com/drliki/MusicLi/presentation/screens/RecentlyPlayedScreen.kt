@@ -195,17 +195,31 @@ fun RecentlyPlayedScreen(
                     val targetSong = startSong?.let { target ->
                         refreshedQueue.firstOrNull { it.id == target.id } ?: target
                     } ?: refreshedQueue.first()
-                    playerViewModel.playSongs(
-                        songsToPlay = refreshedQueue,
-                        startSong = targetSong,
-                        queueName = queueRecentlyPlayed,
-                        queueDescriptor = QueueContextDescriptor(
-                            queueId = QueueKey.recentlyPlayed(),
-                            title = queueRecentlyPlayed,
-                            sourceType = QueueSourceType.RECENTLY_PLAYED,
-                            contextRef = "recently_played",
-                        ),
-                    )
+                    if (startSong != null && !shuffled) {
+                        playerViewModel.onSongListTapPlaySongs(
+                            songsToPlay = refreshedQueue,
+                            startSong = targetSong,
+                            queueName = queueRecentlyPlayed,
+                            queueDescriptor = QueueContextDescriptor(
+                                queueId = QueueKey.recentlyPlayed(),
+                                title = queueRecentlyPlayed,
+                                sourceType = QueueSourceType.RECENTLY_PLAYED,
+                                contextRef = "recently_played",
+                            ),
+                        )
+                    } else {
+                        playerViewModel.playSongs(
+                            songsToPlay = refreshedQueue,
+                            startSong = targetSong,
+                            queueName = queueRecentlyPlayed,
+                            queueDescriptor = QueueContextDescriptor(
+                                queueId = QueueKey.recentlyPlayed(),
+                                title = queueRecentlyPlayed,
+                                sourceType = QueueSourceType.RECENTLY_PLAYED,
+                                contextRef = "recently_played",
+                            ),
+                        )
+                    }
                 }
             }
         }

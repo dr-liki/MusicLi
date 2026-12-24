@@ -661,7 +661,7 @@ fun ArtistDetailScreen(
                                             } else {
                                                 artistQueueDescriptor
                                             }
-                                            playerViewModel.showAndPlaySong(
+                                            playerViewModel.onSongListTap(
                                                 song = song,
                                                 contextSongs = section.songs,
                                                 queueName = sectionDescriptor.title,

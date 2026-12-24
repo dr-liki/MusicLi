@@ -123,6 +123,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.MoreVert
@@ -173,6 +174,7 @@ import com.drliki.MusicLi.presentation.components.LyricsSheet
 import com.drliki.MusicLi.presentation.components.scoped.rememberSmoothProgress
 import com.drliki.MusicLi.presentation.components.subcomps.FetchLyricsDialog
 import com.drliki.MusicLi.presentation.viewmodel.LyricsSearchUiState
+import com.drliki.MusicLi.presentation.viewmodel.MixPlaybackViewModel
 import com.drliki.MusicLi.presentation.viewmodel.PlayerSheetState
 import com.drliki.MusicLi.presentation.viewmodel.PlayerViewModel
 import com.drliki.MusicLi.ui.theme.RoundedSans
@@ -281,7 +283,8 @@ fun FullPlayerContent(
     onShuffleToggle: () -> Unit,
     onRepeatToggle: () -> Unit,
     onFavoriteToggle: () -> Unit,
-    onSongInfoClick: (Song) -> Unit = {}
+    onSongInfoClick: (Song) -> Unit = {},
+    onEqualizerClick: () -> Unit = {}
 ) {
     var retainedSong by remember { mutableStateOf(currentSong) }
     LaunchedEffect(currentSong?.id) {
@@ -1233,6 +1236,21 @@ fun FullPlayerContent(
                                 Icon(
                                     imageVector = Icons.Rounded.Bookmark,
                                     contentDescription = stringResource(R.string.audio_bookmarks_cd_add),
+                                    tint = playerAccentColor,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(CircleShape)
+                                    .background(playerOnAccentColor.copy(alpha = 0.7f))
+                                    .clickable(onClick = onEqualizerClick),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.GraphicEq,
+                                    contentDescription = stringResource(R.string.settings_category_equalizer_title),
                                     tint = playerAccentColor,
                                     modifier = Modifier.size(20.dp)
                                 )
@@ -2607,12 +2625,21 @@ private fun PlayerProgressBarSection(
             displayAudioMetaLabel = null
         }
     }
-    val durationForCalc = displayDurationValue.coerceAtLeast(1L)
-    
+    // In a mix playlist the part of the song used for mixing isn't part of the bar: the bar is
+    // the song up to the mix point, and the next song's cover and bar take over from there.
+    val mixPlaybackViewModel: MixPlaybackViewModel = hiltViewModel()
+    val scheduledMixes by mixPlaybackViewModel.mixes.collectAsStateWithLifecycle()
+    val mixStartMs = scheduledMixes
+        .firstOrNull { it.songId == songId }
+        ?.takeIf { it.outPointMs in 1 until displayDurationValue }
+        ?.outPointMs
+    val barDurationValue = mixStartMs ?: displayDurationValue
+    val durationForCalc = barDurationValue.coerceAtLeast(1L)
+
     val (smoothProgressState, _) = rememberSmoothProgress(
         isPlayingProvider = isPlayingProvider,
         currentPositionProvider = currentPositionProvider,
-        totalDuration = displayDurationValue,
+        totalDuration = barDurationValue,
         sampleWhilePlayingMs = if (shouldRunRealtimeUpdates && isExpanded) 180L else 500L,
         sampleWhilePausedMs = 800L,
         isVisible = shouldSampleProgress
@@ -2656,10 +2683,10 @@ private fun PlayerProgressBarSection(
         }
     }
 
-    val effectivePositionState = remember(durationForCalc, animatedProgressState, isVisible, displayDurationValue) {
+    val effectivePositionState = remember(durationForCalc, animatedProgressState, isVisible, barDurationValue) {
         derivedStateOf {
              val progress = animatedProgressState.value
-             (progress * durationForCalc).roundToLong().coerceIn(0L, displayDurationValue)
+             (progress * durationForCalc).roundToLong().coerceIn(0L, barDurationValue)
         }
     }
 
@@ -2727,7 +2754,7 @@ private fun PlayerProgressBarSection(
             val fallbackMetaLabel = LocalFallbackAudioMetaLabel.current
             EfficientTimeLabels(
                 positionState = effectivePositionState,
-                duration = displayDurationValue,
+                duration = barDurationValue,
                 isVisible = isVisible,
                 textColor = timeTextColor,
                 audioMetaLabel = displayAudioMetaLabel ?: fallbackMetaLabel,
