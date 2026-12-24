@@ -4,6 +4,21 @@ All notable changes to PixelPlayerOSS will be documented in this file.
 
 ## [Unreleased]
 
+## [1.8.5] - 2026-12-24
+
+### Summary
+MusicLi `1.8.5` is a stable release consolidating four alpha updates (`v1.8.1`–`v1.8.4`) and fixing Explore tracks disappearing inside saved and local playlists (including full `.pxpl` backup/restore support):
+- **Explore Playlist Fix & Full Backup/Restore Compatibility**: Wired `PlaybackStatsRepository` and `ExploreRepository` into `MusicRepositoryImpl` via Hilt so Explore (`saavn_*`) track snapshots persist and display inside both saved Explore playlists and local playlists; added automatic online backfill when opening previously saved playlists; raised `MAX_STREAMED_SNAPSHOTS` to `5,000` while exempting playlist-referenced snapshots from eviction; resolved stream URLs before adding tracks via `PlaylistBottomSheet`; and updated `.pxpl` backup/restore (`PlaylistsModuleHandler`) to include `source = "EXPLORE"` playlists, preserve `saavn_*` IDs across restore, and bundle/restore referenced `streamedSongSnapshots`.
+- **Online Tag Search, Year Metadata & Animated Canvas (`v1.8.1`)**: Added multi-source **Edit Song** metadata search (`iTunes`, `JioSaavn`, `MusicBrainz` + Cover Art Archive, `Deezer`) with persisted `Save language as genre` toggle, dedicated **Year** tag editing, Apple Music Motion canvas (`1:1` Classic/Kinetic/Studio Dock, `9:16` Expressive, Wi-Fi-only toggle), and offline **FluidArtworkBackground** under Online Services.
+- **Upstream PixelPlayerOSS Sync (`v1.8.2`–`v1.8.3`)**: Synced 20 upstream PRs plus **#268 Playlist Mix** DJ-style transitions (`MixEditorScreen`, beat/waveform analysis, Room DB `v10 → v11` `MIGRATION_10_11`), **#331** Bluetooth auto-play & Quick Settings Play tile, **#356** custom playlist cover colors, **#361** Classic full-player Equalizer shortcut, and **#351** `SongTapAction` across detail/search/stats screens (preserving Multi-Queue).
+- **Explore Melodify Enhancements, Playlist Actions, Deep Links & Radio (`v1.8.3`–`v1.8.4`)**: Added **Popular Playlists** shelf, compact **Recent Search Chips**, live in-album/in-playlist filtering, Artist sort chips (`Popular`, `A–Z`, `Year`), **2×2 MD3 Explore Playlist action grid** (`Play`, `Download all`, `Shuffle`, `Save as playlist` with offline artwork saving, duplicate check, snackbar `Open`, and optional **Prompt before saving playlists** toggle), **JioSaavn deep link handling** (`webapi.get` + slug-search fallback), **Start Radio** in `SongInfoBottomSheet`, and automatic non-repeating queue replenishment at `≤ 2` tracks remaining.
+
+### Fixed
+- **Empty Explore / Saved Playlists (`AppModule`, `MusicRepositoryImpl`, `PlaylistViewModel`)**: Fixed `AppModule.provideMusicRepository(...)` omitting `playbackStatsRepository` and `exploreRepository` (which caused `saveStreamedSongSnapshots(...)` to silently no-op and `getSongsByIds(...)` to omit every `saavn_*` track). `PlaylistViewModel.loadPlaylistDetails` now resolves via `getSongsByIdsOnce(...)` (preserving manual order) so existing playlists backfill missing Explore metadata automatically.
+- **Streamed Snapshot Eviction (`PlaybackStatsRepository`, `StatsDao`)**: Raised `MAX_STREAMED_SNAPSHOTS` from `1,000` to `5,000` and exempted snapshots referenced by user playlists from LRU pruning (chunked SQLite deletes to stay below the 999 bind-variable limit).
+- **Explore Playlist Picker URL Resolution (`ExploreScreen`)**: Resolved playable stream URLs at preferred bitrate before passing Explore songs to `PlaylistBottomSheet`.
+- **Explore Playlist Backup & Restore (`PlaylistsModuleHandler`)**: Included `EXPLORE` playlists in `.pxpl` exports, kept `saavn_*` IDs intact during `resolvePlaylists(...)`, and exported/restored referenced `streamedSongSnapshots` so restored Explore playlists keep full metadata and artwork offline.
+
 ## [1.8.0] - 2026-12-22
 
 ### Summary

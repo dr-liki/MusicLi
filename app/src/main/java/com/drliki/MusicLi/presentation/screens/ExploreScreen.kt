@@ -1356,10 +1356,19 @@ fun ExploreScreen(
     }
 
     playlistPickerSongs?.let { songs ->
-        val playerSongs = remember(songs) { songs.map { it.toPlayerSong(320) }.toImmutableList() }
+        var resolvedPlayerSongs by remember(songs) {
+            mutableStateOf(songs.map { it.toPlayerSong(320) }.toImmutableList())
+        }
+        LaunchedEffect(songs) {
+            val kbps = exploreViewModel.currentPreferredBitrateKbps()
+            val resolved = exploreViewModel.resolvePlayableQueue(songs)
+            if (resolved.isNotEmpty()) {
+                resolvedPlayerSongs = resolved.map { it.toPlayerSong(kbps) }.toImmutableList()
+            }
+        }
         PlaylistBottomSheet(
             playlistUiState = playlistUiState,
-            songs = playerSongs,
+            songs = resolvedPlayerSongs,
             onDismiss = { playlistPickerSongs = null },
             bottomBarHeight = navBarBottom,
             playerViewModel = playerViewModel,

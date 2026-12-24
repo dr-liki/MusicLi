@@ -1019,7 +1019,13 @@ class MusicRepositoryImpl @Inject constructor(
             )
         }
         if (snapshots.isNotEmpty()) {
-            repo.saveStreamedSongSnapshots(snapshots)
+            val protectedPlaylistIds = runCatching {
+                playlistPreferencesRepository.getPlaylistsOnce()
+                    .flatMap { it.songIds }
+                    .filter { it.toLongOrNull() == null }
+                    .toSet()
+            }.getOrDefault(emptySet())
+            repo.saveStreamedSongSnapshots(snapshots, protectedSongIds = protectedPlaylistIds)
         }
     }
 

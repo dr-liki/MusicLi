@@ -44,6 +44,8 @@
 -keep class com.drliki.MusicLi.data.database.SearchHistoryEntity { *; }
 -keep class com.drliki.MusicLi.data.database.TransitionRuleEntity { *; }
 -keep class com.drliki.MusicLi.data.database.AudioBookmarkEntity { *; }
+-keep class com.drliki.MusicLi.data.database.StreamedSongSnapshotEntity { *; }
+-keep class com.drliki.MusicLi.data.stats.PlaybackStatsRepository$PlayedSongSnapshot { *; }
 
 -keep class io.ktor.server.engine.** { *; }
 -keep class io.ktor.server.cio.** { *; }

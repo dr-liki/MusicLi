@@ -893,7 +893,10 @@ class PlaybackStatsRepository private constructor(
      * Persists metadata snapshots for streamed/non-MediaStore tracks so Stats, Recap,
      * Recently Played, and ScrobbleManager recognize them after playback or app restart.
      */
-    suspend fun saveStreamedSongSnapshots(snapshots: Collection<PlayedSongSnapshot>) =
+    suspend fun saveStreamedSongSnapshots(
+        snapshots: Collection<PlayedSongSnapshot>,
+        protectedSongIds: Set<String> = emptySet(),
+    ) =
         withContext(Dispatchers.IO) {
             val valid = snapshots.filter { it.songId.isNotBlank() && it.title.isNotBlank() }
             if (valid.isEmpty()) return@withContext
@@ -904,7 +907,22 @@ class PlaybackStatsRepository private constructor(
                     snap.copy(updatedAtMs = snap.updatedAtMs.takeIf { it > 0L } ?: now).toEntity()
                 }
                 statsDao.upsertSnapshots(entities)
-                statsDao.trimSnapshotsToNewest(MAX_STREAMED_SNAPSHOTS)
+                val allAfterUpsert = statsDao.getAllSnapshots()
+                if (allAfterUpsert.size > MAX_STREAMED_SNAPSHOTS) {
+                    val protected = if (protectedSongIds.isEmpty()) {
+                        emptySet()
+                    } else {
+                        protectedSongIds
+                    }
+                    val evictableIds = allAfterUpsert
+                        .filter { it.songId !in protected }
+                        .sortedByDescending { it.updatedAtMs }
+                        .drop(MAX_STREAMED_SNAPSHOTS)
+                        .map { it.songId }
+                    evictableIds.chunked(900).forEach { chunk ->
+                        statsDao.deleteSnapshotsByIds(chunk)
+                    }
+                }
                 val updatedMap = statsDao.getAllSnapshots()
                     .map { it.toSnapshot() }
                     .associateBy { it.songId }
@@ -929,9 +947,13 @@ class PlaybackStatsRepository private constructor(
                     }
                 }
                 if (map.size > MAX_STREAMED_SNAPSHOTS) {
-                    val keep = map.values.sortedByDescending { it.updatedAtMs }.take(MAX_STREAMED_SNAPSHOTS)
+                    val protectedEntries = map.values.filter { it.songId in protectedSongIds }
+                    val newestUnprotected = map.values
+                        .filter { it.songId !in protectedSongIds }
+                        .sortedByDescending { it.updatedAtMs }
+                        .take(MAX_STREAMED_SNAPSHOTS)
                     map.clear()
-                    keep.forEach { map[it.songId] = it }
+                    (protectedEntries + newestUnprotected).forEach { map[it.songId] = it }
                     changed = true
                 }
                 if (changed) {
@@ -1850,7 +1872,7 @@ class PlaybackStatsRepository private constructor(
         internal const val STREAMING_JELLYFIN_GENRE = "Streaming / Jellyfin"
         private const val NAVIDROME_SONG_ID_PREFIX = "navidrome_"
         private const val JELLYFIN_SONG_ID_PREFIX = "jellyfin_"
-        private const val MAX_STREAMED_SNAPSHOTS = 1_000
+        private const val MAX_STREAMED_SNAPSHOTS = 5_000
 
         /** Entries in each top list of a summary. */
         private const val TOP_RANKING_LIMIT = 5

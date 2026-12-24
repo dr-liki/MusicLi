@@ -57,6 +57,9 @@ interface StatsDao {
     @Query("DELETE FROM streamed_song_snapshots")
     suspend fun deleteAllSnapshots()
 
+    @Query("DELETE FROM streamed_song_snapshots WHERE song_id IN (:songIds)")
+    suspend fun deleteSnapshotsByIds(songIds: List<String>)
+
     @Query(
         "DELETE FROM streamed_song_snapshots WHERE song_id NOT IN (" +
             "SELECT song_id FROM streamed_song_snapshots ORDER BY updated_at_ms DESC LIMIT :limit" +

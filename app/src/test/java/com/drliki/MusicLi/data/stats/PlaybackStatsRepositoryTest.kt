@@ -643,6 +643,11 @@ class PlaybackStatsRepositoryTest {
             snapshotsFlow.value = emptyList()
         }
 
+        override suspend fun deleteSnapshotsByIds(songIds: List<String>) {
+            songIds.forEach { snapshots.remove(it) }
+            snapshotsFlow.value = snapshots.values.toList()
+        }
+
         override suspend fun trimSnapshotsToNewest(limit: Int) {
             if (snapshots.size <= limit) return
             val keep = snapshots.values.sortedByDescending { it.updatedAtMs }.take(limit)

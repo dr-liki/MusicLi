@@ -343,7 +343,9 @@ object AppModule {
         favoritesDao: FavoritesDao,
         artistImageRepository: ArtistImageRepository,
         folderTreeBuilder: FolderTreeBuilder,
-        jellyfinRepository: com.drliki.MusicLi.data.jellyfin.JellyfinRepository
+        jellyfinRepository: com.drliki.MusicLi.data.jellyfin.JellyfinRepository,
+        playbackStatsRepository: com.drliki.MusicLi.data.stats.PlaybackStatsRepository,
+        exploreRepository: com.drliki.MusicLi.data.explore.ExploreRepository
     ): MusicRepository {
         return MusicRepositoryImpl(
             context = context,
@@ -357,7 +359,9 @@ object AppModule {
             favoritesDao = favoritesDao,
             artistImageRepository = artistImageRepository,
             folderTreeBuilder = folderTreeBuilder,
-            jellyfinRepository = jellyfinRepository
+            jellyfinRepository = jellyfinRepository,
+            playbackStatsRepository = playbackStatsRepository,
+            exploreRepository = exploreRepository
         )
 
     }

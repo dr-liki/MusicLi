@@ -56,7 +56,8 @@ class PlaylistsModuleHandler @Inject constructor(
     private val songResolver: BackupSongResolver,
     @BackupGson private val gson: Gson,
     private val syncManagerProvider: Provider<SyncManager>,
-    @AppScope private val appScope: CoroutineScope
+    @AppScope private val appScope: CoroutineScope,
+    private val playbackStatsRepository: com.drliki.MusicLi.data.stats.PlaybackStatsRepository
 ) : BackupModuleHandler {
 
     private val pendingRestoreMutex = Mutex()
@@ -88,6 +89,16 @@ class PlaylistsModuleHandler @Inject constructor(
         }
 
         val backedUpIds = filteredPlaylists.map { it.id }.toSet()
+        val referencedStreamIds = filteredPlaylists
+            .flatMap { it.songIds }
+            .filter { it.startsWith(com.drliki.MusicLi.data.explore.SAAVN_SONG_ID_PREFIX) }
+            .toSet()
+        val streamedSnapshots = if (referencedStreamIds.isNotEmpty()) {
+            val allSnapshots = playbackStatsRepository.loadStreamedSongSnapshots()
+            referencedStreamIds.mapNotNull { id -> allSnapshots[id]?.let { id to it } }.toMap()
+        } else {
+            emptyMap()
+        }
         val payload = PlaylistsBackupPayload(
             playlists = filteredPlaylists,
             playlistSongOrderModes = playlistPreferencesRepository.playlistSongOrderModesFlow.first(),
@@ -96,7 +107,8 @@ class PlaylistsModuleHandler @Inject constructor(
                 .ifEmpty { null },
             playlistsSortOption = playlistPreferencesRepository.playlistsSortOptionFlow.first(),
             songMetadata = songMetadata.ifEmpty { null },
-            coverImages = coverImages.ifEmpty { null }
+            coverImages = coverImages.ifEmpty { null },
+            streamedSongSnapshots = streamedSnapshots.ifEmpty { null }
         )
         gson.toJson(payload)
     }
@@ -159,6 +171,14 @@ class PlaylistsModuleHandler @Inject constructor(
             }
 
             playlistPreferencesRepository.replaceAllPlaylists(finalPlaylists)
+            val restoredSnapshots = parsed.streamedSongSnapshots.orEmpty().values
+            if (restoredSnapshots.isNotEmpty()) {
+                val protectedIds = finalPlaylists
+                    .flatMap { it.songIds }
+                    .filter { it.startsWith(com.drliki.MusicLi.data.explore.SAAVN_SONG_ID_PREFIX) }
+                    .toSet()
+                playbackStatsRepository.saveStreamedSongSnapshots(restoredSnapshots, protectedIds)
+            }
         }
         playlistPreferencesRepository.setPlaylistSongOrderModes(parsed.playlistSongOrderModes.orEmpty())
         // Mix status belongs to the playlists: restoring them restores which ones are mixes.
@@ -451,7 +471,11 @@ class PlaylistsModuleHandler @Inject constructor(
             playlist.songIds.forEach { songId ->
                 if (songId !in resolutionCache) {
                     totalSongs++
-                    val resolved = library.resolve(songId, songMetadata[songId])
+                    val resolved = if (songId.startsWith(com.drliki.MusicLi.data.explore.SAAVN_SONG_ID_PREFIX)) {
+                        songId
+                    } else {
+                        library.resolve(songId, songMetadata[songId])
+                    }
                     resolutionCache[songId] = resolved
                     if (resolved != null) resolvedCount++ else unresolvedCount++
                 }
@@ -535,7 +559,9 @@ class PlaylistsModuleHandler @Inject constructor(
         /** Song metadata for cross-device matching. Key = songId from backup. Null in legacy/snapshot payloads. */
         val songMetadata: Map<String, BackupSongMetadata>? = null,
         /** Base64-encoded cover images. Key = playlist ID. Null if no custom covers. */
-        val coverImages: Map<String, String>? = null
+        val coverImages: Map<String, String>? = null,
+        /** Streamed track metadata snapshots (e.g. Explore / Saavn) referenced by backed-up playlists. */
+        val streamedSongSnapshots: Map<String, com.drliki.MusicLi.data.stats.PlaybackStatsRepository.PlayedSongSnapshot>? = null
     )
 
     /** The part of a restore kept in [PENDING_RESTORE_FILE_NAME] until its songs resolve. */
@@ -553,7 +579,7 @@ class PlaylistsModuleHandler @Inject constructor(
 
         /** Playlist sources that are backed up. Cloud-sourced playlists are excluded. */
         private fun isBackedUpPlaylistSource(source: String): Boolean =
-            source == "LOCAL" || isSmartPlaylistSource(source)
+            source == "LOCAL" || source == "EXPLORE" || isSmartPlaylistSource(source)
 
         const val LEGACY_USER_PLAYLISTS_KEY = "user_playlists_json_v1"
         const val LEGACY_PLAYLIST_ORDER_MODES_KEY = "playlist_song_order_modes"

@@ -59,9 +59,10 @@ class PlaylistsModuleHandlerTest {
         every { context.filesDir } returns tempDir.toFile()
         val sync = mockk<SyncManager>()
         every { sync.syncProgress } returns syncProgress
+        val playbackStats = mockk<com.drliki.MusicLi.data.stats.PlaybackStatsRepository>(relaxed = true)
         return PlaylistsModuleHandler(
             context, playlists, preferences, musicDao, BackupSongResolver(musicDao), gson,
-            Provider { sync }, scope
+            Provider { sync }, scope, playbackStats
         )
     }
 

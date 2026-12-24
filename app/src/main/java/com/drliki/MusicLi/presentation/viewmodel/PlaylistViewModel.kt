@@ -230,7 +230,9 @@ class PlaylistViewModel @Inject constructor(
                             ?: PlaylistSongsOrderMode.Manual
 
                         val songsList: List<Song> = withContext(kotlinx.coroutines.Dispatchers.IO) {
-                            musicRepository.getSongsByIds(playlistForDisplay.songIds).first()
+                            val byId = musicRepository.getSongsByIdsOnce(playlistForDisplay.songIds)
+                                .associateBy { it.id }
+                            playlistForDisplay.songIds.mapNotNull { byId[it] }
                         }
 
                         val orderedSongs = when (orderMode) {
