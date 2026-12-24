@@ -59,6 +59,16 @@ internal fun sanitizeNavBarCornerRadius(radius: Int): Int =
         radius.coerceIn(MIN_NAV_BAR_CORNER_RADIUS, MAX_NAV_BAR_CORNER_RADIUS)
 
 /**
+ * Length of the volume fade on play/pause. The default keeps the fade the app has always
+ * had; 0 disables it, so play and pause cut the audio instantly.
+ */
+const val DEFAULT_PLAY_PAUSE_FADE_DURATION_MS = 500
+const val MAX_PLAY_PAUSE_FADE_DURATION_MS = 2000
+
+internal fun sanitizePlayPauseFadeDurationMs(durationMs: Int): Int =
+        durationMs.coerceIn(0, MAX_PLAY_PAUSE_FADE_DURATION_MS)
+
+/**
  * Album art quality settings for developer options.
  * Controls maximum resolution for album artwork in player view.
  * Thumbnails in lists always use low resolution for performance.
@@ -186,6 +196,7 @@ constructor(
         val SMART_CROSSFADE_ENABLED = booleanPreferencesKey("smart_crossfade_enabled")
         val HI_FI_MODE_ENABLED = booleanPreferencesKey("hi_fi_mode_enabled")
         val CROSSFADE_DURATION = intPreferencesKey("crossfade_duration")
+        val PLAY_PAUSE_FADE_DURATION = intPreferencesKey("play_pause_fade_duration_ms")
         val PLAYBACK_SPEED = androidx.datastore.preferences.core.floatPreferencesKey("playback_speed")
         val CUSTOM_GENRES = androidx.datastore.preferences.core.stringSetPreferencesKey("custom_genres")
         val CUSTOM_GENRE_ICONS = stringPreferencesKey("custom_genre_icons")
@@ -265,6 +276,7 @@ constructor(
         val AUTOPLAY_ON_SKIP = booleanPreferencesKey("autoplay_on_skip")
         val PREVIOUS_BUTTON_BEHAVIOR = stringPreferencesKey("previous_button_behavior")
         val SWIPE_TO_QUEUE_ACTION = stringPreferencesKey("swipe_to_queue_action")
+        val SONG_TAP_ACTION = stringPreferencesKey("song_tap_action")
         val HAPTICS_ENABLED = booleanPreferencesKey("haptics_enabled")
         val ADVANCED_PERFORMANCE_DIAGNOSTICS_ENABLED =
             booleanPreferencesKey("advanced_performance_diagnostics_enabled")
@@ -486,6 +498,21 @@ constructor(
     suspend fun setCrossfadeDuration(duration: Int) {
         dataStore.edit { preferences ->
             preferences[PreferencesKeys.CROSSFADE_DURATION] = duration.coerceIn(1000, 12000)
+        }
+    }
+
+    val playPauseFadeDurationMsFlow: Flow<Int> =
+            dataStore.data.map { preferences ->
+                sanitizePlayPauseFadeDurationMs(
+                    preferences[PreferencesKeys.PLAY_PAUSE_FADE_DURATION]
+                        ?: DEFAULT_PLAY_PAUSE_FADE_DURATION_MS
+                )
+            }.distinctUntilChanged()
+
+    suspend fun setPlayPauseFadeDurationMs(durationMs: Int) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.PLAY_PAUSE_FADE_DURATION] =
+                sanitizePlayPauseFadeDurationMs(durationMs)
         }
     }
 
@@ -2153,7 +2180,7 @@ constructor(
             }
         }
         /** Default character delimiters for splitting multi-artist tags */
-        val DEFAULT_ARTIST_DELIMITERS = listOf("/", ";", ",", "+", "&")
+        val DEFAULT_ARTIST_DELIMITERS = listOf("/", ";", ",", "+", "&", "•")
         /** Default word-based delimiters (matched case-insensitively with whitespace boundaries) */
         val DEFAULT_ARTIST_WORD_DELIMITERS = listOf("featuring", "feat.", "feat", "ft.", "ft", "vs.", "vs", "versus", "with", "prod.", "prod")
         const val DEFAULT_ALBUM_ART_CACHE_LIMIT_MB = 200
@@ -2875,6 +2902,17 @@ constructor(
     suspend fun setSwipeToQueueAction(action: SwipeToQueueAction) {
         dataStore.edit { preferences ->
             preferences[PreferencesKeys.SWIPE_TO_QUEUE_ACTION] = action.storageKey
+        }
+    }
+
+    val songTapActionFlow: Flow<SongTapAction> =
+        dataStore.data.map { preferences ->
+            SongTapAction.fromStorageKey(preferences[PreferencesKeys.SONG_TAP_ACTION])
+        }.distinctUntilChanged()
+
+    suspend fun setSongTapAction(action: SongTapAction) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.SONG_TAP_ACTION] = action.storageKey
         }
     }
 

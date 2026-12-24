@@ -206,6 +206,7 @@ import com.drliki.MusicLi.data.preferences.LaunchTab
 import com.drliki.MusicLi.data.preferences.LibraryNavigationMode
 import com.drliki.MusicLi.data.preferences.NavBarStyle
 import com.drliki.MusicLi.data.preferences.PreviousButtonBehavior
+import com.drliki.MusicLi.data.preferences.SongTapAction
 import com.drliki.MusicLi.data.preferences.SwipeToQueueAction
 import com.drliki.MusicLi.data.preferences.ThemePreference
 import com.drliki.MusicLi.data.preferences.ThemePreset
@@ -1475,6 +1476,31 @@ fun SettingsCategoryScreen(
                                         modifier = Modifier.settingHighlight("item_playback_smart_crossfade", highlightKey)
                                     )
                                 }
+                                val playPauseFadeDisabledLabel =
+                                    stringResource(R.string.label_disabled)
+                                SliderSettingsItem(
+                                    label = stringResource(R.string.setcat_play_pause_fade_duration),
+                                    value = uiState.playPauseFadeDurationMs.toFloat(),
+                                    valueRange = 0f..2000f,
+                                    steps = 19,
+                                    onValueChange = {
+                                        settingsViewModel.setPlayPauseFadeDurationMs(it.toInt())
+                                    },
+                                    valueText = { value ->
+                                        if (value <= 0f) {
+                                            playPauseFadeDisabledLabel
+                                        } else {
+                                            context.getString(
+                                                R.string.setcat_play_pause_fade_duration_value,
+                                                value.toInt()
+                                            )
+                                        }
+                                    },
+                                    modifier = Modifier.settingHighlight(
+                                        "item_playback_play_pause_fade_duration",
+                                        highlightKey
+                                    )
+                                )
                                 Surface(
                                     color = MaterialTheme.colorScheme.surfaceContainer,
                                     modifier = Modifier
@@ -1731,6 +1757,38 @@ fun SettingsCategoryScreen(
                                     },
                                     leadingIcon = { Icon(painterResource(R.drawable.rounded_queue_music_24), null, tint = MaterialTheme.colorScheme.secondary) },
                                     modifier = Modifier.settingHighlight("item_behavior_swipe_to_queue", highlightKey)
+                                )
+                                ThemeSelectorItem(
+                                    label = stringResource(R.string.setcat_song_tap_action_title),
+                                    description = stringResource(R.string.setcat_song_tap_action_description),
+                                    options = linkedMapOf(
+                                        SongTapAction.PLAY_NOW.storageKey to
+                                            stringResource(R.string.setcat_song_tap_action_play_now),
+                                        SongTapAction.PLAY_NEXT.storageKey to
+                                            stringResource(R.string.setcat_swipe_to_queue_next),
+                                        SongTapAction.ADD_TO_QUEUE.storageKey to
+                                            stringResource(R.string.setcat_swipe_to_queue_add),
+                                        SongTapAction.ASK.storageKey to
+                                            stringResource(R.string.setcat_song_tap_action_ask)
+                                    ),
+                                    optionDescriptions = mapOf(
+                                        SongTapAction.PLAY_NOW.storageKey to
+                                            stringResource(R.string.setcat_song_tap_action_play_now_description),
+                                        SongTapAction.PLAY_NEXT.storageKey to
+                                            stringResource(R.string.setcat_swipe_to_queue_next_description),
+                                        SongTapAction.ADD_TO_QUEUE.storageKey to
+                                            stringResource(R.string.setcat_swipe_to_queue_add_description),
+                                        SongTapAction.ASK.storageKey to
+                                            stringResource(R.string.setcat_song_tap_action_ask_description)
+                                    ),
+                                    selectedKey = uiState.songTapAction.storageKey,
+                                    onSelectionChanged = { key ->
+                                        settingsViewModel.setSongTapAction(
+                                            SongTapAction.fromStorageKey(key)
+                                        )
+                                    },
+                                    leadingIcon = { Icon(painterResource(R.drawable.rounded_touch_app_24), null, tint = MaterialTheme.colorScheme.secondary) },
+                                    modifier = Modifier.settingHighlight("item_behavior_song_tap_action", highlightKey)
                                 )
                             }
                             SettingsSubsection(

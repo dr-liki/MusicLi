@@ -11,6 +11,7 @@ import com.drliki.MusicLi.data.model.Lyrics
 import com.drliki.MusicLi.data.model.LyricsSourcePreference
 import com.drliki.MusicLi.data.model.SearchResultItem
 import com.drliki.MusicLi.data.model.Song
+import com.drliki.MusicLi.data.preferences.MixPreferences
 import com.drliki.MusicLi.data.preferences.UserPreferencesRepository
 import com.drliki.MusicLi.data.repository.MusicRepository
 import com.drliki.MusicLi.data.service.SleepTimerSession
@@ -249,6 +250,7 @@ class SharedStateHolderHandoverTest {
                 dailyMixManager = mockk(relaxed = true),
                 userPreferencesRepository = preferences,
                 musicRepository = mockk(relaxed = true),
+                mixPreferences = mockk(relaxed = true),
             )
             val mainActivityOwner = ownerScope()
             val externalPlayerOwner = ownerScope()

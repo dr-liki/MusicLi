@@ -63,6 +63,7 @@ import com.drliki.MusicLi.data.model.QueueSyncMode
 import com.drliki.MusicLi.data.network.lyrics.LyricsTranslator
 import com.drliki.MusicLi.data.model.SearchFilterType
 import com.drliki.MusicLi.data.model.Song
+import com.drliki.MusicLi.data.preferences.SongTapAction
 import com.drliki.MusicLi.data.model.SortOption
 import com.drliki.MusicLi.data.model.YearGroup
 import com.drliki.MusicLi.data.model.toLibraryTabIdOrNull
@@ -558,6 +559,20 @@ class PlayerViewModel @Inject constructor(
             started = SharingStarted.WhileSubscribed(5000),
             initialValue = SwipeToQueueAction.OFF
         )
+
+    // Eagerly: the tap decision reads this value synchronously, with no UI subscriber guaranteed.
+    val songTapAction: StateFlow<SongTapAction> = userPreferencesRepository.songTapActionFlow
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.Eagerly,
+            initialValue = SongTapAction.DEFAULT
+        )
+
+    /** A list tap waiting for the user to pick Play now / Play next / Add to queue (ASK setting). */
+    data class PendingSongTap(val song: Song, val playNow: () -> Unit)
+
+    private val _pendingSongTap = MutableStateFlow<PendingSongTap?>(null)
+    val pendingSongTap: StateFlow<PendingSongTap?> = _pendingSongTap.asStateFlow()
 
     private val playNextPointerTracker = PlayNextPointerTracker()
 
@@ -1767,6 +1782,16 @@ class PlayerViewModel @Inject constructor(
     }
 
 
+
+    /** Your Mix shuffle plays the shown mix, never excluded songs from the library. */
+    fun shuffleYourMix(songs: List<Song>, queueName: String) {
+        viewModelScope.launch {
+            val eligible = dailyMixStateHolder.eligibleMixSongs(songs)
+            if (eligible.isNotEmpty()) {
+                playSongsShuffled(eligible, queueName, startAtZero = true)
+            }
+        }
+    }
 
     fun shuffleAllSongs(queueName: String = context.getString(R.string.queue_name_all_songs_shuffled)) {
         Timber.tag("ShuffleDebug").d("shuffleAllSongs called.")
@@ -4470,6 +4495,105 @@ class PlayerViewModel @Inject constructor(
                 addSongNextToQueue(song)
             }
         }
+    }
+
+    private fun handleSongListTap(song: Song, playNow: () -> Unit) {
+        val currentSong = stablePlayerState.value.currentSong
+        val playbackState = mediaController?.playbackState
+        val hasSession = playbackState != null &&
+            playbackState != Player.STATE_ENDED &&
+            playbackState != Player.STATE_IDLE
+        if (currentSong == null || currentSong.id == song.id || !hasSession) {
+            playNow()
+            return
+        }
+        when (songTapAction.value) {
+            SongTapAction.PLAY_NOW -> playNow()
+            SongTapAction.PLAY_NEXT -> {
+                addSongNextToQueue(song)
+                sendToast(context.getString(R.string.toast_playing_next))
+            }
+            SongTapAction.ADD_TO_QUEUE -> {
+                addSongToQueue(song)
+                sendToast(context.getString(R.string.toast_added_to_queue))
+            }
+            SongTapAction.ASK -> _pendingSongTap.value = PendingSongTap(song, playNow)
+        }
+    }
+
+    fun onSongListTap(
+        song: Song,
+        contextSongs: List<Song>,
+        queueName: String = "Current Context",
+        isVoluntaryPlay: Boolean = true,
+        playlistId: String? = null,
+        queueDescriptor: QueueContextDescriptor? = null,
+    ) {
+        handleSongListTap(song) {
+            showAndPlaySong(
+                song = song,
+                contextSongs = contextSongs,
+                queueName = queueName,
+                isVoluntaryPlay = isVoluntaryPlay,
+                playlistId = playlistId,
+                queueDescriptor = queueDescriptor,
+            )
+        }
+    }
+
+    fun onSongListTapFromLibrary(
+        song: Song,
+        queueName: String = context.getString(R.string.tab_library),
+        isVoluntaryPlay: Boolean = true
+    ) {
+        handleSongListTap(song) { showAndPlaySongFromLibrary(song, queueName, isVoluntaryPlay) }
+    }
+
+    fun onSongListTapFromFavorites(
+        song: Song,
+        queueName: String = context.getString(R.string.queue_name_liked_songs),
+        isVoluntaryPlay: Boolean = true
+    ) {
+        handleSongListTap(song) { showAndPlaySongFromFavorites(song, queueName, isVoluntaryPlay) }
+    }
+
+    fun onSongListTapPlaySongs(
+        songsToPlay: List<Song>,
+        startSong: Song,
+        queueName: String = "None",
+        playlistId: String? = null,
+        queueDescriptor: QueueContextDescriptor? = null,
+    ) {
+        handleSongListTap(startSong) {
+            playSongs(
+                songsToPlay = songsToPlay,
+                startSong = startSong,
+                queueName = queueName,
+                playlistId = playlistId,
+                queueDescriptor = queueDescriptor,
+            )
+        }
+    }
+
+    fun resolvePendingSongTap(action: SongTapAction) {
+        val pending = _pendingSongTap.value ?: return
+        _pendingSongTap.value = null
+        when (action) {
+            SongTapAction.PLAY_NOW -> pending.playNow()
+            SongTapAction.PLAY_NEXT -> {
+                addSongNextToQueue(pending.song)
+                sendToast(context.getString(R.string.toast_playing_next))
+            }
+            SongTapAction.ADD_TO_QUEUE -> {
+                addSongToQueue(pending.song)
+                sendToast(context.getString(R.string.toast_added_to_queue))
+            }
+            SongTapAction.ASK -> Unit
+        }
+    }
+
+    fun dismissPendingSongTap() {
+        _pendingSongTap.value = null
     }
 
     fun addSongToQueue(song: Song) {

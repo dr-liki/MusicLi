@@ -43,6 +43,7 @@
     <string name="error_name_empty">Name cannot be empty</string>
     <string name="action_save">Save</string>
     <string name="equalizer_action_save_new">Save New</string>
+    <string name="equalizer_flat_hint">Flat — the sound is unchanged until you move a band or pick a preset.</string>
     <string name="action_rename">Rename</string>
 
     <string name="song_field_title">Title</string>
@@ -74,6 +75,10 @@
     <string name="edit_song_cover_art_hint">Select a square image and fine-tune it so your cover art looks great across the app.</string>
     <string name="edit_song_change_cover_art">Change cover art</string>
     <string name="edit_song_delete_cover_art">Delete cover art</string>
+    <string name="edit_song_export_cover_art">Export cover art</string>
+    <string name="edit_song_cover_art_exported">Cover art exported</string>
+    <string name="edit_song_cover_art_export_failed">Could not export cover art</string>
+    <string name="edit_song_no_cover_art_to_export">No cover art to export</string>
     <string name="cd_cover_art_preview">Preview of the new cover art</string>
     <string name="cd_current_song_cover_art">Current song cover art</string>
     <string name="edit_song_crop_dialog_title">Adjust your cover art</string>

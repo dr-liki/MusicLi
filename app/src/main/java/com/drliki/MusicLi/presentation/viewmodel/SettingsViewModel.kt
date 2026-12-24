@@ -33,7 +33,9 @@ import com.drliki.MusicLi.data.preferences.ScrollingTextScope
 import com.drliki.MusicLi.data.preferences.ScrollingTextSpeed
 import com.drliki.MusicLi.data.preferences.LibraryNavigationMode
 import com.drliki.MusicLi.data.preferences.PreviousButtonBehavior
+import com.drliki.MusicLi.data.preferences.SongTapAction
 import com.drliki.MusicLi.data.preferences.SwipeToQueueAction
+import com.drliki.MusicLi.data.preferences.DEFAULT_PLAY_PAUSE_FADE_DURATION_MS
 import com.drliki.MusicLi.data.preferences.DEFAULT_LYRICS_DUET_LAYOUT_ENABLED
 import com.drliki.MusicLi.data.preferences.DEFAULT_LYRICS_FONT_SIZE_SP
 import com.drliki.MusicLi.data.preferences.DEFAULT_SHOW_LYRICS_BACKGROUND_VOCALS
@@ -106,6 +108,7 @@ data class SettingsUiState(
     val pcmFloatOutputSupported: Boolean = true,
     val bitPerfectUsbOutputSupported: Boolean = false,
     val crossfadeDuration: Int = 2000,
+    val playPauseFadeDurationMs: Int = DEFAULT_PLAY_PAUSE_FADE_DURATION_MS,
     val persistentShuffleEnabled: Boolean = false,
     val folderBackGestureNavigation: Boolean = true,
     val lyricsSourcePreference: LyricsSourcePreference = LyricsSourcePreference.EMBEDDED_FIRST,
@@ -124,6 +127,7 @@ data class SettingsUiState(
     val autoplayOnSkip: Boolean = true,
     val previousButtonBehavior: PreviousButtonBehavior = PreviousButtonBehavior.DEFAULT,
     val swipeToQueueAction: SwipeToQueueAction = SwipeToQueueAction.DEFAULT,
+    val songTapAction: SongTapAction = SongTapAction.DEFAULT,
     val hapticsEnabled: Boolean = true,
     val immersiveLyricsEnabled: Boolean = false,
     val immersiveLyricsTimeout: Long = 4000L,
@@ -671,6 +675,12 @@ class SettingsViewModel @Inject constructor(
         }
 
         viewModelScope.launch {
+            userPreferencesRepository.playPauseFadeDurationMsFlow.collect { durationMs ->
+                _uiState.update { it.copy(playPauseFadeDurationMs = durationMs) }
+            }
+        }
+
+        viewModelScope.launch {
             userPreferencesRepository.keepScreenAwakeWhilePlayingFlow.collect { enabled ->
                 _uiState.update { it.copy(keepScreenAwakeWhilePlaying = enabled) }
             }
@@ -809,6 +819,12 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             userPreferencesRepository.swipeToQueueActionFlow.collect { action ->
                 _uiState.update { it.copy(swipeToQueueAction = action) }
+            }
+        }
+
+        viewModelScope.launch {
+            userPreferencesRepository.songTapActionFlow.collect { action ->
+                _uiState.update { it.copy(songTapAction = action) }
             }
         }
 
@@ -1442,6 +1458,12 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
+    fun setPlayPauseFadeDurationMs(durationMs: Int) {
+        viewModelScope.launch {
+            userPreferencesRepository.setPlayPauseFadeDurationMs(durationMs)
+        }
+    }
+
     fun setSmartCrossfadeEnabled(enabled: Boolean) {
         viewModelScope.launch {
             userPreferencesRepository.setSmartCrossfadeEnabled(enabled)
@@ -2009,6 +2031,12 @@ class SettingsViewModel @Inject constructor(
     fun setSwipeToQueueAction(action: SwipeToQueueAction) {
         viewModelScope.launch {
             userPreferencesRepository.setSwipeToQueueAction(action)
+        }
+    }
+
+    fun setSongTapAction(action: SongTapAction) {
+        viewModelScope.launch {
+            userPreferencesRepository.setSongTapAction(action)
         }
     }
 

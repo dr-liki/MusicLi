@@ -61,6 +61,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.DragIndicator
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -99,6 +100,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
@@ -258,6 +261,13 @@ fun PlaylistDetailScreen(
     }
 
     var showAddSongsSheet by remember { mutableStateOf(false) }
+    var isSearchVisible by remember(playlistId) { mutableStateOf(false) }
+    var searchQuery by remember(playlistId) { mutableStateOf("") }
+    val isSearchActive = searchQuery.isNotBlank()
+    val searchFocusRequester = remember { FocusRequester() }
+    LaunchedEffect(isSearchVisible) {
+        if (isSearchVisible) searchFocusRequester.requestFocus()
+    }
 
     var isReorderModeEnabled by remember { mutableStateOf(false) }
     var isRemoveModeEnabled by remember { mutableStateOf(false) }
@@ -300,6 +310,18 @@ fun PlaylistDetailScreen(
     }
     val localReorderableSongs = remember(localReorderableEntries) {
         localReorderableEntries.map { it.value }
+    }
+    val filteredEntries = remember(localReorderableEntries, searchQuery) {
+        filterPlaylistEntries(localReorderableEntries, searchQuery)
+    }
+    // Reordering, removal and selection operate on the full list; a filtered
+    // subset would point them at the wrong occurrences.
+    LaunchedEffect(isSearchActive) {
+        if (isSearchActive) {
+            isReorderModeEnabled = false
+            isRemoveModeEnabled = false
+            selection.clear()
+        }
     }
     val visibleSongs = remember(localReorderableEntries) {
         derivedStateOf { localReorderableEntries.associate { (it.index to it.value.id) to it.value } }
@@ -434,7 +456,24 @@ fun PlaylistDetailScreen(
                     IconButton(
                         enabled = !isSelectionMode,
                         onClick = {
-                            playerViewModel.showSortingSheet() 
+                            isSearchVisible = !isSearchVisible
+                            if (!isSearchVisible) searchQuery = ""
+                        }
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Search,
+                            contentDescription = stringResource(R.string.cd_search_icon),
+                            tint = if (isSearchVisible) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            }
+                        )
+                    }
+                    IconButton(
+                        enabled = !isSelectionMode,
+                        onClick = {
+                            playerViewModel.showSortingSheet()
                         }
                     ) {
                         Icon(
@@ -614,7 +653,7 @@ fun PlaylistDetailScreen(
                         )
 
                         Button(
-                            enabled = !isSelectionMode,
+                            enabled = !isSelectionMode && !isSearchActive,
                             onClick = { showAddSongsSheet = true },
                             shape = CircleShape,
                             contentPadding = PaddingValues(horizontal = 12.dp),
@@ -684,7 +723,7 @@ fun PlaylistDetailScreen(
                                 modifier = Modifier.horizontalScroll(chipScrollState),
                                 content = {
                                     Button(
-                                        enabled = !isSelectionMode,
+                                        enabled = !isSelectionMode && !isSearchActive,
                                         onClick = { isRemoveModeEnabled = !isRemoveModeEnabled },
                                         shape = RoundedCornerShape(removeCornerRadius),
                                         contentPadding = PaddingValues(horizontal = 8.dp),
@@ -715,7 +754,7 @@ fun PlaylistDetailScreen(
                                     }
 
                                     Button(
-                                        enabled = !isSelectionMode,
+                                        enabled = !isSelectionMode && !isSearchActive,
                                         onClick = { isReorderModeEnabled = !isReorderModeEnabled },
                                         shape = RoundedCornerShape(reorderCornerRadius),
                                         contentPadding = PaddingValues(horizontal = 8.dp),
@@ -807,6 +846,46 @@ fun PlaylistDetailScreen(
                     )
                 }
 
+                if (isSearchVisible) {
+                    OutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        colors = TextFieldDefaults.colors(
+                            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            focusedIndicatorColor = Color.Transparent,
+                            unfocusedIndicatorColor = Color.Transparent,
+                            disabledIndicatorColor = Color.Transparent,
+                            unfocusedTrailingIconColor = Color.Transparent,
+                            focusedSupportingTextColor = Color.Transparent,
+                        ),
+                        label = { Text(stringResource(R.string.song_picker_search_label)) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 8.dp)
+                            .focusRequester(searchFocusRequester),
+                        shape = CircleShape,
+                        singleLine = true,
+                        leadingIcon = {
+                            Icon(
+                                Icons.Rounded.Search,
+                                contentDescription = stringResource(R.string.cd_search_icon)
+                            )
+                        },
+                        trailingIcon = {
+                            if (searchQuery.isNotEmpty()) {
+                                IconButton(onClick = { searchQuery = "" }) {
+                                    Icon(
+                                        Icons.Filled.Clear,
+                                        contentDescription = stringResource(R.string.cd_clear_search_query)
+                                    )
+                                }
+                            }
+                        }
+                    )
+                }
+
                 if (localReorderableSongs.isEmpty()) {
                     Box(Modifier
                         .fillMaxSize()
@@ -821,6 +900,21 @@ fun PlaylistDetailScreen(
                                 else -> playlistEmptyAddHint
                             }
                             Text(emptyMessage, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                } else if (filteredEntries.isEmpty()) {
+                    Box(Modifier
+                        .fillMaxSize()
+                        .weight(1f), Alignment.Center) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Icon(Icons.Rounded.Search, null, Modifier.size(48.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                stringResource(R.string.search_no_results_for_query, searchQuery.trim()),
+                                style = MaterialTheme.typography.titleMedium,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.padding(horizontal = 24.dp)
+                            )
                         }
                     }
                 } else {
@@ -858,7 +952,7 @@ fun PlaylistDetailScreen(
                             }
                         ) {
                             items(
-                                localReorderableEntries,
+                                filteredEntries,
                                 key = { it.index },
                                 contentType = { "playlist_song" }) { entry ->
                                 val song = entry.value
@@ -886,7 +980,7 @@ fun PlaylistDetailScreen(
                                     SwipeToQueueBox(
                                         // Swipes would fight reordering and removal.
                                         onSwipe = swipeToQueue
-                                            ?.takeUnless { isSelectionMode || isReorderModeEnabled || isRemoveModeEnabled }
+                                            ?.takeUnless { isSelectionMode || isReorderModeEnabled || isRemoveModeEnabled || isSearchActive }
                                             ?.let { { it(song) } },
                                         modifier = Modifier.fillMaxWidth()
                                     ) { rowModifier ->
@@ -911,7 +1005,7 @@ fun PlaylistDetailScreen(
                                                     )
                                                 }
                                             },
-                                            onLongClick = if (!isReorderModeEnabled && !isRemoveModeEnabled) {
+                                            onLongClick = if (!isReorderModeEnabled && !isRemoveModeEnabled && !isSearchActive) {
                                                 { selection.toggle(selectionKey) }
                                             } else null,
                                             song = song,
@@ -927,9 +1021,9 @@ fun PlaylistDetailScreen(
                                             },
                                             isFromPlaylist = true,
                                             selectionChecked = if (isSelectionMode) selectionKey in selection.keys else null,
-                                            isReorderModeEnabled = isReorderModeEnabled,
-                                            isDragHandleVisible = isReorderModeEnabled && isEditablePlaylist,
-                                            isRemoveButtonVisible = isRemoveModeEnabled && isEditablePlaylist,
+                                            isReorderModeEnabled = isReorderModeEnabled && !isSearchActive,
+                                            isDragHandleVisible = isReorderModeEnabled && isEditablePlaylist && !isSearchActive,
+                                            isRemoveButtonVisible = isRemoveModeEnabled && isEditablePlaylist && !isSearchActive,
                                             onMoreOptionsClick = stableOnMoreOptionsClick,
                                             dragHandle = {
                                                 IconButton(

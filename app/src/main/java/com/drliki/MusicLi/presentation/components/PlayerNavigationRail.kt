@@ -2,15 +2,19 @@ package com.drliki.MusicLi.presentation.components
 
 import android.os.SystemClock
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.material.icons.Icons
@@ -80,13 +84,18 @@ fun PlayerNavigationRail(
         shadowElevation = 0.dp,
         tonalElevation = 0.dp
     ) {
-        Column(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxHeight()
-                .padding(top = topInset, bottom = bottomInset),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically)
+                .padding(top = topInset, bottom = bottomInset)
         ) {
+            Column(
+                modifier = Modifier
+                    .verticalScroll(rememberScrollState())
+                    .heightIn(min = maxHeight),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically)
+            ) {
             navItems.forEach { item ->
                 val isSelected = currentRoute != null && currentRoute == item.screen.route
                 val label = stringResource(item.labelResId)
@@ -206,4 +215,5 @@ fun PlayerNavigationRail(
             }
         }
     }
+}
 }

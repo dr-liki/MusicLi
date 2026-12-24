@@ -116,6 +116,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
@@ -201,8 +202,10 @@ import com.drliki.MusicLi.presentation.screens.search.components.GenreCardStyleS
 import com.drliki.MusicLi.presentation.screens.search.components.GenreTypography
 import com.drliki.MusicLi.presentation.utils.SegmentedItemShapeDefaults
 import com.drliki.MusicLi.presentation.utils.clipCardCornersFallback
+import com.drliki.MusicLi.presentation.utils.endHalfShape
 import com.drliki.MusicLi.presentation.utils.getSegmentedItemShape
 import com.drliki.MusicLi.presentation.utils.seamlessSelectionScale
+import com.drliki.MusicLi.presentation.utils.startHalfShape
 import com.drliki.MusicLi.presentation.components.SyncProgressBar
 import com.drliki.MusicLi.presentation.viewmodel.LibraryViewModel
 import com.drliki.MusicLi.presentation.selection.appendDistinctSelection
@@ -1272,7 +1275,19 @@ fun LibraryScreen(
                                     isShuffleEnabled = isShuffleEnabled,
                                     showStorageFilterButton = visibleCurrentTabId.hasStorageFilterButton(),
                                     currentStorageFilter = playerUiState.currentStorageFilter,
-                                    onStorageFilterClick = { playerViewModel.toggleStorageFilter() }
+                                    onStorageFilterClick = { playerViewModel.toggleStorageFilter() },
+                                    showFolderPlayAllButton = visibleCurrentTabId == LibraryTabId.FOLDERS &&
+                                        (playerUiState.currentFolder?.totalSongCount ?: 0) > 0,
+                                    onFolderPlayAllClick = {
+                                        // Recursive queue: own songs first, then subfolders (DFS),
+                                        // deduplicated by id. playSongs hydrates the tree stubs.
+                                        playerUiState.currentFolder?.let { folder ->
+                                            val songs = folder.collectAllSongs().distinctBy { it.id }
+                                            songs.firstOrNull()?.let { first ->
+                                                playerViewModel.playSongs(songs, first, folder.name)
+                                            }
+                                        }
+                                    }
                                 )
                             }
                         }
@@ -2439,7 +2454,8 @@ private fun CompactLibraryPagerIndicator(
  * Slim, non-intrusive indicator for sync work that should not keep the list pulled
  * down: automatic startup syncs, background maintenance, and manual refreshes after
  * the short pull-to-refresh confirmation window. It sits just below
- * [LibraryActionRow] and collapses to zero height when not active.
+ * [LibraryActionRow] in a slot whose height is always reserved, so showing or
+ * hiding it never moves the titles below (which caused misclicks, issue #325).
  *
  * Distinct from [LibrarySyncOverlay], which is reserved for initial empty-library
  * loads. The parent screen also gates this indicator off while the pull spinner is
@@ -2450,56 +2466,66 @@ private fun LibraryInlineSyncIndicator(
     visible: Boolean,
     syncManager: com.drliki.MusicLi.data.worker.SyncManager
 ) {
-    AnimatedVisibility(
-        visible = visible,
-        enter = androidx.compose.animation.expandVertically(
-            expandFrom = Alignment.Top,
-            animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing)
-        ) + androidx.compose.animation.fadeIn(animationSpec = tween(180)),
-        exit = androidx.compose.animation.shrinkVertically(
-            shrinkTowards = Alignment.Top,
-            animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing)
-        ) + androidx.compose.animation.fadeOut(animationSpec = tween(160))
+    // Reserved slot: height follows the scaled label so large fonts cannot
+    // squeeze out the progress bar. The space is reserved whether or not
+    // sync is running, and only the contents fade, so the list never shifts.
+    val labelStyle = MaterialTheme.typography.labelSmall
+    val density = LocalDensity.current
+    val labelHeight = with(density) {
+        (if (labelStyle.lineHeight > labelStyle.fontSize) labelStyle.lineHeight else labelStyle.fontSize).toDp()
+    }
+    // vertical padding (6+6) + gap (4) + progress bar (4)
+    val reservedHeight = labelHeight + 20.dp
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(reservedHeight)
     ) {
-        val syncProgress by syncManager.syncProgress
-            .collectAsStateWithLifecycle(initialValue = SyncProgress())
-
-        val phaseLabel = when (syncProgress.phase) {
-            SyncProgress.SyncPhase.FETCHING_MEDIASTORE ->
-                stringResource(R.string.sync_scanning)
-            SyncProgress.SyncPhase.PROCESSING_FILES,
-            SyncProgress.SyncPhase.SAVING_TO_DATABASE ->
-                stringResource(R.string.sync_processing)
-            SyncProgress.SyncPhase.SCANNING_LRC ->
-                stringResource(R.string.library_background_sync_lyrics)
-            SyncProgress.SyncPhase.CLEANING_CACHE ->
-                stringResource(R.string.library_background_sync_cache)
-            SyncProgress.SyncPhase.SYNCING_CLOUD ->
-                stringResource(R.string.library_background_sync_cloud)
-            else ->
-                stringResource(R.string.sync_in_progress)
-        }
-
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 6.dp)
+        AnimatedVisibility(
+            visible = visible,
+            enter = androidx.compose.animation.fadeIn(animationSpec = tween(180)),
+            exit = androidx.compose.animation.fadeOut(animationSpec = tween(160))
         ) {
-            Text(
-                text = phaseLabel,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            LinearWavyProgressIndicator(
+            val syncProgress by syncManager.syncProgress
+                .collectAsStateWithLifecycle(initialValue = SyncProgress())
+
+            val phaseLabel = when (syncProgress.phase) {
+                SyncProgress.SyncPhase.FETCHING_MEDIASTORE ->
+                    stringResource(R.string.sync_scanning)
+                SyncProgress.SyncPhase.PROCESSING_FILES,
+                SyncProgress.SyncPhase.SAVING_TO_DATABASE ->
+                    stringResource(R.string.sync_processing)
+                SyncProgress.SyncPhase.SCANNING_LRC ->
+                    stringResource(R.string.library_background_sync_lyrics)
+                SyncProgress.SyncPhase.CLEANING_CACHE ->
+                    stringResource(R.string.library_background_sync_cache)
+                SyncProgress.SyncPhase.SYNCING_CLOUD ->
+                    stringResource(R.string.library_background_sync_cloud)
+                else ->
+                    stringResource(R.string.sync_in_progress)
+            }
+
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(4.dp),
-                color = MaterialTheme.colorScheme.primary,
-                trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
-            )
+                    .padding(horizontal = 16.dp, vertical = 6.dp)
+            ) {
+                Text(
+                    text = phaseLabel,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                LinearWavyProgressIndicator(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(4.dp),
+                    color = MaterialTheme.colorScheme.primary,
+                    trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
+                )
+            }
         }
     }
 }
@@ -4014,6 +4040,18 @@ fun AlbumListItem(
     val gradientBaseColor = itemDesignColorScheme.primaryContainer
     val onGradientColor = itemDesignColorScheme.onPrimaryContainer
     val cardShape = remember(customShape) { customShape ?: RoundedCornerShape(16.dp) }
+    // The artwork and the title panel are full-bleed pieces meeting at a straight seam.
+    // Shape each piece to its half of the row instead of leaving both square and relying
+    // on the card's clip for every outer corner: that clip can drop the end side when the
+    // row is wrapped in another clip or layer (the list container clip, the selection
+    // scale), which squared the title panel's corners while the artwork side stayed
+    // rounded. The seam corners stay square, so no rounding appears beside the title.
+    val artworkShape = remember(cardShape) {
+        (cardShape as? RoundedCornerShape)?.startHalfShape() ?: RectangleShape
+    }
+    val titlePanelShape = remember(cardShape) {
+        (cardShape as? RoundedCornerShape)?.endHalfShape() ?: RectangleShape
+    }
     val selectionScale by animateFloatAsState(
         targetValue = if (isSelected) 0.99f else 1f,
         animationSpec = tween(durationMillis = 200),
@@ -4039,6 +4077,7 @@ fun AlbumListItem(
                     modifier = Modifier
                         .aspectRatio(1f)
                         .fillMaxHeight()
+                        .clip(artworkShape)
                 )
                 Column(
                     modifier = Modifier
@@ -4095,7 +4134,12 @@ fun AlbumListItem(
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
                 Row(
-                    modifier = Modifier.fillMaxSize()
+                    modifier = Modifier
+                        .fillMaxSize()
+                        // Shaped backstop behind both pieces, as in the grid item, so the
+                        // seam and the outer corners are filled to the row shape even if
+                        // a piece above is clipped short.
+                        .background(color = gradientBaseColor, shape = cardShape)
                 ) {
                     Box(
                         modifier = Modifier
@@ -4108,25 +4152,31 @@ fun AlbumListItem(
                             contentDescription = stringResource(R.string.cd_album_art_for_title, album.title),
                             contentScale = ContentScale.Crop,
                             targetSize = Size(512, 512),
+                            shape = artworkShape,
                             modifier = Modifier.fillMaxSize(),
                             onState = { state ->
                                 isLoadingImage = state is AsyncImagePainter.State.Loading
                             }
                         )
                         if (isLoadingImage) {
-                            ShimmerBox(modifier = Modifier.fillMaxSize())
+                            ShimmerBox(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .clip(artworkShape)
+                            )
                         }
 
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .background(
-                                    Brush.horizontalGradient(
+                                    brush = Brush.horizontalGradient(
                                         colors = listOf(
                                             Color.Transparent,
                                             gradientBaseColor
                                         )
-                                    )
+                                    ),
+                                    shape = artworkShape
                                 )
                         )
                     }
@@ -4135,7 +4185,7 @@ fun AlbumListItem(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight()
-                            .background(gradientBaseColor)
+                            .background(color = gradientBaseColor, shape = titlePanelShape)
                     ) {
                         Column(
                             modifier = Modifier

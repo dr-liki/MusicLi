@@ -8,6 +8,7 @@ import com.drliki.MusicLi.data.model.Album
 import com.drliki.MusicLi.data.model.Song
 import com.drliki.MusicLi.data.repository.MusicRepository
 import com.drliki.MusicLi.data.offline.CloudOfflineRepository
+import com.drliki.MusicLi.data.preferences.MixPreferences
 import com.drliki.MusicLi.R
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -35,6 +36,7 @@ class AlbumDetailViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
     private val musicRepository: MusicRepository,
     private val cloudOfflineRepository: CloudOfflineRepository,
+    private val mixPreferences: MixPreferences,
     savedStateHandle: SavedStateHandle
 ) : ViewModel() {
 
@@ -43,6 +45,15 @@ class AlbumDetailViewModel @Inject constructor(
     val completedOfflineUris: StateFlow<Set<String>> = cloudOfflineRepository.observeCompleted()
         .map { downloads -> downloads.mapTo(mutableSetOf()) { it.sourceUri } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
+
+    val excludedAlbumIds: StateFlow<Set<Long>> = mixPreferences.excludedAlbumIdsFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
+
+    fun toggleAlbumMixExclusion(albumId: Long) {
+        viewModelScope.launch {
+            mixPreferences.toggleAlbumExcludedFromMix(albumId)
+        }
+    }
 
     private var loadedAlbumId: Long? = null
 

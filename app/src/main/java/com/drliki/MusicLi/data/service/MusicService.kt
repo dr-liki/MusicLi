@@ -57,6 +57,7 @@ import com.drliki.MusicLi.data.navidrome.NavidromeSongUri
 import com.drliki.MusicLi.data.model.PlaybackQueueItemSnapshot
 import com.drliki.MusicLi.data.model.PlaybackQueueSnapshot
 import com.drliki.MusicLi.data.model.Song
+import com.drliki.MusicLi.data.preferences.DEFAULT_PLAY_PAUSE_FADE_DURATION_MS
 import com.drliki.MusicLi.data.preferences.PreviousButtonBehavior
 import com.drliki.MusicLi.data.preferences.ThemePreferencesRepository
 import com.drliki.MusicLi.data.preferences.UserPreferencesRepository
@@ -277,6 +278,7 @@ class MusicService : MediaLibraryService() {
     private var isManualShuffleEnabled = false
     private var persistentShuffleEnabled = false
     private var previousButtonBehavior = PreviousButtonBehavior.DEFAULT
+    private var playPauseFadeDurationMs = DEFAULT_PLAY_PAUSE_FADE_DURATION_MS
     private var previousMainThreadExceptionHandler: Thread.UncaughtExceptionHandler? = null
     private val sleepTimerController by lazy {
         SleepTimerController(
@@ -403,7 +405,11 @@ class MusicService : MediaLibraryService() {
     private fun wrapSessionPlayer(player: Player): Player {
         val fadingPlayer = FadingPlayer(
             innerPlayer = player,
-            scope = appScope
+            scope = appScope,
+            fadeDurationMsProvider = { playPauseFadeDurationMs },
+            // The session presents only one of the engine's players during a crossfade;
+            // a pause/stop must cancel the transition so the other one stops too.
+            onPauseOrStopRequested = { engine.cancelTransitionOnPauseOrStop() }
         )
         val mappingPlayer = MappingPlayer(
             innerPlayer = fadingPlayer,
@@ -709,6 +715,12 @@ class MusicService : MediaLibraryService() {
         serviceScope.launch {
             userPreferencesRepository.previousButtonBehaviorFlow.collect { behavior ->
                 previousButtonBehavior = behavior
+            }
+        }
+
+        serviceScope.launch {
+            userPreferencesRepository.playPauseFadeDurationMsFlow.collect { durationMs ->
+                playPauseFadeDurationMs = durationMs
             }
         }
 
@@ -3495,6 +3507,10 @@ class MusicService : MediaLibraryService() {
 
         listeningStatsTracker.finalizeCurrentSession(forceSynchronousPersistence = true)
 
+        // Closing during a crossfade must silence both engine players, not just the
+        // one the session presents; the pause below would do it through the session
+        // wrapper, but not when the raw master player is the fallback above.
+        engine.cancelTransitionOnPauseOrStop()
         player.playWhenReady = false
         player.stop()
         player.clearMediaItems()

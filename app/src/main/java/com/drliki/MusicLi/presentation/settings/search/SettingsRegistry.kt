@@ -1428,6 +1428,19 @@ object SettingsRegistry {
                 onToggle = { viewModel, checked -> viewModel.setSmartCrossfadeEnabled(checked) }
             ),
             SettingSpec(
+                id = "playback_play_pause_fade_duration",
+                itemKey = "item_playback_play_pause_fade_duration",
+                titleRes = R.string.setcat_play_pause_fade_duration,
+                subtitleRes = R.string.setcat_play_pause_fade_duration_desc,
+                category = SettingsCategory.PLAYBACK,
+                subscreenRoute = Screen.SettingsCategory.createRoute("playback"),
+                type = SettingType.NAVIGABLE_CARD,
+                keywordsStatic = listOf(
+                    "fade", "fade in", "fade out", "play", "pause", "volume",
+                    "disable fade", "instant", "duration"
+                )
+            ),
+            SettingSpec(
                 id = "playback_speed",
                 itemKey = "item_playback_speed",
                 titleRes = R.string.setcat_playback_speed,
@@ -1661,6 +1674,19 @@ object SettingsRegistry {
                 subscreenRoute = Screen.SettingsCategory.createRoute("behavior"),
                 type = SettingType.NAVIGABLE_CARD,
                 keywordsStatic = listOf("swipe", "gesture", "queue", "add to queue", "play next", "song list", "playlist")
+            ),
+            SettingSpec(
+                id = "behavior_song_tap_action",
+                itemKey = "item_behavior_song_tap_action",
+                titleRes = R.string.setcat_song_tap_action_title,
+                subtitleRes = R.string.setcat_song_tap_action_description,
+                category = SettingsCategory.BEHAVIOR,
+                subscreenRoute = Screen.SettingsCategory.createRoute("behavior"),
+                type = SettingType.NAVIGABLE_CARD,
+                keywordsStatic = listOf(
+                    "tap", "song tap", "play now", "play next", "add to queue", "ask",
+                    "queue", "song list", "playlist"
+                )
             ),
             SettingSpec(
                 id = "behavior_haptics",
