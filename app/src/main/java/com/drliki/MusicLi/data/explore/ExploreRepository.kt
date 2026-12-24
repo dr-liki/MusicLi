@@ -417,6 +417,111 @@ class ExploreRepository @Inject constructor(
         dto.toExploreSong() ?: throw IllegalStateException("Invalid song metadata for id=$songId")
     }
 
+    /**
+     * Resolves a parsed JioSaavn web link using JioSaavn's native `webapi.get` endpoint first,
+     * falling back to slug-based search if the direct token lookup returns empty or fails.
+     */
+    suspend fun resolveDeepLink(link: ExploreDeepLink): Result<ExploreDeepLinkTarget> = runCatching {
+        val url = baseUrl()
+        val apiType = when (link.type) {
+            ExploreDeepLinkType.SONG -> "song"
+            ExploreDeepLinkType.ALBUM -> "album"
+            ExploreDeepLinkType.ARTIST -> "artist"
+            ExploreDeepLinkType.PLAYLIST -> "playlist"
+        }
+        val directResult = runCatching {
+            val raw = api.resolveWebApiLinkRaw(url, link.token, apiType)
+            when (link.type) {
+                ExploreDeepLinkType.SONG -> {
+                    val song = SaavnNativeParser.parseSongResponse(raw).data?.firstOrNull()?.toExploreSong()
+                    song?.let { ExploreDeepLinkTarget.Song(it) }
+                }
+                ExploreDeepLinkType.ALBUM -> {
+                    val data = SaavnNativeParser.parseAlbumDetailResponse(raw).data
+                    data?.let { d ->
+                        val songs = d.songs.orEmpty().mapIndexedNotNull { i, dto -> dto.toExploreSong(trackNumber = i + 1) }
+                        ExploreDeepLinkTarget.Album(
+                            ExploreAlbum(
+                                id = d.id ?: link.token,
+                                title = decodeSaavnHtml(d.name).ifBlank { "Album" },
+                                artist = formatArtists(d.artists ?: d.legacyArtist),
+                                year = d.year ?: 0,
+                                language = d.language,
+                                songCount = songs.size,
+                                artworkUrl = pickBestImageUrl(d.image),
+                                songs = songs,
+                            )
+                        )
+                    }
+                }
+                ExploreDeepLinkType.PLAYLIST -> {
+                    val data = SaavnNativeParser.parsePlaylistDetailResponse(raw).data
+                    data?.let { d ->
+                        val songs = d.songs.orEmpty().mapIndexedNotNull { i, dto -> dto.toExploreSong(trackNumber = i + 1) }
+                        ExploreDeepLinkTarget.Playlist(
+                            ExplorePlaylist(
+                                id = d.id ?: link.token,
+                                title = decodeSaavnHtml(d.name).ifBlank { "Playlist" },
+                                subtitle = decodeSaavnHtml(d.description).ifBlank { "${songs.size} tracks" },
+                                language = d.language,
+                                songCount = maxOf(d.songCount ?: 0, songs.size),
+                                artworkUrl = pickBestImageUrl(d.image),
+                                songs = songs,
+                            )
+                        )
+                    }
+                }
+                ExploreDeepLinkType.ARTIST -> {
+                    val data = SaavnNativeParser.parseArtistDetailResponse(raw).data
+                    data?.let { d ->
+                        ExploreDeepLinkTarget.Artist(
+                            ExploreArtist(
+                                id = d.id ?: link.token,
+                                name = decodeSaavnHtml(d.name).ifBlank { "Artist" },
+                                role = decodeSaavnHtml(d.dominantType).ifBlank { "Artist" },
+                                artworkUrl = pickBestImageUrl(d.image),
+                                followerCount = d.followerCount ?: 0,
+                                topSongs = d.topSongs.orEmpty().mapNotNull { it.toExploreSong() },
+                                topAlbums = d.topAlbums.orEmpty().mapNotNull { it.toExploreAlbum() },
+                            )
+                        )
+                    }
+                }
+            }
+        }.getOrNull()
+        if (directResult != null) return@runCatching directResult
+
+        // Fallback: search by URL slug if webapi.get returned empty/error
+        val slugQuery = extractSlugQueryFromDeepLink(link.rawUrl)
+            ?: throw IllegalStateException("Could not resolve JioSaavn link")
+        when (link.type) {
+            ExploreDeepLinkType.SONG -> {
+                val hit = api.searchSongs(url, slugQuery, page = 0, limit = 1)
+                    .data?.results?.firstOrNull()?.toExploreSong()
+                    ?: throw IllegalStateException("Song not found for \"$slugQuery\"")
+                ExploreDeepLinkTarget.Song(hit)
+            }
+            ExploreDeepLinkType.ALBUM -> {
+                val hit = api.searchAlbums(url, slugQuery, page = 0, limit = 1)
+                    .data?.results?.firstOrNull()?.id
+                    ?: throw IllegalStateException("Album not found for \"$slugQuery\"")
+                ExploreDeepLinkTarget.Album(getAlbumDetail(hit).getOrThrow())
+            }
+            ExploreDeepLinkType.PLAYLIST -> {
+                val hit = api.searchPlaylists(url, slugQuery, page = 0, limit = 1)
+                    .data?.results?.firstOrNull()?.id
+                    ?: throw IllegalStateException("Playlist not found for \"$slugQuery\"")
+                ExploreDeepLinkTarget.Playlist(getPlaylistDetail(hit).getOrThrow())
+            }
+            ExploreDeepLinkType.ARTIST -> {
+                val hit = api.searchArtists(url, slugQuery, page = 0, limit = 1)
+                    .data?.results?.firstOrNull()?.id
+                    ?: throw IllegalStateException("Artist not found for \"$slugQuery\"")
+                ExploreDeepLinkTarget.Artist(getArtistDetail(hit).getOrThrow())
+            }
+        }
+    }
+
     suspend fun getAlbumDetail(albumId: String): Result<ExploreAlbum> = runCatching {
         val url = baseUrl()
         val data = api.getAlbumById(url, albumId).data

@@ -10,4 +10,23 @@
     <string name="explore_artist_sort_popular">Popular</string>
     <string name="explore_artist_sort_title">A–Z</string>
     <string name="explore_artist_sort_year">Year</string>
+    <string name="explore_shuffle">Shuffle</string>
+    <string name="explore_save_as_playlist">Save as playlist</string>
+    <string name="explore_prompt_save_playlist_title">Prompt before saving playlists</string>
+    <string name="explore_prompt_save_playlist_subtitle">Ask to rename or pick a playlist instead of saving Explore playlists immediately</string>
+    <string name="explore_save_playlist_dialog_title">Save as playlist</string>
+    <string name="explore_save_playlist_name_label">Playlist name</string>
+    <string name="explore_save_playlist_duplicate_title">Playlist already exists</string>
+    <string name="explore_save_playlist_duplicate_message">“%1$s” is already in your library. Would you like to update it with these tracks or create a copy?</string>
+    <string name="explore_save_playlist_update">Update</string>
+    <string name="explore_save_playlist_create_copy">Create copy</string>
+    <string name="explore_save_playlist_add_existing">Add to existing…</string>
+    <string name="explore_save_playlist_saved">Saved “%1$s”</string>
+    <string name="explore_save_playlist_updated">Updated “%1$s”</string>
+    <string name="explore_save_playlist_open">Open</string>
+    <string name="explore_deep_link_disabled">Enable Explore in Online Services to open JioSaavn links</string>
+    <string name="explore_deep_link_failed">Could not open JioSaavn link</string>
+    <string name="explore_radio_started">Started Radio for “%1$s”</string>
+    <string name="explore_radio_empty">No similar tracks found right now</string>
+    <string name="explore_auto_play_added">Queued %1$d similar tracks</string>
 </resources>

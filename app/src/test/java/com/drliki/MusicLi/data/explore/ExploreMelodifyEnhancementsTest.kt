@@ -1,5 +1,7 @@
 package com.drliki.MusicLi.data.explore
 
+import androidx.media3.common.Player
+import com.drliki.MusicLi.data.model.QueueSourceType
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -82,5 +84,95 @@ class ExploreMelodifyEnhancementsTest {
         )
         assertEquals(listOf("1", "2"), featured.map { it.id })
         assertEquals(listOf("3", "4"), popular.map { it.id })
+    }
+
+    @Test
+    fun `extractSlugQueryFromDeepLink derives search fallback query`() {
+        assertEquals(
+            "kantara hindi",
+            extractSlugQueryFromDeepLink("https://www.jiosaavn.com/album/kantara-hindi/ETr7Yvr8Oog_"),
+        )
+        assertEquals(
+            "top hits 2026",
+            extractSlugQueryFromDeepLink("https://www.jiosaavn.com/s/playlist/top-hits-2026/abc123?from=share"),
+        )
+        assertNull(extractSlugQueryFromDeepLink("https://www.jiosaavn.com/song/onlytoken"))
+    }
+
+    @Test
+    fun `shouldReplenishExploreQueue enforces threshold repeat mode and source type`() {
+        val queue = listOf("a", "b", "c", "d", "e")
+        assertFalse(
+            shouldReplenishExploreQueue(
+                autoPlayEnabled = false,
+                queueSourceType = QueueSourceType.EXPLORE,
+                repeatMode = Player.REPEAT_MODE_OFF,
+                queueIds = queue,
+                currentSongId = "e",
+            )
+        )
+        assertFalse(
+            shouldReplenishExploreQueue(
+                autoPlayEnabled = true,
+                queueSourceType = QueueSourceType.LIBRARY,
+                repeatMode = Player.REPEAT_MODE_OFF,
+                queueIds = queue,
+                currentSongId = "e",
+            )
+        )
+        assertFalse(
+            shouldReplenishExploreQueue(
+                autoPlayEnabled = true,
+                queueSourceType = QueueSourceType.EXPLORE,
+                repeatMode = Player.REPEAT_MODE_ALL,
+                queueIds = queue,
+                currentSongId = "e",
+            )
+        )
+        assertFalse(
+            shouldReplenishExploreQueue(
+                autoPlayEnabled = true,
+                queueSourceType = QueueSourceType.EXPLORE,
+                repeatMode = Player.REPEAT_MODE_ONE,
+                queueIds = queue,
+                currentSongId = "e",
+            )
+        )
+        assertFalse(
+            shouldReplenishExploreQueue(
+                autoPlayEnabled = true,
+                queueSourceType = QueueSourceType.EXPLORE,
+                repeatMode = Player.REPEAT_MODE_OFF,
+                queueIds = queue,
+                currentSongId = "b", // 3 remaining
+            )
+        )
+        assertTrue(
+            shouldReplenishExploreQueue(
+                autoPlayEnabled = true,
+                queueSourceType = QueueSourceType.EXPLORE,
+                repeatMode = Player.REPEAT_MODE_OFF,
+                queueIds = queue,
+                currentSongId = "c", // 2 remaining
+            )
+        )
+        assertTrue(
+            shouldReplenishExploreQueue(
+                autoPlayEnabled = true,
+                queueSourceType = QueueSourceType.EXPLORE,
+                repeatMode = Player.REPEAT_MODE_OFF,
+                queueIds = queue,
+                currentSongId = "e", // 0 remaining
+            )
+        )
+        assertFalse(
+            shouldReplenishExploreQueue(
+                autoPlayEnabled = true,
+                queueSourceType = QueueSourceType.EXPLORE,
+                repeatMode = Player.REPEAT_MODE_OFF,
+                queueIds = queue,
+                currentSongId = "missing",
+            )
+        )
     }
 }

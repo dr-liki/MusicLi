@@ -179,6 +179,7 @@ fun AppNavigation(
                 ScreenWrapper(navController = navController, playerViewModel = playerViewModel) {
                     val pendingArtistRequest by playerViewModel.exploreArtistNavigationRequests.collectAsStateWithLifecycle()
                     val pendingAlbumRequest by playerViewModel.exploreAlbumNavigationRequests.collectAsStateWithLifecycle()
+                    val pendingDeepLink by playerViewModel.exploreDeepLinkRequests.collectAsStateWithLifecycle()
                     ExploreScreen(
                         paddingValuesParent = paddingValues,
                         onOpenDownloads = {
@@ -187,10 +188,15 @@ fun AppNavigation(
                         onOpenSettings = {
                             navController.navigateSafely(Screen.Settings.route)
                         },
+                        onOpenPlaylist = { playlistId ->
+                            navController.navigateSafely(Screen.PlaylistDetail.createRoute(playlistId))
+                        },
                         pendingArtistRequest = pendingArtistRequest,
                         onConsumeArtistRequest = playerViewModel::consumeExploreArtistNavigation,
                         pendingAlbumRequest = pendingAlbumRequest,
                         onConsumeAlbumRequest = playerViewModel::consumeExploreAlbumNavigation,
+                        pendingDeepLink = pendingDeepLink,
+                        onConsumeDeepLink = playerViewModel::consumeExploreDeepLink,
                         playerViewModel = playerViewModel,
                     )
                 }

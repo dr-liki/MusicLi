@@ -15,6 +15,29 @@ data class ExploreDeepLink(
     val rawUrl: String,
 )
 
+sealed interface ExploreDeepLinkTarget {
+    data class Song(val song: ExploreSong) : ExploreDeepLinkTarget
+    data class Album(val album: ExploreAlbum) : ExploreDeepLinkTarget
+    data class Playlist(val playlist: ExplorePlaylist) : ExploreDeepLinkTarget
+    data class Artist(val artist: ExploreArtist) : ExploreDeepLinkTarget
+}
+
+/** Extracts a readable search query from a JioSaavn URL slug as fallback when `webapi.get` fails. */
+internal fun extractSlugQueryFromDeepLink(rawUrl: String): String? {
+    val pathPart = rawUrl
+        .substringAfter("://", missingDelimiterValue = "")
+        .substringAfter('/', missingDelimiterValue = "")
+        .substringBefore('?')
+        .substringBefore('#')
+    val segments = pathPart.split('/').filter { it.isNotBlank() }
+    val slug = when {
+        segments.size >= 3 && segments[0].equals("s", ignoreCase = true) -> segments[2]
+        segments.size >= 3 -> segments[1]
+        else -> return null
+    }
+    return slug.replace('-', ' ').replace('_', ' ').trim().takeIf { it.isNotBlank() }
+}
+
 /**
  * Parses shared JioSaavn web links (`song`, `album`, `artist`, `featured`/`playlist`) into
  * structured tokens that Explore can resolve directly.

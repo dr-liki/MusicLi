@@ -798,6 +798,10 @@ class PlayerViewModel @Inject constructor(
     private val _exploreAlbumNavigationRequests = MutableStateFlow<ExploreAlbumNavigationRequest?>(null)
     val exploreAlbumNavigationRequests: StateFlow<ExploreAlbumNavigationRequest?> =
         _exploreAlbumNavigationRequests.asStateFlow()
+    private val _exploreDeepLinkRequests =
+        MutableStateFlow<com.drliki.MusicLi.data.explore.ExploreDeepLink?>(null)
+    val exploreDeepLinkRequests: StateFlow<com.drliki.MusicLi.data.explore.ExploreDeepLink?> =
+        _exploreDeepLinkRequests.asStateFlow()
     private val _searchNavDoubleTapEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     val searchNavDoubleTapEvents = _searchNavDoubleTapEvents.asSharedFlow()
     
@@ -3162,6 +3166,14 @@ class PlayerViewModel @Inject constructor(
 
     fun consumeExploreAlbumNavigation() {
         _exploreAlbumNavigationRequests.value = null
+    }
+
+    fun requestExploreDeepLink(deepLink: com.drliki.MusicLi.data.explore.ExploreDeepLink) {
+        _exploreDeepLinkRequests.value = deepLink
+    }
+
+    fun consumeExploreDeepLink() {
+        _exploreDeepLinkRequests.value = null
     }
 
     private fun collapseAndEmitAfterPlayerCollapse(emitRequest: () -> Unit): Job =

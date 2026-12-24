@@ -448,6 +448,24 @@ fun ExploreDownloadsScreen(
                         },
                 )
 
+                ListItem(
+                    headlineContent = { Text(stringResource(R.string.explore_prompt_save_playlist_title)) },
+                    supportingContent = { Text(stringResource(R.string.explore_prompt_save_playlist_subtitle)) },
+                    leadingContent = { Icon(Icons.Rounded.Public, null) },
+                    trailingContent = {
+                        Switch(
+                            checked = optionsState.promptSavePlaylist,
+                            onCheckedChange = viewModel::setPromptSavePlaylist,
+                        )
+                    },
+                    modifier = Modifier
+                        .settingHighlight("item_explore_prompt_save_playlist", highlightKey)
+                        .clip(RoundedCornerShape(14.dp))
+                        .clickable {
+                            viewModel.setPromptSavePlaylist(!optionsState.promptSavePlaylist)
+                        },
+                )
+
                 val endpointStatus = when {
                     diagnostics.usedFallback -> stringResource(
                         R.string.presentation_batch_g_explore_status_fallback,

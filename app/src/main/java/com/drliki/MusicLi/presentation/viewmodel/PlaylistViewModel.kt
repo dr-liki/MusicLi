@@ -455,6 +455,103 @@ class PlaylistViewModel @Inject constructor(
         }
     }
 
+    suspend fun saveRemoteCoverImageToInternalStorage(
+        imageUrl: String?,
+        uniqueId: String,
+    ): String? {
+        val cleanUrl = imageUrl?.trim()?.takeIf { it.startsWith("http://") || it.startsWith("https://") }
+            ?: return null
+        return withContext(Dispatchers.IO) {
+            var connection: java.net.HttpURLConnection? = null
+            try {
+                connection = (java.net.URL(cleanUrl).openConnection() as java.net.HttpURLConnection).apply {
+                    connectTimeout = 10_000
+                    readTimeout = 12_000
+                    instanceFollowRedirects = true
+                }
+                if (connection.responseCode !in 200..299) return@withContext null
+                val originalBitmap = connection.inputStream.use { input ->
+                    android.graphics.BitmapFactory.decodeStream(input)
+                } ?: return@withContext null
+
+                val targetSize = 1024
+                val targetBitmap = Bitmap.createBitmap(targetSize, targetSize, Bitmap.Config.ARGB_8888)
+                val canvas = android.graphics.Canvas(targetBitmap)
+                val bitmapWidth = originalBitmap.width.toFloat()
+                val bitmapHeight = originalBitmap.height.toFloat()
+                val bitmapRatio = bitmapWidth / bitmapHeight
+                val (scaledWidth, scaledHeight) = if (bitmapRatio > 1f) {
+                    targetSize * bitmapRatio to targetSize.toFloat()
+                } else {
+                    targetSize.toFloat() to targetSize / bitmapRatio
+                }
+                val dx = (targetSize - scaledWidth) / 2f
+                val dy = (targetSize - scaledHeight) / 2f
+                val matrix = android.graphics.Matrix().apply {
+                    postScale(scaledWidth / bitmapWidth, scaledHeight / bitmapHeight)
+                    postTranslate(dx, dy)
+                }
+                canvas.drawBitmap(originalBitmap, matrix, null)
+
+                val file = File(context.filesDir, "playlist_cover_$uniqueId.jpg")
+                FileOutputStream(file).use { out ->
+                    targetBitmap.compress(Bitmap.CompressFormat.JPEG, 90, out)
+                }
+                if (originalBitmap != targetBitmap) originalBitmap.recycle()
+                targetBitmap.recycle()
+                file.absolutePath
+            } catch (e: Exception) {
+                Timber.w(e, "Failed to download Explore playlist cover from %s", cleanUrl)
+                null
+            } finally {
+                connection?.disconnect()
+            }
+        }
+    }
+
+    fun saveExplorePlaylist(
+        name: String,
+        artworkUrl: String?,
+        songsToSnapshot: List<Song>,
+        existingPlaylistIdToUpdate: String? = null,
+        onSaved: (playlistId: String, title: String) -> Unit = { _, _ -> },
+    ) {
+        val trimmedName = name.trim().ifBlank { "Explore Playlist" }
+        val uniqueIds = songsToSnapshot.map { it.id }.distinct()
+        viewModelScope.launch {
+            if (songsToSnapshot.isNotEmpty()) {
+                musicRepository.saveStreamedSongSnapshots(songsToSnapshot)
+            }
+            val savedCoverPath = saveRemoteCoverImageToInternalStorage(
+                imageUrl = artworkUrl,
+                uniqueId = UUID.randomUUID().toString(),
+            )
+            if (existingPlaylistIdToUpdate != null) {
+                val existing = playlistPreferencesRepository.getPlaylistsOnce()
+                    .firstOrNull { it.id == existingPlaylistIdToUpdate && !it.isSmartPlaylist }
+                if (existing != null) {
+                    val updated = existing.copy(
+                        name = trimmedName,
+                        songIds = uniqueIds,
+                        coverImageUri = savedCoverPath ?: existing.coverImageUri,
+                        lastModified = System.currentTimeMillis(),
+                    )
+                    playlistPreferencesRepository.updatePlaylist(updated)
+                    onSaved(updated.id, updated.name)
+                    return@launch
+                }
+            }
+            val created = playlistPreferencesRepository.createPlaylist(
+                name = trimmedName,
+                songIds = uniqueIds,
+                coverImageUri = savedCoverPath,
+                source = "EXPLORE",
+            )
+            _playlistCreationEvent.emit(true)
+            onSaved(created.id, created.name)
+        }
+    }
+
     fun deletePlaylist(playlistId: String) {
         if (isFolderPlaylistId(playlistId)) return
         viewModelScope.launch {

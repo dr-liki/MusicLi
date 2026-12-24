@@ -281,6 +281,31 @@ class JioSaavnApiClient @Inject constructor(
         }
     }
 
+    /**
+     * Resolves a JioSaavn web permalink token (`song`, `album`, `artist`, `playlist`) via
+     * JioSaavn's native `webapi.get` endpoint.
+     */
+    suspend fun resolveWebApiLinkRaw(
+        baseUrl: String,
+        token: String,
+        type: String,
+    ): String = executeWithFallback(baseUrl) { activeUrl ->
+        val target = if (isNativeSaavnApiUrl(activeUrl)) {
+            activeUrl
+        } else {
+            com.drliki.MusicLi.data.preferences.UserPreferencesRepository.DEFAULT_EXPLORE_API_BASE_URL
+        }
+        getRaw(
+            targetUrl = target,
+            params = nativeParams("webapi.get") + mapOf(
+                "token" to token,
+                "type" to type,
+                "includeMetaTags" to "0",
+            ),
+            isNative = true,
+        )
+    }
+
     internal suspend fun getNewReleases(
         baseUrl: String,
         languageCookie: String = "english,hindi",

@@ -1,6 +1,7 @@
 package com.drliki.MusicLi
 
 import com.drliki.MusicLi.presentation.navigation.navigateSafely
+import kotlinx.coroutines.flow.first
 
 import android.Manifest
 import android.animation.ValueAnimator
@@ -229,6 +230,8 @@ class MainActivity : ComponentActivity() {
     lateinit var themePreferencesRepository: ThemePreferencesRepository
     @Inject
     lateinit var syncManager: SyncManager
+    @Inject
+    lateinit var exploreAutoPlayCoordinator: com.drliki.MusicLi.data.explore.ExploreAutoPlayCoordinator
     private val _pendingPlaylistNavigation = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
     private val _pendingShuffleAll = kotlinx.coroutines.flow.MutableStateFlow(false)
     private val _pendingUpdatesNavigation = kotlinx.coroutines.flow.MutableStateFlow(false)
@@ -665,8 +668,13 @@ class MainActivity : ComponentActivity() {
 
             intent.action == android.content.Intent.ACTION_VIEW && intent.data != null -> {
                 intent.data?.let { uri ->
-                    persistUriPermissionIfNeeded(intent, uri)
-                    playerViewModel.playExternalUri(uri)
+                    val deepLink = com.drliki.MusicLi.data.explore.ExploreDeepLinkParser.parse(uri.toString())
+                    if (deepLink != null) {
+                        playerViewModel.requestExploreDeepLink(deepLink)
+                    } else {
+                        persistUriPermissionIfNeeded(intent, uri)
+                        playerViewModel.playExternalUri(uri)
+                    }
                 }
                 clearExternalIntentPayload(intent)
             }
@@ -824,6 +832,65 @@ class MainActivity : ComponentActivity() {
                 delay(100)
             }
             _pendingUpdatesNavigation.value = false
+        }
+
+        val pendingExploreDeepLink by playerViewModel.exploreDeepLinkRequests.collectAsStateWithLifecycle()
+        LaunchedEffect(pendingExploreDeepLink) {
+            val link = pendingExploreDeepLink ?: return@LaunchedEffect
+            val enabled = userPreferencesRepository.exploreEnabledFlow.first()
+            if (!enabled) {
+                android.widget.Toast.makeText(
+                    this@MainActivity,
+                    getString(R.string.explore_deep_link_disabled),
+                    android.widget.Toast.LENGTH_LONG,
+                ).show()
+                playerViewModel.consumeExploreDeepLink()
+                return@LaunchedEffect
+            }
+            playerViewModel.collapsePlayerSheet()
+            repeat(30) {
+                if (navController.navigateSafely(Screen.Explore.route) { launchSingleTop = true }) {
+                    return@LaunchedEffect
+                }
+                delay(80)
+            }
+        }
+
+        val autoPlayCurrentSong by remember {
+            playerViewModel.stablePlayerState.map { it.currentSong }.distinctUntilChanged()
+        }.collectAsStateWithLifecycle(initialValue = null)
+        val autoPlayRepeatMode by remember {
+            playerViewModel.stablePlayerState.map { it.repeatMode }.distinctUntilChanged()
+        }.collectAsStateWithLifecycle(initialValue = androidx.media3.common.Player.REPEAT_MODE_OFF)
+        val autoPlayQueueState by remember {
+            playerViewModel.playerUiState
+                .map { Triple(it.currentQueueId, it.currentQueueSourceType, it.currentPlaybackQueue) }
+                .distinctUntilChanged()
+        }.collectAsStateWithLifecycle(
+            initialValue = Triple(
+                "",
+                com.drliki.MusicLi.data.model.QueueSourceType.LIBRARY,
+                kotlinx.collections.immutable.persistentListOf<com.drliki.MusicLi.data.model.Song>(),
+            )
+        )
+        LaunchedEffect(
+            autoPlayCurrentSong?.id,
+            autoPlayQueueState.first,
+            autoPlayQueueState.second,
+            autoPlayQueueState.third.size,
+            autoPlayRepeatMode,
+        ) {
+            val extraSongs = exploreAutoPlayCoordinator.fetchNextBatchIfNeeded(
+                queueId = autoPlayQueueState.first,
+                queueSourceType = autoPlayQueueState.second,
+                repeatMode = autoPlayRepeatMode,
+                queue = autoPlayQueueState.third,
+                currentSong = autoPlayCurrentSong,
+            )
+            if (extraSongs.isNotEmpty()) {
+                extraSongs.forEach { playerViewModel.addSongToQueue(it) }
+                playerViewModel.sendToast(getString(R.string.explore_auto_play_added, extraSongs.size))
+            }
         }
 
         val queuesNavigationMode by playerViewModel.queuesNavigationMode.collectAsStateWithLifecycle()

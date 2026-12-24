@@ -371,6 +371,7 @@ constructor(
         val EXPLORE_DOWNLOAD_LYRICS = booleanPreferencesKey("explore_download_lyrics")
         val EXPLORE_DOWNLOAD_LANGUAGE_AS_GENRE = booleanPreferencesKey("explore_download_language_as_genre")
         val EXPLORE_AUTO_PLAY_SIMILAR = booleanPreferencesKey("explore_auto_play_similar")
+        val EXPLORE_PROMPT_SAVE_PLAYLIST = booleanPreferencesKey("explore_prompt_save_playlist")
         val EXPLORE_DOWNLOAD_SAF_URI = stringPreferencesKey("explore_download_saf_uri")
         val EXPLORE_RECENT_SEARCHES = stringPreferencesKey("explore_recent_searches")
         val CHROMECAST_ENABLED = booleanPreferencesKey("chromecast_enabled")
@@ -1614,6 +1615,16 @@ constructor(
     suspend fun setExploreAutoPlaySimilar(enabled: Boolean) {
         dataStore.edit { preferences ->
             preferences[PreferencesKeys.EXPLORE_AUTO_PLAY_SIMILAR] = enabled
+        }
+    }
+
+    val explorePromptSavePlaylistFlow: Flow<Boolean> = dataStore.data.map { preferences ->
+        preferences[PreferencesKeys.EXPLORE_PROMPT_SAVE_PLAYLIST] ?: false
+    }.distinctUntilChanged()
+
+    suspend fun setExplorePromptSavePlaylist(enabled: Boolean) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.EXPLORE_PROMPT_SAVE_PLAYLIST] = enabled
         }
     }
 

@@ -60,6 +60,7 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.Whatshot
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
@@ -86,6 +87,10 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -155,7 +160,9 @@ import com.drliki.MusicLi.presentation.viewmodel.ExploreViewModel
 import com.drliki.MusicLi.presentation.viewmodel.PlayerViewModel
 import com.drliki.MusicLi.presentation.viewmodel.PlaylistViewModel
 import com.drliki.MusicLi.presentation.viewmodel.sharedPlayerViewModel
+import com.drliki.MusicLi.data.model.isSmartPlaylist
 import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.launch
 import java.util.Locale
 
@@ -252,10 +259,13 @@ fun ExploreScreen(
     paddingValuesParent: PaddingValues,
     onOpenDownloads: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenPlaylist: (String) -> Unit = {},
     pendingArtistRequest: PlayerViewModel.ExploreArtistNavigationRequest? = null,
     onConsumeArtistRequest: () -> Unit = {},
     pendingAlbumRequest: PlayerViewModel.ExploreAlbumNavigationRequest? = null,
     onConsumeAlbumRequest: () -> Unit = {},
+    pendingDeepLink: com.drliki.MusicLi.data.explore.ExploreDeepLink? = null,
+    onConsumeDeepLink: () -> Unit = {},
     playerViewModel: PlayerViewModel = sharedPlayerViewModel(),
     exploreViewModel: ExploreViewModel = hiltViewModel(),
     playlistViewModel: PlaylistViewModel = hiltViewModel(),
@@ -264,12 +274,17 @@ fun ExploreScreen(
     val detailState by exploreViewModel.detailState.collectAsStateWithLifecycle()
     val downloads by exploreViewModel.downloads.collectAsStateWithLifecycle()
     val downloadedIds by exploreViewModel.downloadedSongIds.collectAsStateWithLifecycle()
+    val optionsState by exploreViewModel.optionsState.collectAsStateWithLifecycle()
     val allQueues by playerViewModel.allQueues.collectAsStateWithLifecycle()
     val activeQueueSummary by playerViewModel.activeQueueSummary.collectAsStateWithLifecycle()
     val stablePlayerState by playerViewModel.stablePlayerState.collectAsStateWithLifecycle()
+    val playerUiState by playerViewModel.playerUiState.collectAsStateWithLifecycle()
     val albumArtPaletteStyle by playerViewModel.albumArtPaletteStyle.collectAsStateWithLifecycle()
     val playlistUiState by playlistViewModel.uiState.collectAsStateWithLifecycle()
-    var playlistPickerSong by remember { mutableStateOf<ExploreSong?>(null) }
+    val snackbarHostState = remember { SnackbarHostState() }
+    var playlistPickerSongs by remember { mutableStateOf<List<ExploreSong>?>(null) }
+    var savePlaylistPromptTarget by remember { mutableStateOf<Pair<ExplorePlaylist, List<ExploreSong>>?>(null) }
+    var savePlaylistDuplicate by remember { mutableStateOf<Triple<ExplorePlaylist, List<ExploreSong>, com.drliki.MusicLi.data.model.Playlist>?>(null) }
     var trendingInfoSong by remember { mutableStateOf<ExploreSong?>(null) }
     var showAlbumsSheet by remember { mutableStateOf(false) }
     var showPlaylistsSheet by remember { mutableStateOf(false) }
@@ -321,6 +336,30 @@ fun ExploreScreen(
         val req = pendingAlbumRequest ?: return@LaunchedEffect
         exploreViewModel.openAlbumFromStream(req.saavnSongId, req.albumName, req.artistName)
         onConsumeAlbumRequest()
+    }
+
+    LaunchedEffect(pendingDeepLink) {
+        val link = pendingDeepLink ?: return@LaunchedEffect
+        exploreViewModel.openDeepLink(
+            deepLink = link,
+            onPlaySong = { song ->
+                scope.launch {
+                    val kbps = exploreViewModel.currentPreferredBitrateKbps()
+                    val resolved = exploreViewModel.resolvePlayableSong(song)
+                    val playerSong = resolved.toPlayerSong(kbps)
+                    if (playerSong.contentUriString.isNotBlank()) {
+                        playerViewModel.showAndPlaySong(
+                            song = playerSong,
+                            contextSongs = listOf(playerSong),
+                            queueName = resolved.title,
+                            queueDescriptor = QueueKey.exploreDescriptor("Explore"),
+                        )
+                    }
+                }
+            },
+            onError = { msg -> playerViewModel.sendToast(msg) },
+        )
+        onConsumeDeepLink()
     }
 
     val activeDownloadCount = downloads.count {
@@ -441,10 +480,105 @@ fun ExploreScreen(
     val isPlayerPlaying = stablePlayerState.isPlaying
 
     val openPlaylistPickerForSong: (ExploreSong) -> Unit = { song ->
-        playlistPickerSong = song
+        playlistPickerSongs = listOf(song)
+    }
+
+    val startRadioForSong: (ExploreSong) -> Unit = { song ->
+        val activeIds = playerUiState.currentPlaybackQueue
+            .map { it.id.removePrefix("saavn_") }
+            .toSet()
+        exploreViewModel.startRadio(
+            seed = song,
+            activeQueueIds = activeIds,
+            onReady = { radioSongs ->
+                if (radioSongs.size <= 1) {
+                    playerViewModel.sendToast(context.getString(R.string.explore_radio_empty))
+                } else {
+                    playerViewModel.sendToast(context.getString(R.string.explore_radio_started, song.title))
+                }
+                streamSongsWithDescriptor(
+                    radioSongs,
+                    song,
+                    "Radio: ${song.title}",
+                    QueueKey.exploreDescriptor("Radio: ${song.title}"),
+                )
+            },
+        )
+    }
+
+    val shuffleSongsWithDescriptor: (List<ExploreSong>, String, QueueContextDescriptor) -> Unit =
+        { queue, queueName, descriptor ->
+            scope.launch {
+                val kbps = exploreViewModel.currentPreferredBitrateKbps()
+                val resolvedQueue = exploreViewModel.resolvePlayableQueue(queue)
+                    .filter { it.selectStreamUrl(kbps) != null }
+                    .map { it.toPlayerSong(kbps) }
+                if (resolvedQueue.isNotEmpty()) {
+                    playerViewModel.playSongsShuffled(
+                        songsToPlay = resolvedQueue,
+                        queueName = queueName,
+                        queueDescriptor = descriptor,
+                    )
+                }
+            }
+        }
+
+    val performSaveExplorePlaylist: (ExplorePlaylist, List<ExploreSong>, String, String?) -> Unit =
+        { playlist, songs, targetName, existingIdToUpdate ->
+            scope.launch {
+                val kbps = exploreViewModel.currentPreferredBitrateKbps()
+                val resolved = exploreViewModel.resolvePlayableQueue(songs)
+                    .map { it.toPlayerSong(kbps) }
+                playlistViewModel.saveExplorePlaylist(
+                    name = targetName,
+                    artworkUrl = playlist.artworkUrl,
+                    songsToSnapshot = resolved,
+                    existingPlaylistIdToUpdate = existingIdToUpdate,
+                    onSaved = { savedId, savedName ->
+                        scope.launch {
+                            val messageRes = if (existingIdToUpdate != null) {
+                                R.string.explore_save_playlist_updated
+                            } else {
+                                R.string.explore_save_playlist_saved
+                            }
+                            val result = snackbarHostState.showSnackbar(
+                                message = context.getString(messageRes, savedName),
+                                actionLabel = context.getString(R.string.explore_save_playlist_open),
+                                duration = SnackbarDuration.Short,
+                            )
+                            if (result == SnackbarResult.ActionPerformed) {
+                                exploreViewModel.dismissDetail()
+                                onOpenPlaylist(savedId)
+                            }
+                        }
+                    },
+                )
+            }
+        }
+
+    val requestSaveExplorePlaylist: (ExplorePlaylist, List<ExploreSong>, String?) -> Unit =
+        { playlist, songs, overrideName ->
+            val desiredName = (overrideName ?: playlist.title).trim().ifBlank { "Explore Playlist" }
+            val existing = playlistUiState.playlists.firstOrNull {
+                !it.isSmartPlaylist && it.name.equals(desiredName, ignoreCase = true)
+            }
+            if (existing != null) {
+                savePlaylistDuplicate = Triple(playlist.copy(title = desiredName), songs, existing)
+            } else {
+                performSaveExplorePlaylist(playlist, songs, desiredName, null)
+            }
+        }
+
+    val onSavePlaylistClicked: (ExplorePlaylist, List<ExploreSong>) -> Unit = { playlist, songs ->
+        if (optionsState.promptSavePlaylist) {
+            savePlaylistPromptTarget = playlist to songs
+        } else {
+            requestSaveExplorePlaylist(playlist, songs, null)
+        }
     }
 
     CompositionLocalProvider(LocalExplorePaletteStyle provides albumArtPaletteStyle) {
+    Box(modifier = Modifier.fillMaxSize()) {
     PullToRefreshBox(
         isRefreshing = isRefreshing,
         onRefresh = exploreViewModel::refreshExplore,
@@ -910,6 +1044,7 @@ fun ExploreScreen(
                                 onAddToPlaylistClick = { openPlaylistPickerForSong(song) },
                                 onPlayNextClick = { enqueueSong(song, true) },
                                 onAddToQueueClick = { enqueueSong(song, false) },
+                                onStartRadioClick = { startRadioForSong(song) },
                                 onOpenArtistExplore = { artistName -> openArtistFromExplore(song, artistName) },
                                 onOpenAlbumExplore = { openAlbumFromExplore(song) },
                             )
@@ -1039,6 +1174,10 @@ fun ExploreScreen(
                 onStreamSong = { list, song, name, descriptor ->
                     streamSongsWithDescriptor(list, song, name, descriptor)
                 },
+                onShuffleSongs = { list, name, descriptor ->
+                    shuffleSongsWithDescriptor(list, name, descriptor)
+                },
+                onSavePlaylist = onSavePlaylistClicked,
                 onResumeSavedQueue = { summary, rawSongs ->
                     scope.launch {
                         val kbps = exploreViewModel.currentPreferredBitrateKbps()
@@ -1057,6 +1196,7 @@ fun ExploreScreen(
                 onOpenAlbum = exploreViewModel::openAlbum,
                 onPlayNextSong = { enqueueSong(it, true) },
                 onAddToQueueSong = { enqueueSong(it, false) },
+                onStartRadioSong = startRadioForSong,
                 onOpenArtistExplore = openArtistFromExplore,
                 onOpenAlbumExplore = openAlbumFromExplore,
                 onClose = exploreViewModel::dismissDetail,
@@ -1073,6 +1213,7 @@ fun ExploreScreen(
             onAddToPlaylistClick = { openPlaylistPickerForSong(song) },
             onPlayNextClick = { enqueueSong(song, true) },
             onAddToQueueClick = { enqueueSong(song, false) },
+            onStartRadioClick = { startRadioForSong(song) },
             onOpenArtistExplore = { artistName -> openArtistFromExplore(song, artistName) },
             onOpenAlbumExplore = { openAlbumFromExplore(song) },
         )
@@ -1138,16 +1279,99 @@ fun ExploreScreen(
         )
     }
 
-    playlistPickerSong?.let { song ->
-        val playerSong = remember(song) { song.toPlayerSong(320) }
+    savePlaylistPromptTarget?.let { (playlist, songs) ->
+        var nameInput by remember(playlist.id) { mutableStateOf(playlist.title) }
+        AlertDialog(
+            onDismissRequest = { savePlaylistPromptTarget = null },
+            title = { Text(stringResource(R.string.explore_save_playlist_dialog_title)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = nameInput,
+                        onValueChange = { nameInput = it },
+                        label = { Text(stringResource(R.string.explore_save_playlist_name_label)) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    TextButton(
+                        onClick = {
+                            savePlaylistPromptTarget = null
+                            playlistPickerSongs = songs
+                        },
+                        modifier = Modifier.align(Alignment.End),
+                    ) {
+                        Icon(Icons.Rounded.PlaylistAdd, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(stringResource(R.string.explore_save_playlist_add_existing))
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        savePlaylistPromptTarget = null
+                        requestSaveExplorePlaylist(playlist, songs, nameInput)
+                    },
+                    enabled = nameInput.isNotBlank(),
+                ) {
+                    Text(stringResource(R.string.explore_save_as_playlist))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { savePlaylistPromptTarget = null }) {
+                    Text(stringResource(android.R.string.cancel))
+                }
+            },
+        )
+    }
+
+    savePlaylistDuplicate?.let { (playlist, songs, existingPlaylist) ->
+        AlertDialog(
+            onDismissRequest = { savePlaylistDuplicate = null },
+            title = { Text(stringResource(R.string.explore_save_playlist_duplicate_title)) },
+            text = {
+                Text(stringResource(R.string.explore_save_playlist_duplicate_message, existingPlaylist.name))
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        savePlaylistDuplicate = null
+                        performSaveExplorePlaylist(playlist, songs, existingPlaylist.name, existingPlaylist.id)
+                    }
+                ) {
+                    Text(stringResource(R.string.explore_save_playlist_update))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        savePlaylistDuplicate = null
+                        performSaveExplorePlaylist(playlist, songs, "${playlist.title} (Copy)", null)
+                    }
+                ) {
+                    Text(stringResource(R.string.explore_save_playlist_create_copy))
+                }
+            },
+        )
+    }
+
+    playlistPickerSongs?.let { songs ->
+        val playerSongs = remember(songs) { songs.map { it.toPlayerSong(320) }.toImmutableList() }
         PlaylistBottomSheet(
             playlistUiState = playlistUiState,
-            songs = persistentListOf(playerSong),
-            onDismiss = { playlistPickerSong = null },
+            songs = playerSongs,
+            onDismiss = { playlistPickerSongs = null },
             bottomBarHeight = navBarBottom,
             playerViewModel = playerViewModel,
             playlistViewModel = playlistViewModel,
         )
+    }
+    SnackbarHost(
+        hostState = snackbarHostState,
+        modifier = Modifier
+            .align(Alignment.BottomCenter)
+            .padding(bottom = navBarBottom + MiniPlayerHeight + 16.dp),
+    )
     }
     }
 }
@@ -1438,6 +1662,7 @@ private fun ExploreSongInfoSheet(
     onAddToPlaylistClick: (() -> Unit)? = null,
     onPlayNextClick: (() -> Unit)?,
     onAddToQueueClick: (() -> Unit)?,
+    onStartRadioClick: (() -> Unit)? = null,
     onOpenArtistExplore: ((String) -> Unit)?,
     onOpenAlbumExplore: (() -> Unit)?,
 ) {
@@ -1481,6 +1706,12 @@ private fun ExploreSongInfoSheet(
             onOpenArtistExplore?.invoke(artistName)
         },
         onDownloadExploreTrack = onDownloadClick,
+        onStartRadio = onStartRadioClick?.let { cb ->
+            {
+                onDismiss()
+                cb()
+            }
+        },
         explicitExploreSong = song,
     )
 }
@@ -1626,6 +1857,7 @@ private fun ExploreSongRowItem(
     onAddToPlaylistClick: (() -> Unit)? = null,
     onPlayNextClick: (() -> Unit)? = null,
     onAddToQueueClick: (() -> Unit)? = null,
+    onStartRadioClick: (() -> Unit)? = null,
     onOpenArtistExplore: ((String) -> Unit)? = null,
     onOpenAlbumExplore: (() -> Unit)? = null,
     subfolder: String? = null,
@@ -1649,6 +1881,7 @@ private fun ExploreSongRowItem(
             onAddToPlaylistClick = onAddToPlaylistClick,
             onPlayNextClick = onPlayNextClick,
             onAddToQueueClick = onAddToQueueClick,
+            onStartRadioClick = onStartRadioClick,
             onOpenArtistExplore = onOpenArtistExplore,
             onOpenAlbumExplore = onOpenAlbumExplore,
         )
@@ -1923,6 +2156,8 @@ private fun ExploreDetailSheetContent(
     allQueues: List<PlaybackQueueSummary>,
     activeQueueId: String,
     onStreamSong: (List<ExploreSong>, ExploreSong, String, QueueContextDescriptor) -> Unit,
+    onShuffleSongs: (List<ExploreSong>, String, QueueContextDescriptor) -> Unit,
+    onSavePlaylist: (ExplorePlaylist, List<ExploreSong>) -> Unit,
     onResumeSavedQueue: (PlaybackQueueSummary, List<ExploreSong>) -> Unit,
     onDownloadSong: (ExploreSong, String?) -> Unit,
     onDownloadAll: (String, List<ExploreSong>) -> Unit,
@@ -1930,6 +2165,7 @@ private fun ExploreDetailSheetContent(
     onOpenAlbum: (ExploreAlbum) -> Unit,
     onPlayNextSong: (ExploreSong) -> Unit,
     onAddToQueueSong: (ExploreSong) -> Unit,
+    onStartRadioSong: (ExploreSong) -> Unit,
     onOpenArtistExplore: (ExploreSong, String?) -> Unit,
     onOpenAlbumExplore: (ExploreSong) -> Unit,
     onClose: () -> Unit,
@@ -2030,6 +2266,7 @@ private fun ExploreDetailSheetContent(
                             onAddToPlaylistClick = { onAddSongToPlaylist(song) },
                             onPlayNextClick = { onPlayNextSong(song) },
                             onAddToQueueClick = { onAddToQueueSong(song) },
+                            onStartRadioClick = { onStartRadioSong(song) },
                             onOpenArtistExplore = { artistName -> onOpenArtistExplore(song, artistName) },
                             onOpenAlbumExplore = { onOpenAlbumExplore(song) },
                             subfolder = album.title,
@@ -2062,6 +2299,12 @@ private fun ExploreDetailSheetContent(
                         }
                     },
                     onDownloadAll = { onDownloadAll(playlist.title, filteredSongs) },
+                    onShufflePlay = if (filteredSongs.isNotEmpty()) {
+                        { onShuffleSongs(filteredSongs, playlist.title, descriptor) }
+                    } else null,
+                    onSaveAsPlaylist = if (playlist.songs.isNotEmpty()) {
+                        { onSavePlaylist(playlist, filteredSongs) }
+                    } else null,
                 )
                 if (playlist.songs.size >= 5) {
                     OutlinedTextField(
@@ -2101,6 +2344,7 @@ private fun ExploreDetailSheetContent(
                             onAddToPlaylistClick = { onAddSongToPlaylist(song) },
                             onPlayNextClick = { onPlayNextSong(song) },
                             onAddToQueueClick = { onAddToQueueSong(song) },
+                            onStartRadioClick = { onStartRadioSong(song) },
                             onOpenArtistExplore = { artistName -> onOpenArtistExplore(song, artistName) },
                             onOpenAlbumExplore = { onOpenAlbumExplore(song) },
                             subfolder = playlist.title,
@@ -2182,6 +2426,7 @@ private fun ExploreDetailSheetContent(
                                 onAddToPlaylistClick = { onAddSongToPlaylist(song) },
                                 onPlayNextClick = { onPlayNextSong(song) },
                                 onAddToQueueClick = { onAddToQueueSong(song) },
+                                onStartRadioClick = { onStartRadioSong(song) },
                                 onOpenArtistExplore = { artistName -> onOpenArtistExplore(song, artistName) },
                                 onOpenAlbumExplore = { onOpenAlbumExplore(song) },
                             )
@@ -2220,8 +2465,11 @@ private fun CollectionDetailHeader(
     artworkUrl: String?,
     onPlayAll: () -> Unit,
     onDownloadAll: () -> Unit,
+    onShufflePlay: (() -> Unit)? = null,
+    onSaveAsPlaylist: (() -> Unit)? = null,
 ) {
     val colors = rememberExploreCardColors(artworkUrl)
+    val showPlaylistActionGrid = onShufflePlay != null || onSaveAsPlaylist != null
     Surface(
         shape = RoundedCornerShape(22.dp),
         color = colors.container,
@@ -2229,69 +2477,156 @@ private fun CollectionDetailHeader(
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 8.dp),
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically,
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            AsyncImage(
-                model = artworkUrl,
-                contentDescription = title,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .size(84.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant),
-            )
-            Spacer(Modifier.width(14.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = colors.content,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                AsyncImage(
+                    model = artworkUrl,
+                    contentDescription = title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(84.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant),
                 )
-                if (subtitle.isNotBlank()) {
+                Spacer(Modifier.width(14.dp))
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = subtitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.subContent,
-                        maxLines = 1,
+                        text = title,
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = colors.content,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    if (subtitle.isNotBlank()) {
+                        Text(
+                            text = subtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.subContent,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    if (!showPlaylistActionGrid) {
+                        Spacer(Modifier.height(8.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                onClick = onPlayAll,
+                                shape = CircleShape,
+                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                                modifier = Modifier.height(36.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = colors.accent,
+                                    contentColor = colors.onAccent,
+                                ),
+                            ) {
+                                Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Play")
+                            }
+                            FilledTonalButton(
+                                onClick = onDownloadAll,
+                                shape = CircleShape,
+                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                                modifier = Modifier.height(36.dp),
+                                colors = ButtonDefaults.filledTonalButtonColors(
+                                    containerColor = colors.content.copy(alpha = 0.14f),
+                                    contentColor = colors.content,
+                                ),
+                            ) {
+                                Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text(stringResource(R.string.explore_download_all))
+                            }
+                        }
+                    }
                 }
-                Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            }
+            if (showPlaylistActionGrid) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     Button(
                         onClick = onPlayAll,
                         shape = CircleShape,
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
-                        modifier = Modifier.height(36.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(40.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = colors.accent,
                             contentColor = colors.onAccent,
                         ),
                     ) {
                         Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("Play")
+                        Spacer(Modifier.width(6.dp))
+                        Text("Play", maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     FilledTonalButton(
                         onClick = onDownloadAll,
                         shape = CircleShape,
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
-                        modifier = Modifier.height(36.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(40.dp),
                         colors = ButtonDefaults.filledTonalButtonColors(
                             containerColor = colors.content.copy(alpha = 0.14f),
                             contentColor = colors.content,
                         ),
                     ) {
                         Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text(stringResource(R.string.explore_download_all))
+                        Spacer(Modifier.width(6.dp))
+                        Text(stringResource(R.string.explore_download_all), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (onShufflePlay != null) {
+                        FilledTonalButton(
+                            onClick = onShufflePlay,
+                            shape = CircleShape,
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(40.dp),
+                            colors = ButtonDefaults.filledTonalButtonColors(
+                                containerColor = colors.content.copy(alpha = 0.14f),
+                                contentColor = colors.content,
+                            ),
+                        ) {
+                            Icon(Icons.Rounded.Shuffle, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(stringResource(R.string.explore_shuffle), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                    if (onSaveAsPlaylist != null) {
+                        FilledTonalButton(
+                            onClick = onSaveAsPlaylist,
+                            shape = CircleShape,
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(40.dp),
+                            colors = ButtonDefaults.filledTonalButtonColors(
+                                containerColor = colors.content.copy(alpha = 0.14f),
+                                contentColor = colors.content,
+                            ),
+                        ) {
+                            Icon(Icons.Rounded.PlaylistAdd, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(stringResource(R.string.explore_save_as_playlist), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
                     }
                 }
             }

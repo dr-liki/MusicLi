@@ -79,6 +79,7 @@ data class ExploreOptionsState(
     val downloadLyrics: Boolean = true,
     val downloadLanguageAsGenre: Boolean = true,
     val autoPlaySimilar: Boolean = true,
+    val promptSavePlaylist: Boolean = false,
     val apiBaseUrl: String = UserPreferencesRepository.DEFAULT_EXPLORE_API_BASE_URL,
     val allowMirrorFallback: Boolean = true,
 )
@@ -118,7 +119,10 @@ class ExploreViewModel @Inject constructor(
             userPreferencesRepository.exploreDownloadQualityFlow,
             userPreferencesRepository.exploreDownloadSafUriFlow,
             userPreferencesRepository.exploreAutoPlaySimilarFlow,
-        ) { streamQ, dlQ, safUri, autoPlaySimilar -> listOf<Any?>(streamQ, dlQ, safUri, autoPlaySimilar) },
+            userPreferencesRepository.explorePromptSavePlaylistFlow,
+        ) { streamQ, dlQ, safUri, autoPlaySimilar, promptSave ->
+            listOf<Any?>(streamQ, dlQ, safUri, autoPlaySimilar, promptSave)
+        },
         combine(
             userPreferencesRepository.exploreDownloadSubfoldersFlow,
             userPreferencesRepository.exploreDownloadLyricsFlow,
@@ -140,6 +144,7 @@ class ExploreViewModel @Inject constructor(
             downloadQualityKbps = first[1] as Int,
             downloadSafUri = first[2] as String?,
             autoPlaySimilar = first[3] as Boolean,
+            promptSavePlaylist = first[4] as Boolean,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), ExploreOptionsState())
 
@@ -518,6 +523,56 @@ class ExploreViewModel @Inject constructor(
     fun setAutoPlaySimilar(enabled: Boolean) {
         viewModelScope.launch {
             userPreferencesRepository.setExploreAutoPlaySimilar(enabled)
+        }
+    }
+
+    fun setPromptSavePlaylist(enabled: Boolean) {
+        viewModelScope.launch {
+            userPreferencesRepository.setExplorePromptSavePlaylist(enabled)
+        }
+    }
+
+    fun openDeepLink(
+        deepLink: com.drliki.MusicLi.data.explore.ExploreDeepLink,
+        onPlaySong: (ExploreSong) -> Unit,
+        onError: (String) -> Unit,
+    ) {
+        val label = when (deepLink.type) {
+            com.drliki.MusicLi.data.explore.ExploreDeepLinkType.SONG -> "Song"
+            com.drliki.MusicLi.data.explore.ExploreDeepLinkType.ALBUM -> "Album"
+            com.drliki.MusicLi.data.explore.ExploreDeepLinkType.ARTIST -> "Artist"
+            com.drliki.MusicLi.data.explore.ExploreDeepLinkType.PLAYLIST -> "Playlist"
+        }
+        detailJob?.cancel()
+        if (deepLink.type != com.drliki.MusicLi.data.explore.ExploreDeepLinkType.SONG) {
+            _detailState.value = ExploreDetailState.Loading(label)
+        }
+        detailJob = viewModelScope.launch {
+            exploreRepository.resolveDeepLink(deepLink)
+                .onSuccess { target ->
+                    when (target) {
+                        is com.drliki.MusicLi.data.explore.ExploreDeepLinkTarget.Song -> {
+                            _detailState.value = ExploreDetailState.Hidden
+                            onPlaySong(target.song)
+                        }
+                        is com.drliki.MusicLi.data.explore.ExploreDeepLinkTarget.Album -> {
+                            _detailState.value = ExploreDetailState.AlbumDetail(target.album)
+                        }
+                        is com.drliki.MusicLi.data.explore.ExploreDeepLinkTarget.Playlist -> {
+                            _detailState.value = ExploreDetailState.PlaylistDetail(target.playlist)
+                        }
+                        is com.drliki.MusicLi.data.explore.ExploreDeepLinkTarget.Artist -> {
+                            _detailState.value = ExploreDetailState.ArtistDetail(target.artist)
+                        }
+                    }
+                }
+                .onFailure { err ->
+                    val msg = err.message?.takeIf { it.isNotBlank() } ?: "Could not open JioSaavn link"
+                    if (deepLink.type != com.drliki.MusicLi.data.explore.ExploreDeepLinkType.SONG) {
+                        _detailState.value = ExploreDetailState.Error(label, msg)
+                    }
+                    onError(msg)
+                }
         }
     }
 

@@ -69,6 +69,26 @@
                 <action android:name="${applicationId}.action.OPEN_PLAYER" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="www.jiosaavn.com" android:pathPrefix="/song/" />
+                <data android:scheme="https" android:host="www.jiosaavn.com" android:pathPrefix="/album/" />
+                <data android:scheme="https" android:host="www.jiosaavn.com" android:pathPrefix="/artist/" />
+                <data android:scheme="https" android:host="www.jiosaavn.com" android:pathPrefix="/featured/" />
+                <data android:scheme="https" android:host="www.jiosaavn.com" android:pathPrefix="/playlist/" />
+                <data android:scheme="https" android:host="jiosaavn.com" android:pathPrefix="/song/" />
+                <data android:scheme="https" android:host="jiosaavn.com" android:pathPrefix="/album/" />
+                <data android:scheme="https" android:host="jiosaavn.com" android:pathPrefix="/artist/" />
+                <data android:scheme="https" android:host="jiosaavn.com" android:pathPrefix="/featured/" />
+                <data android:scheme="https" android:host="jiosaavn.com" android:pathPrefix="/playlist/" />
+                <data android:scheme="https" android:host="m.jiosaavn.com" android:pathPrefix="/song/" />
+                <data android:scheme="https" android:host="m.jiosaavn.com" android:pathPrefix="/album/" />
+                <data android:scheme="https" android:host="m.jiosaavn.com" android:pathPrefix="/artist/" />
+                <data android:scheme="https" android:host="m.jiosaavn.com" android:pathPrefix="/featured/" />
+                <data android:scheme="https" android:host="m.jiosaavn.com" android:pathPrefix="/playlist/" />
+            </intent-filter>
             <meta-data
                 android:name="android.app.shortcuts"
                 android:resource="@xml/shortcuts" />

@@ -47,6 +47,7 @@ import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.ContentCut
@@ -146,6 +147,7 @@ fun SongInfoBottomSheet(
     showAddToPlaylist: Boolean = true,
     onNavigateToExploreArtist: ((String) -> Unit)? = null,
     onDownloadExploreTrack: (() -> Unit)? = null,
+    onStartRadio: (() -> Unit)? = null,
     explicitExploreSong: ExploreSong? = null,
     onOpenMoreQueueOptions: (() -> Unit)? = null,
     songInfoViewModel: SongInfoBottomSheetViewModel = hiltViewModel(),
@@ -664,6 +666,33 @@ fun SongInfoBottomSheet(
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis,
                                                 )
+                                            }
+                                        }
+
+                                        if (onStartRadio != null) {
+                                            item {
+                                                FilledTonalButton(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .heightIn(min = 60.dp),
+                                                    colors = ButtonDefaults.filledTonalButtonColors(
+                                                        containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                                                        contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                                                    ),
+                                                    shape = CircleShape,
+                                                    onClick = onStartRadio,
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.Radio,
+                                                        contentDescription = stringResource(R.string.explore_start_radio),
+                                                    )
+                                                    Spacer(Modifier.width(10.dp))
+                                                    Text(
+                                                        text = stringResource(R.string.explore_start_radio),
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                    )
+                                                }
                                             }
                                         }
 
