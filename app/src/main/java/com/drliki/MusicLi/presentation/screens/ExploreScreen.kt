@@ -121,24 +121,26 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.drliki.MusicLi.R
+import com.drliki.MusicLi.data.explore.EXPLORE_LANGUAGE_OPTIONS
 import com.drliki.MusicLi.data.explore.ExploreAlbum
 import com.drliki.MusicLi.data.explore.ExploreArtist
 import com.drliki.MusicLi.data.explore.ExploreDownloadItem
 import com.drliki.MusicLi.data.explore.ExploreDownloadStatus
+import com.drliki.MusicLi.data.explore.ExploreMoodItem
 import com.drliki.MusicLi.data.explore.ExplorePlaylist
 import com.drliki.MusicLi.data.explore.ExploreSong
 import com.drliki.MusicLi.data.model.PlaybackQueueSummary
 import com.drliki.MusicLi.data.model.QueueContextDescriptor
 import com.drliki.MusicLi.data.model.QueueKey
 import com.drliki.MusicLi.presentation.components.MiniPlayerHeight
-import com.drliki.MusicLi.presentation.components.PlaylistBottomSheet
 import com.drliki.MusicLi.presentation.components.SongInfoBottomSheet
 import com.drliki.MusicLi.presentation.components.explore.ExploreArtistCircleRail
 import com.drliki.MusicLi.presentation.components.explore.ExploreCardItem
 import com.drliki.MusicLi.presentation.components.explore.ExploreFeedShimmerSkeleton
 import com.drliki.MusicLi.presentation.components.explore.ExploreHeaderAction
-import com.drliki.MusicLi.presentation.components.explore.ExploreListSheet
 import com.drliki.MusicLi.presentation.components.explore.ExplorePickRail
+import com.drliki.MusicLi.presentation.components.explore.ExplorePlaylistPocketSheet
+import com.drliki.MusicLi.presentation.components.explore.ExploreSeeAllScreen
 import com.drliki.MusicLi.presentation.components.explore.ExploreShelfHeader
 import com.drliki.MusicLi.presentation.components.explore.ExploreTintedTileRail
 import com.drliki.MusicLi.presentation.components.explore.ExploreVinylMixRail
@@ -155,6 +157,8 @@ import com.drliki.MusicLi.presentation.components.queue.QueueResumePill
 import com.drliki.MusicLi.presentation.components.rememberModalSheetState
 import com.drliki.MusicLi.presentation.viewmodel.ExploreDetailState
 import com.drliki.MusicLi.presentation.viewmodel.ExploreFilterTab
+import com.drliki.MusicLi.presentation.viewmodel.ExploreSeeAllKind
+import com.drliki.MusicLi.presentation.viewmodel.ExploreSeeAllState
 import com.drliki.MusicLi.presentation.viewmodel.ExploreViewModel
 import com.drliki.MusicLi.presentation.viewmodel.PlayerViewModel
 import com.drliki.MusicLi.presentation.viewmodel.PlaylistViewModel
@@ -165,7 +169,7 @@ import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.launch
 import java.util.Locale
 
-private val EXPLORE_LANGUAGES = listOf("All", "Hindi", "English", "Punjabi", "Tamil", "Telugu", "Kannada")
+private val EXPLORE_LANGUAGES = EXPLORE_LANGUAGE_OPTIONS
 
 /** PixelMusic-style animated pill for the language selector row. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -271,6 +275,7 @@ fun ExploreScreen(
 ) {
     val uiState by exploreViewModel.uiState.collectAsStateWithLifecycle()
     val detailState by exploreViewModel.detailState.collectAsStateWithLifecycle()
+    val seeAllState by exploreViewModel.seeAllState.collectAsStateWithLifecycle()
     val downloads by exploreViewModel.downloads.collectAsStateWithLifecycle()
     val downloadedIds by exploreViewModel.downloadedSongIds.collectAsStateWithLifecycle()
     val optionsState by exploreViewModel.optionsState.collectAsStateWithLifecycle()
@@ -278,16 +283,15 @@ fun ExploreScreen(
     val activeQueueSummary by playerViewModel.activeQueueSummary.collectAsStateWithLifecycle()
     val stablePlayerState by playerViewModel.stablePlayerState.collectAsStateWithLifecycle()
     val playerUiState by playerViewModel.playerUiState.collectAsStateWithLifecycle()
+    val favoriteSongIds by playerViewModel.favoriteSongIds.collectAsStateWithLifecycle()
     val albumArtPaletteStyle by playerViewModel.albumArtPaletteStyle.collectAsStateWithLifecycle()
     val playlistUiState by playlistViewModel.uiState.collectAsStateWithLifecycle()
+    val currentYear = remember { java.util.Calendar.getInstance().get(java.util.Calendar.YEAR) }
     val snackbarHostState = remember { SnackbarHostState() }
     var playlistPickerSongs by remember { mutableStateOf<List<ExploreSong>?>(null) }
     var savePlaylistPromptTarget by remember { mutableStateOf<Pair<ExplorePlaylist, List<ExploreSong>>?>(null) }
     var savePlaylistDuplicate by remember { mutableStateOf<Triple<ExplorePlaylist, List<ExploreSong>, com.drliki.MusicLi.data.model.Playlist>?>(null) }
     var trendingInfoSong by remember { mutableStateOf<ExploreSong?>(null) }
-    var showAlbumsSheet by remember { mutableStateOf(false) }
-    var showPlaylistsSheet by remember { mutableStateOf(false) }
-    var showPopularPlaylistsSheet by remember { mutableStateOf(false) }
     val savedExploreQueue = remember(allQueues, activeQueueSummary) {
         allQueues.firstOrNull {
             it.queueId == QueueKey.explore() &&
@@ -299,13 +303,25 @@ fun ExploreScreen(
     val keyboard = LocalSoftwareKeyboardController.current
     val context = LocalContext.current
 
+    LaunchedEffect(exploreViewModel) {
+        exploreViewModel.uiMessages.collect { msg ->
+            snackbarHostState.showSnackbar(msg, duration = SnackbarDuration.Short)
+        }
+    }
+
     LaunchedEffect(uiState.feed) {
         val feed = uiState.feed
         val artworkUrls = buildList {
             feed.trendingSongs.forEach { (it.artworkUrl ?: it.thumbnailUrl)?.let(::add) }
             feed.topAlbums.forEach { it.artworkUrl?.let(::add) }
             feed.featuredPlaylists.forEach { it.artworkUrl?.let(::add) }
+            feed.popularPlaylists.forEach { it.artworkUrl?.let(::add) }
             feed.topArtists.forEach { it.artworkUrl?.let(::add) }
+            feed.dynamicShelves.forEach { s ->
+                s.songs.firstOrNull()?.artworkUrl?.let(::add)
+                s.albums.firstOrNull()?.artworkUrl?.let(::add)
+                s.playlists.firstOrNull()?.artworkUrl?.let(::add)
+            }
         }
         if (artworkUrls.isNotEmpty()) {
             prefetchExploreCardColors(context, artworkUrls)
@@ -372,20 +388,30 @@ fun ExploreScreen(
         { queue, startSong, queueName, descriptor ->
             scope.launch {
                 val kbps = exploreViewModel.currentPreferredBitrateKbps()
+                // Resolve tapped song first for instant playback (4-E / B8)
                 val resolvedStart = exploreViewModel.resolvePlayableSong(startSong)
-                val resolvedQueue = exploreViewModel.resolvePlayableQueue(queue)
-                val playerSongs = (if (resolvedQueue.isNotEmpty()) resolvedQueue else listOf(resolvedStart))
-                    .filter { it.selectStreamUrl(kbps) != null }
-                    .map { it.toPlayerSong(kbps) }
-                val startPlayerSong = playerSongs.firstOrNull { it.id == "saavn_${resolvedStart.id}" }
-                    ?: resolvedStart.toPlayerSong(kbps)
-                if (startPlayerSong.contentUriString.isNotBlank()) {
-                    playerViewModel.showAndPlaySong(
-                        song = startPlayerSong,
-                        contextSongs = if (playerSongs.isNotEmpty()) playerSongs else listOf(startPlayerSong),
-                        queueName = queueName,
-                        queueDescriptor = descriptor,
-                    )
+                val startPlayerSong = resolvedStart.toPlayerSong(kbps)
+                if (startPlayerSong.contentUriString.isBlank()) return@launch
+                playerViewModel.showAndPlaySong(
+                    song = startPlayerSong,
+                    contextSongs = listOf(startPlayerSong),
+                    queueName = queueName,
+                    queueDescriptor = descriptor,
+                )
+                if (queue.size > 1) {
+                    val resolvedQueue = exploreViewModel.resolvePlayableQueue(queue)
+                    val playerSongs = resolvedQueue
+                        .filter { it.selectStreamUrl(kbps) != null }
+                        .map { it.toPlayerSong(kbps) }
+                    if (playerSongs.size > 1) {
+                        val activeStart = playerSongs.firstOrNull { it.id == startPlayerSong.id } ?: startPlayerSong
+                        playerViewModel.showAndPlaySong(
+                            song = activeStart,
+                            contextSongs = playerSongs,
+                            queueName = queueName,
+                            queueDescriptor = descriptor,
+                        )
+                    }
                 }
             }
         }
@@ -522,8 +548,8 @@ fun ExploreScreen(
             }
         }
 
-    val performSaveExplorePlaylist: (ExplorePlaylist, List<ExploreSong>, String, String?) -> Unit =
-        { playlist, songs, targetName, existingIdToUpdate ->
+    val performSaveExplorePlaylist: (ExplorePlaylist, List<ExploreSong>, String, String?, Boolean) -> Unit =
+        { playlist, songs, targetName, existingIdToUpdate, mergeWithExisting ->
             scope.launch {
                 val kbps = exploreViewModel.currentPreferredBitrateKbps()
                 val resolved = exploreViewModel.resolvePlayableQueue(songs)
@@ -533,6 +559,7 @@ fun ExploreScreen(
                     artworkUrl = playlist.artworkUrl,
                     songsToSnapshot = resolved,
                     existingPlaylistIdToUpdate = existingIdToUpdate,
+                    mergeWithExisting = mergeWithExisting,
                     onSaved = { savedId, savedName ->
                         scope.launch {
                             val messageRes = if (existingIdToUpdate != null) {
@@ -564,7 +591,7 @@ fun ExploreScreen(
             if (existing != null) {
                 savePlaylistDuplicate = Triple(playlist.copy(title = desiredName), songs, existing)
             } else {
-                performSaveExplorePlaylist(playlist, songs, desiredName, null)
+                performSaveExplorePlaylist(playlist, songs, desiredName, null, false)
             }
         }
 
@@ -725,33 +752,34 @@ fun ExploreScreen(
                 }
             }
 
-            if (uiState.query.isBlank()) {
-                // Language / Mood animated pill buttons
-                item {
-                    val langListState = rememberLazyListState()
-                    val selectedIdx = EXPLORE_LANGUAGES.indexOfFirst { it == uiState.selectedLanguage }.coerceAtLeast(0)
-                    LaunchedEffect(uiState.selectedLanguage) {
-                        if (selectedIdx >= 0) langListState.animateScrollToItem(selectedIdx)
-                    }
-                    val motionScheme = remember { MotionScheme.expressive() }
-                    LazyRow(
-                        state = langListState,
-                        contentPadding = PaddingValues(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        items(EXPLORE_LANGUAGES, key = { it }) { language ->
-                            ExploreLanguagePill(
-                                language = language,
-                                selected = uiState.selectedLanguage == language,
-                                onClick = { exploreViewModel.selectLanguage(language) },
-                                modifier = Modifier.animateItem(
-                                    placementSpec = motionScheme.fastSpatialSpec()
-                                ),
-                            )
+            // Multi-select Language chips stay visible on Home AND during Search (1C, Q3-A)
+            item(key = "explore_language_chips") {
+                val langListState = rememberLazyListState()
+                val motionScheme = remember { MotionScheme.expressive() }
+                LazyRow(
+                    state = langListState,
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    items(EXPLORE_LANGUAGES, key = { it }) { language ->
+                        val isSelected = if (language.equals("All", ignoreCase = true)) {
+                            uiState.selectedLanguages.isEmpty()
+                        } else {
+                            language.lowercase() in uiState.selectedLanguages
                         }
+                        ExploreLanguagePill(
+                            language = language,
+                            selected = isSelected,
+                            onClick = { exploreViewModel.toggleLanguage(language) },
+                            modifier = Modifier.animateItem(
+                                placementSpec = motionScheme.fastSpatialSpec()
+                            ),
+                        )
                     }
                 }
+            }
 
+            if (uiState.query.isBlank()) {
                 // Vertical Recent searches
                 if (uiState.recentSearches.isNotEmpty()) {
                     item {
@@ -790,25 +818,31 @@ fun ExploreScreen(
                                 artworkUrl = s.artworkUrl ?: s.thumbnailUrl,
                                 badge = when {
                                     s.explicitContent -> "E"
-                                    s.year >= 2026 -> "NEW"
+                                    s.year >= currentYear -> "NEW"
                                     else -> null
                                 },
                                 isCurrent = isCurrent,
                                 isPlaying = isCurrent && isPlayerPlaying,
                                 isDownloaded = downloadedIds.contains(s.id),
                                 isDownloading = isDownloading,
-                                downloadProgress = dl?.progress?.let { it / 100f },
+                                downloadProgress = dl?.progress,
                             )
                         }
                         item(key = "explore_trending_header") {
                             ExploreShelfHeader(
                                 title = "Trending Songs",
                                 subtitle = "Hot tracks playing now",
-                                action = ExploreHeaderAction.ShuffleAll {
-                                    val shuffled = feed.trendingSongs.shuffled()
-                                    shuffled.firstOrNull()?.let { first ->
-                                        streamSongs(shuffled, first, "Explore: Trending")
-                                    }
+                                action = ExploreHeaderAction.SeeAll {
+                                    exploreViewModel.openSeeAll(
+                                        ExploreSeeAllState(
+                                            title = "Trending Songs",
+                                            subtitle = uiState.selectedLanguage,
+                                            kind = ExploreSeeAllKind.SONGS,
+                                            paginationQuery = if (uiState.selectedLanguages.isEmpty()) "trending hits" else "${uiState.selectedLanguages.first()} hits",
+                                            songs = feed.trendingSongs,
+                                            isRanked = true,
+                                        )
+                                    )
                                 },
                             )
                         }
@@ -840,7 +874,7 @@ fun ExploreScreen(
                                 title = album.title,
                                 subtitle = album.artist,
                                 artworkUrl = album.artworkUrl,
-                                badge = album.year.takeIf { it >= 2026 }?.let { "NEW" },
+                                badge = album.year.takeIf { it >= currentYear }?.let { "NEW" },
                                 isCurrent = isCurrent,
                                 isPlaying = isCurrent && isPlayerPlaying,
                             )
@@ -849,7 +883,17 @@ fun ExploreScreen(
                             ExploreShelfHeader(
                                 title = "Top Albums",
                                 subtitle = "Popular albums & EPs",
-                                action = ExploreHeaderAction.SeeAll { showAlbumsSheet = true },
+                                action = ExploreHeaderAction.SeeAll {
+                                    exploreViewModel.openSeeAll(
+                                        ExploreSeeAllState(
+                                            title = "Top Albums",
+                                            subtitle = uiState.selectedLanguage,
+                                            kind = ExploreSeeAllKind.ALBUMS,
+                                            paginationQuery = if (uiState.selectedLanguages.isEmpty()) "top albums" else "${uiState.selectedLanguages.first()} album",
+                                            albums = feed.topAlbums,
+                                        )
+                                    )
+                                },
                             )
                         }
                         item(key = "explore_albums_rail") {
@@ -879,7 +923,17 @@ fun ExploreScreen(
                             ExploreShelfHeader(
                                 title = "Featured Playlists",
                                 subtitle = "Curated mixes & charts",
-                                action = ExploreHeaderAction.SeeAll { showPlaylistsSheet = true },
+                                action = ExploreHeaderAction.SeeAll {
+                                    exploreViewModel.openSeeAll(
+                                        ExploreSeeAllState(
+                                            title = "Featured Playlists",
+                                            subtitle = uiState.selectedLanguage,
+                                            kind = ExploreSeeAllKind.PLAYLISTS,
+                                            paginationQuery = if (uiState.selectedLanguages.isEmpty()) "top playlists" else "${uiState.selectedLanguages.first()} playlists",
+                                            playlists = feed.featuredPlaylists,
+                                        )
+                                    )
+                                },
                             )
                         }
                         item(key = "explore_playlists_rail") {
@@ -909,7 +963,17 @@ fun ExploreScreen(
                             ExploreShelfHeader(
                                 title = "Popular Playlists",
                                 subtitle = "Trending & listener favorites",
-                                action = ExploreHeaderAction.SeeAll { showPopularPlaylistsSheet = true },
+                                action = ExploreHeaderAction.SeeAll {
+                                    exploreViewModel.openSeeAll(
+                                        ExploreSeeAllState(
+                                            title = "Popular Playlists",
+                                            subtitle = uiState.selectedLanguage,
+                                            kind = ExploreSeeAllKind.PLAYLISTS,
+                                            paginationQuery = if (uiState.selectedLanguages.isEmpty()) "popular playlists" else "${uiState.selectedLanguages.first()} popular playlists",
+                                            playlists = feed.popularPlaylists,
+                                        )
+                                    )
+                                },
                             )
                         }
                         item(key = "explore_popular_playlists_rail") {
@@ -935,6 +999,17 @@ fun ExploreScreen(
                             ExploreShelfHeader(
                                 title = "Artists",
                                 subtitle = "Spotlight voices & creators",
+                                action = ExploreHeaderAction.SeeAll {
+                                    exploreViewModel.openSeeAll(
+                                        ExploreSeeAllState(
+                                            title = "Artists",
+                                            subtitle = uiState.selectedLanguage,
+                                            kind = ExploreSeeAllKind.ARTISTS,
+                                            paginationQuery = if (uiState.selectedLanguages.isEmpty()) "popular artists" else "${uiState.selectedLanguages.first()} singers",
+                                            artists = feed.topArtists,
+                                        )
+                                    )
+                                },
                             )
                         }
                         item(key = "explore_artists_rail") {
@@ -947,11 +1022,124 @@ fun ExploreScreen(
                         }
                     }
 
-                    if (feed.trendingSongs.isEmpty() &&
-                        feed.topAlbums.isEmpty() &&
-                        feed.featuredPlaylists.isEmpty() &&
-                        feed.topArtists.isEmpty()
-                    ) {
+                    // 4-C: Mornye-style colored Moods & Vibes grid
+                    if (feed.moods.isNotEmpty()) {
+                        item(key = "explore_moods_header") {
+                            ExploreShelfHeader(
+                                title = stringResource(R.string.explore_moods_title),
+                                subtitle = stringResource(R.string.explore_moods_subtitle),
+                            )
+                        }
+                        item(key = "explore_moods_grid") {
+                            ExploreMoodsGrid(
+                                moods = feed.moods,
+                                onMoodClick = { mood ->
+                                    exploreViewModel.openSeeAll(
+                                        ExploreSeeAllState(
+                                            title = mood.title,
+                                            subtitle = mood.subtitle,
+                                            kind = ExploreSeeAllKind.MOOD,
+                                            paginationQuery = mood.query,
+                                        )
+                                    )
+                                },
+                            )
+                        }
+                    }
+
+                    // 4-B: Dynamic JioSaavn launch modules (deduplicated against core shelves)
+                    feed.dynamicShelves.forEach { shelf ->
+                        item(key = "dyn_hdr_${shelf.id}") {
+                            ExploreShelfHeader(
+                                title = shelf.title,
+                                subtitle = shelf.subtitle,
+                                action = when {
+                                    shelf.playlists.isNotEmpty() -> ExploreHeaderAction.SeeAll {
+                                        exploreViewModel.openSeeAll(
+                                            ExploreSeeAllState(
+                                                title = shelf.title,
+                                                subtitle = shelf.subtitle,
+                                                kind = ExploreSeeAllKind.PLAYLISTS,
+                                                paginationQuery = shelf.title,
+                                                playlists = shelf.playlists,
+                                            )
+                                        )
+                                    }
+                                    shelf.albums.isNotEmpty() -> ExploreHeaderAction.SeeAll {
+                                        exploreViewModel.openSeeAll(
+                                            ExploreSeeAllState(
+                                                title = shelf.title,
+                                                subtitle = shelf.subtitle,
+                                                kind = ExploreSeeAllKind.ALBUMS,
+                                                paginationQuery = shelf.title,
+                                                albums = shelf.albums,
+                                            )
+                                        )
+                                    }
+                                    shelf.songs.isNotEmpty() -> ExploreHeaderAction.SeeAll {
+                                        exploreViewModel.openSeeAll(
+                                            ExploreSeeAllState(
+                                                title = shelf.title,
+                                                subtitle = shelf.subtitle,
+                                                kind = ExploreSeeAllKind.SONGS,
+                                                paginationQuery = shelf.title,
+                                                songs = shelf.songs,
+                                            )
+                                        )
+                                    }
+                                    else -> null
+                                },
+                            )
+                        }
+                        if (shelf.songs.isNotEmpty()) {
+                            item(key = "dyn_songs_${shelf.id}") {
+                                ExplorePickRail(
+                                    items = shelf.songs.map { s ->
+                                        ExploreCardItem(
+                                            key = "${shelf.id}_${s.id}",
+                                            title = s.title,
+                                            subtitle = s.artist,
+                                            artworkUrl = s.artworkUrl ?: s.thumbnailUrl,
+                                        )
+                                    },
+                                    onItemClick = { idx ->
+                                        shelf.songs.getOrNull(idx)?.let { streamSongs(shelf.songs, it, shelf.title) }
+                                    },
+                                    onItemDownloadClick = { idx ->
+                                        shelf.songs.getOrNull(idx)?.let { exploreViewModel.downloadSong(it) }
+                                    },
+                                    onItemMoreClick = { idx -> trendingInfoSong = shelf.songs.getOrNull(idx) },
+                                )
+                            }
+                        } else if (shelf.albums.isNotEmpty()) {
+                            item(key = "dyn_albums_${shelf.id}") {
+                                ExploreVinylMixRail(
+                                    items = shelf.albums.map { a ->
+                                        ExploreCardItem(a.id, a.title, a.artist, a.artworkUrl, badge = a.year.takeIf { it >= currentYear }?.let { "NEW" })
+                                    },
+                                    onItemClick = { idx -> shelf.albums.getOrNull(idx)?.let(exploreViewModel::openAlbum) },
+                                )
+                            }
+                        } else if (shelf.playlists.isNotEmpty()) {
+                            item(key = "dyn_pl_${shelf.id}") {
+                                ExploreTintedTileRail(
+                                    items = shelf.playlists.map { p ->
+                                        ExploreCardItem(p.id, p.title, p.subtitle, p.artworkUrl, badge = "MIX")
+                                    },
+                                    onItemClick = { idx -> shelf.playlists.getOrNull(idx)?.let(exploreViewModel::openPlaylist) },
+                                )
+                            }
+                        } else if (shelf.artists.isNotEmpty()) {
+                            item(key = "dyn_art_${shelf.id}") {
+                                ExploreArtistCircleRail(
+                                    items = shelf.artists.map { a -> ExploreCardItem(a.id, a.name, "", a.artworkUrl) },
+                                    onItemClick = { idx -> shelf.artists.getOrNull(idx)?.let(exploreViewModel::openArtist) },
+                                )
+                            }
+                        }
+                    }
+
+                    if (!feed.hasAnyContent) {
                         item {
                             ExploreErrorCard(
                                 message = "No tracks returned from Explore catalog.",
@@ -1017,11 +1205,16 @@ fun ExploreScreen(
                             ExploreShelfHeader(
                                 title = "Songs",
                                 subtitle = "${res.songs.size} matches",
-                                action = ExploreHeaderAction.ShuffleAll {
-                                    val shuffled = res.songs.shuffled()
-                                    shuffled.firstOrNull()?.let { first ->
-                                        streamSongs(shuffled, first, "Explore: ${uiState.query}")
-                                    }
+                                action = ExploreHeaderAction.SeeAll {
+                                    exploreViewModel.openSeeAll(
+                                        ExploreSeeAllState(
+                                            title = "Songs",
+                                            subtitle = uiState.query,
+                                            kind = ExploreSeeAllKind.SONGS,
+                                            paginationQuery = uiState.query,
+                                            songs = res.songs,
+                                        )
+                                    )
                                 },
                             )
                         }
@@ -1060,7 +1253,7 @@ fun ExploreScreen(
                                 title = album.title,
                                 subtitle = album.artist,
                                 artworkUrl = album.artworkUrl,
-                                badge = album.year.takeIf { it >= 2026 }?.let { "NEW" },
+                                badge = album.year.takeIf { it >= currentYear }?.let { "NEW" },
                                 isCurrent = isCurrent,
                                 isPlaying = isCurrent && isPlayerPlaying,
                             )
@@ -1069,6 +1262,17 @@ fun ExploreScreen(
                             ExploreShelfHeader(
                                 title = "Albums",
                                 subtitle = "${res.albums.size} albums",
+                                action = ExploreHeaderAction.SeeAll {
+                                    exploreViewModel.openSeeAll(
+                                        ExploreSeeAllState(
+                                            title = "Albums",
+                                            subtitle = uiState.query,
+                                            kind = ExploreSeeAllKind.ALBUMS,
+                                            paginationQuery = uiState.query,
+                                            albums = res.albums,
+                                        )
+                                    )
+                                },
                             )
                         }
                         item(key = "search_albums_rail") {
@@ -1098,6 +1302,17 @@ fun ExploreScreen(
                             ExploreShelfHeader(
                                 title = "Playlists",
                                 subtitle = "${res.playlists.size} curated mixes",
+                                action = ExploreHeaderAction.SeeAll {
+                                    exploreViewModel.openSeeAll(
+                                        ExploreSeeAllState(
+                                            title = "Playlists",
+                                            subtitle = uiState.query,
+                                            kind = ExploreSeeAllKind.PLAYLISTS,
+                                            paginationQuery = uiState.query,
+                                            playlists = res.playlists,
+                                        )
+                                    )
+                                },
                             )
                         }
                         item(key = "search_playlists_rail") {
@@ -1123,6 +1338,17 @@ fun ExploreScreen(
                             ExploreShelfHeader(
                                 title = "Artists",
                                 subtitle = "Voices & creators",
+                                action = ExploreHeaderAction.SeeAll {
+                                    exploreViewModel.openSeeAll(
+                                        ExploreSeeAllState(
+                                            title = "Artists",
+                                            subtitle = uiState.query,
+                                            kind = ExploreSeeAllKind.ARTISTS,
+                                            paginationQuery = uiState.query,
+                                            artists = res.artists,
+                                        )
+                                    )
+                                },
                             )
                         }
                         item(key = "search_artists_rail") {
@@ -1200,14 +1426,25 @@ fun ExploreScreen(
                 onStartRadioSong = startRadioForSong,
                 onOpenArtistExplore = openArtistFromExplore,
                 onOpenAlbumExplore = openAlbumFromExplore,
+                onRetryDetail = exploreViewModel::retryDetail,
                 onClose = exploreViewModel::dismissDetail,
             )
         }
     }
 
     trendingInfoSong?.let { song ->
+        val isFav = favoriteSongIds.contains("saavn_${song.id}")
         ExploreSongInfoSheet(
             song = song,
+            preferredBitrateKbps = optionsState.streamQualityKbps,
+            isFavorite = isFav,
+            onToggleFavorite = {
+                scope.launch {
+                    val resolved = exploreViewModel.resolvePlayableSong(song)
+                        .toPlayerSong(optionsState.streamQualityKbps)
+                    playerViewModel.toggleFavoriteExploreSong(resolved)
+                }
+            },
             onDismiss = { trendingInfoSong = null },
             onPlayClick = { streamSongs(uiState.feed.trendingSongs, song, "Explore: Trending") },
             onDownloadClick = { exploreViewModel.downloadSong(song) },
@@ -1217,66 +1454,6 @@ fun ExploreScreen(
             onStartRadioClick = { startRadioForSong(song) },
             onOpenArtistExplore = { artistName -> openArtistFromExplore(song, artistName) },
             onOpenAlbumExplore = { openAlbumFromExplore(song) },
-        )
-    }
-
-    if (showAlbumsSheet && uiState.feed.topAlbums.isNotEmpty()) {
-        val items = uiState.feed.topAlbums.map { album ->
-            ExploreCardItem(
-                key = album.id,
-                title = album.title,
-                subtitle = album.artist,
-                artworkUrl = album.artworkUrl,
-            )
-        }
-        ExploreListSheet(
-            title = "Top Albums",
-            items = items,
-            onItemClick = { index ->
-                showAlbumsSheet = false
-                uiState.feed.topAlbums.getOrNull(index)?.let(exploreViewModel::openAlbum)
-            },
-            onDismiss = { showAlbumsSheet = false },
-        )
-    }
-
-    if (showPlaylistsSheet && uiState.feed.featuredPlaylists.isNotEmpty()) {
-        val items = uiState.feed.featuredPlaylists.map { pl ->
-            ExploreCardItem(
-                key = pl.id,
-                title = pl.title,
-                subtitle = pl.subtitle,
-                artworkUrl = pl.artworkUrl,
-            )
-        }
-        ExploreListSheet(
-            title = "Featured Playlists",
-            items = items,
-            onItemClick = { index ->
-                showPlaylistsSheet = false
-                uiState.feed.featuredPlaylists.getOrNull(index)?.let(exploreViewModel::openPlaylist)
-            },
-            onDismiss = { showPlaylistsSheet = false },
-        )
-    }
-
-    if (showPopularPlaylistsSheet && uiState.feed.popularPlaylists.isNotEmpty()) {
-        val items = uiState.feed.popularPlaylists.map { pl ->
-            ExploreCardItem(
-                key = pl.id,
-                title = pl.title,
-                subtitle = pl.subtitle,
-                artworkUrl = pl.artworkUrl,
-            )
-        }
-        ExploreListSheet(
-            title = "Popular Playlists",
-            items = items,
-            onItemClick = { index ->
-                showPopularPlaylistsSheet = false
-                uiState.feed.popularPlaylists.getOrNull(index)?.let(exploreViewModel::openPlaylist)
-            },
-            onDismiss = { showPopularPlaylistsSheet = false },
         )
     }
 
@@ -1331,49 +1508,118 @@ fun ExploreScreen(
             onDismissRequest = { savePlaylistDuplicate = null },
             title = { Text(stringResource(R.string.explore_save_playlist_duplicate_title)) },
             text = {
-                Text(stringResource(R.string.explore_save_playlist_duplicate_message, existingPlaylist.name))
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(stringResource(R.string.explore_save_playlist_duplicate_message, existingPlaylist.name))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        TextButton(
+                            onClick = {
+                                savePlaylistDuplicate = null
+                                performSaveExplorePlaylist(playlist, songs, existingPlaylist.name, existingPlaylist.id, true)
+                            },
+                        ) {
+                            Text(stringResource(R.string.explore_save_playlist_merge))
+                        }
+                        TextButton(
+                            onClick = {
+                                savePlaylistDuplicate = null
+                                performSaveExplorePlaylist(playlist, songs, "${playlist.title} (Copy)", null, false)
+                            },
+                        ) {
+                            Text(stringResource(R.string.explore_save_playlist_create_copy))
+                        }
+                    }
+                }
             },
             confirmButton = {
                 Button(
                     onClick = {
                         savePlaylistDuplicate = null
-                        performSaveExplorePlaylist(playlist, songs, existingPlaylist.name, existingPlaylist.id)
+                        performSaveExplorePlaylist(playlist, songs, existingPlaylist.name, existingPlaylist.id, false)
                     }
                 ) {
                     Text(stringResource(R.string.explore_save_playlist_update))
                 }
             },
             dismissButton = {
-                TextButton(
-                    onClick = {
-                        savePlaylistDuplicate = null
-                        performSaveExplorePlaylist(playlist, songs, "${playlist.title} (Copy)", null)
-                    }
-                ) {
-                    Text(stringResource(R.string.explore_save_playlist_create_copy))
+                TextButton(onClick = { savePlaylistDuplicate = null }) {
+                    Text(stringResource(android.R.string.cancel))
                 }
             },
         )
     }
 
     playlistPickerSongs?.let { songs ->
-        var resolvedPlayerSongs by remember(songs) {
-            mutableStateOf(songs.map { it.toPlayerSong(320) }.toImmutableList())
+        var resolvedPlayerSongs by remember(songs, optionsState.streamQualityKbps) {
+            mutableStateOf(songs.map { it.toPlayerSong(optionsState.streamQualityKbps) })
         }
-        LaunchedEffect(songs) {
-            val kbps = exploreViewModel.currentPreferredBitrateKbps()
+        LaunchedEffect(songs, optionsState.streamQualityKbps) {
+            val kbps = optionsState.streamQualityKbps
             val resolved = exploreViewModel.resolvePlayableQueue(songs)
             if (resolved.isNotEmpty()) {
-                resolvedPlayerSongs = resolved.map { it.toPlayerSong(kbps) }.toImmutableList()
+                resolvedPlayerSongs = resolved.map { it.toPlayerSong(kbps) }
             }
         }
-        PlaylistBottomSheet(
-            playlistUiState = playlistUiState,
+        ExplorePlaylistPocketSheet(
+            playlists = playlistUiState.playlists,
             songs = resolvedPlayerSongs,
+            onAddSongsToPlaylist = { playlistId, songsToAdd ->
+                playlistViewModel.addSongsToPlaylist(
+                    playlistId = playlistId,
+                    songIdsToAdd = songsToAdd.map { it.id },
+                    songsToSnapshot = songsToAdd,
+                )
+            },
+            onRemoveSongsFromPlaylist = { playlistId, songIds ->
+                playlistViewModel.removeSongsFromPlaylist(playlistId, songIds)
+            },
+            onCreateExplorePlaylist = { name, songsToAdd ->
+                playlistViewModel.createPlaylist(
+                    name = name,
+                    songIds = songsToAdd.map { it.id },
+                    source = "EXPLORE",
+                    songsToSnapshot = songsToAdd,
+                )
+            },
             onDismiss = { playlistPickerSongs = null },
-            bottomBarHeight = navBarBottom,
-            playerViewModel = playerViewModel,
-            playlistViewModel = playlistViewModel,
+        )
+    }
+
+    // 2A: Full-screen Mornye-style FeedWall + FeedMosaic See All destination
+    seeAllState?.let { pageState ->
+        ExploreSeeAllScreen(
+            state = pageState,
+            downloads = downloads,
+            downloadedIds = downloadedIds,
+            currentPlayingSaavnId = currentPlayingSaavnId,
+            activeQueueId = activeQueueId,
+            isPlayerPlaying = isPlayerPlaying,
+            onBack = exploreViewModel::dismissSeeAll,
+            onLoadMore = exploreViewModel::loadMoreSeeAll,
+            onSongClick = { songList, song ->
+                streamSongs(songList, song, pageState.title)
+            },
+            onSongDownload = { song -> exploreViewModel.downloadSong(song) },
+            onSongAddToPlaylist = openPlaylistPickerForSong,
+            onShuffleAllSongs = { songs ->
+                val shuffled = songs.shuffled()
+                shuffled.firstOrNull()?.let { streamSongs(shuffled, it, pageState.title) }
+            },
+            onDownloadAllSongs = { songs -> exploreViewModel.downloadCollection(pageState.title, songs) },
+            onAlbumClick = { album ->
+                exploreViewModel.dismissSeeAll()
+                exploreViewModel.openAlbum(album)
+            },
+            onPlaylistClick = { playlist ->
+                exploreViewModel.dismissSeeAll()
+                exploreViewModel.openPlaylist(playlist)
+            },
+            onArtistClick = { artist ->
+                exploreViewModel.dismissSeeAll()
+                exploreViewModel.openArtist(artist)
+            },
         )
     }
     SnackbarHost(
@@ -1522,8 +1768,77 @@ private fun ExploreRecentSearchesSection(
 
 /** Shared Queue-style two-tab Options/Info bottom sheet for Explore streaming tracks. */
 @Composable
+private fun ExploreMoodsGrid(
+    moods: List<ExploreMoodItem>,
+    onMoodClick: (ExploreMoodItem) -> Unit,
+) {
+    val palette = listOf(
+        MaterialTheme.colorScheme.primaryContainer to MaterialTheme.colorScheme.onPrimaryContainer,
+        MaterialTheme.colorScheme.secondaryContainer to MaterialTheme.colorScheme.onSecondaryContainer,
+        MaterialTheme.colorScheme.tertiaryContainer to MaterialTheme.colorScheme.onTertiaryContainer,
+        MaterialTheme.colorScheme.surfaceContainerHighest to MaterialTheme.colorScheme.onSurface,
+    )
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        moods.take(8).chunked(2).forEachIndexed { rowIdx, rowItems ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                rowItems.forEachIndexed { colIdx, mood ->
+                    val (bg, fg) = palette[(rowIdx * 2 + colIdx) % palette.size]
+                    Surface(
+                        onClick = { onMoodClick(mood) },
+                        shape = RoundedCornerShape(18.dp),
+                        color = bg,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(64.dp),
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.Center,
+                        ) {
+                            Text(
+                                text = mood.title,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = fg,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (mood.subtitle.isNotBlank()) {
+                                Text(
+                                    text = mood.subtitle,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = fg.copy(alpha = 0.78f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                }
+                if (rowItems.size == 1) {
+                    Spacer(modifier = Modifier.weight(1f))
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun ExploreSongInfoSheet(
     song: ExploreSong,
+    preferredBitrateKbps: Int = 320,
+    isFavorite: Boolean = false,
+    onToggleFavorite: () -> Unit = {},
     onDismiss: () -> Unit,
     onPlayClick: () -> Unit,
     onDownloadClick: () -> Unit,
@@ -1534,11 +1849,11 @@ private fun ExploreSongInfoSheet(
     onOpenArtistExplore: ((String) -> Unit)?,
     onOpenAlbumExplore: (() -> Unit)?,
 ) {
-    val playerSong = remember(song) { song.toPlayerSong(320) }
+    val playerSong = remember(song, preferredBitrateKbps) { song.toPlayerSong(preferredBitrateKbps) }
     SongInfoBottomSheet(
         song = playerSong,
-        isFavorite = false,
-        onToggleFavorite = {},
+        isFavorite = isFavorite,
+        onToggleFavorite = onToggleFavorite,
         onDismiss = onDismiss,
         onPlaySong = {
             onDismiss()
@@ -1582,136 +1897,6 @@ private fun ExploreSongInfoSheet(
         },
         explicitExploreSong = song,
     )
-}
-
-@Composable
-private fun ExploreSongSquareCard(
-    song: ExploreSong,
-    downloadItem: ExploreDownloadItem?,
-    isDownloaded: Boolean,
-    onPlayClick: () -> Unit,
-    onDownloadClick: () -> Unit,
-    onPlayNextClick: (() -> Unit)? = null,
-    onAddToQueueClick: (() -> Unit)? = null,
-    onOpenArtistExplore: ((String) -> Unit)? = null,
-    onOpenAlbumExplore: (() -> Unit)? = null,
-) {
-    var showSongInfo by remember { mutableStateOf(false) }
-    val badgeText = when {
-        song.explicitContent -> "E"
-        song.year >= 2026 -> "NEW"
-        else -> null
-    }
-
-    Card(
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-        modifier = Modifier
-            .width(160.dp)
-            .clickable(onClick = onPlayClick),
-    ) {
-        Column {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(1f)
-                    .padding(7.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant),
-            ) {
-                AsyncImage(
-                    model = song.artworkUrl ?: song.thumbnailUrl,
-                    contentDescription = song.title,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
-                if (badgeText != null) {
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = if (song.explicitContent) {
-                            MaterialTheme.colorScheme.tertiaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.primary
-                        },
-                        modifier = Modifier
-                            .align(Alignment.TopStart)
-                            .padding(6.dp),
-                    ) {
-                        Text(
-                            text = badgeText,
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = if (song.explicitContent) {
-                                MaterialTheme.colorScheme.onTertiaryContainer
-                            } else {
-                                MaterialTheme.colorScheme.onPrimary
-                            },
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                        )
-                    }
-                }
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(6.dp),
-                ) {
-                    Surface(
-                        onClick = { showSongInfo = true },
-                        shape = CircleShape,
-                        color = Color.Black.copy(alpha = 0.56f),
-                        modifier = Modifier.size(30.dp),
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Rounded.MoreVert,
-                                contentDescription = "More options",
-                                tint = Color.White,
-                                modifier = Modifier.size(16.dp),
-                            )
-                        }
-                    }
-                }
-                if (showSongInfo) {
-                    ExploreSongInfoSheet(
-                        song = song,
-                        onDismiss = { showSongInfo = false },
-                        onPlayClick = onPlayClick,
-                        onDownloadClick = onDownloadClick,
-                        onPlayNextClick = onPlayNextClick,
-                        onAddToQueueClick = onAddToQueueClick,
-                        onOpenArtistExplore = onOpenArtistExplore,
-                        onOpenAlbumExplore = onOpenAlbumExplore,
-                    )
-                }
-                ArtworkDownloadBadgeButton(
-                    downloadItem = downloadItem,
-                    isDownloaded = isDownloaded,
-                    onClick = onDownloadClick,
-                    sizeDp = 28,
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .padding(6.dp),
-                )
-            }
-            Column(modifier = Modifier.padding(start = 11.dp, end = 11.dp, top = 2.dp, bottom = 11.dp)) {
-                com.drliki.MusicLi.presentation.components.AutoScrollingText(
-                    text = song.title,
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                    role = com.drliki.MusicLi.presentation.components.ScrollingTextRole.CARD,
-                    gradientWidth = 12.dp
-                )
-                Spacer(Modifier.height(2.dp))
-                com.drliki.MusicLi.presentation.components.AutoScrollingText(
-                    text = song.artist,
-                    style = MaterialTheme.typography.bodySmall.copy(
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    ),
-                    role = com.drliki.MusicLi.presentation.components.ScrollingTextRole.CARD,
-                    gradientWidth = 12.dp
-                )
-            }
-        }
-    }
 }
 
 @Composable
@@ -1838,131 +2023,6 @@ private fun ExploreSongRowItem(
 }
 
 @Composable
-private fun ExploreCollectionSquareCard(
-    title: String,
-    subtitle: String,
-    artworkUrl: String?,
-    onClick: () -> Unit,
-    badgeText: String? = null,
-) {
-    Card(
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-        modifier = Modifier
-            .width(160.dp)
-            .clickable(onClick = onClick),
-    ) {
-        Column {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(1f)
-                    .padding(7.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant),
-            ) {
-                AsyncImage(
-                    model = artworkUrl,
-                    contentDescription = title,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
-                if (!badgeText.isNullOrBlank()) {
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = MaterialTheme.colorScheme.secondaryContainer,
-                        modifier = Modifier
-                            .align(Alignment.TopStart)
-                            .padding(6.dp),
-                    ) {
-                        Text(
-                            text = badgeText,
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                        )
-                    }
-                }
-            }
-            Column(modifier = Modifier.padding(start = 11.dp, end = 11.dp, top = 2.dp, bottom = 11.dp)) {
-                com.drliki.MusicLi.presentation.components.AutoScrollingText(
-                    text = title,
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                    role = com.drliki.MusicLi.presentation.components.ScrollingTextRole.CARD,
-                    gradientWidth = 12.dp
-                )
-                Spacer(Modifier.height(2.dp))
-                com.drliki.MusicLi.presentation.components.AutoScrollingText(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall.copy(
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    ),
-                    role = com.drliki.MusicLi.presentation.components.ScrollingTextRole.CARD,
-                    gradientWidth = 12.dp
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun ExploreArtistCircleCard(
-    artist: ExploreArtist,
-    onClick: () -> Unit,
-) {
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier
-            .width(108.dp)
-            .clip(RoundedCornerShape(18.dp))
-            .clickable(onClick = onClick)
-            .padding(6.dp),
-    ) {
-        Box(modifier = Modifier.size(96.dp)) {
-            AsyncImage(
-                model = artist.artworkUrl,
-                contentDescription = artist.name,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .clip(CircleShape)
-                    .border(
-                        width = 1.5.dp,
-                        color = MaterialTheme.colorScheme.outlineVariant,
-                        shape = CircleShape,
-                    )
-                    .background(MaterialTheme.colorScheme.surfaceVariant),
-            )
-            Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.primaryContainer,
-                tonalElevation = 2.dp,
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .size(26.dp),
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Rounded.MusicNote,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.size(14.dp),
-                    )
-                }
-            }
-        }
-        Spacer(Modifier.height(8.dp))
-        com.drliki.MusicLi.presentation.components.AutoScrollingText(
-            text = artist.name,
-            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-            role = com.drliki.MusicLi.presentation.components.ScrollingTextRole.CARD,
-            gradientWidth = 12.dp
-        )
-    }
-}
-
-@Composable
 private fun ArtworkDownloadBadgeButton(
     downloadItem: ExploreDownloadItem?,
     isDownloaded: Boolean,
@@ -2036,6 +2096,7 @@ private fun ExploreDetailSheetContent(
     onStartRadioSong: (ExploreSong) -> Unit,
     onOpenArtistExplore: (ExploreSong, String?) -> Unit,
     onOpenAlbumExplore: (ExploreSong) -> Unit,
+    onRetryDetail: () -> Unit,
     onClose: () -> Unit,
 ) {
     val config = LocalConfiguration.current
@@ -2070,7 +2131,7 @@ private fun ExploreDetailSheetContent(
                 }
             }
             is ExploreDetailState.Error -> {
-                ExploreErrorCard(message = detailState.message, onRetry = onClose)
+                ExploreErrorCard(message = detailState.message, onRetry = onRetryDetail)
             }
             is ExploreDetailState.AlbumDetail -> {
                 val album = detailState.album
@@ -2299,9 +2360,19 @@ private fun ExploreDetailSheetContent(
                 LaunchedEffect(showFilter) {
                     if (showFilter) runCatching { filterFocusRequester.requestFocus() }
                 }
+                val artistSubtitle = remember(artist.role, artist.followerCount) {
+                    val followers = artist.followerCount.takeIf { it > 0 }?.let { count ->
+                        when {
+                            count >= 1_000_000 -> String.format(Locale.US, "%.1fM followers", count / 1_000_000f)
+                            count >= 1_000 -> String.format(Locale.US, "%.1fK followers", count / 1_000f)
+                            else -> "$count followers"
+                        }
+                    }
+                    listOfNotNull(artist.role.takeIf { it.isNotBlank() }, followers).joinToString(" · ")
+                }
                 CollectionDetailHeader(
                     title = artist.name,
-                    subtitle = artist.role,
+                    subtitle = artistSubtitle,
                     artworkUrl = artist.artworkUrl,
                     isSearchActive = showFilter,
                     onPlayAll = {
@@ -2406,6 +2477,7 @@ private fun ExploreDetailSheetContent(
                         }
                     }
                     if (displayedAlbums.isNotEmpty()) {
+                        val currentYear = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
                         item { Spacer(Modifier.height(12.dp)) }
                         item { ExploreShelfHeader(title = "Albums") }
                         item {
@@ -2415,13 +2487,33 @@ private fun ExploreDetailSheetContent(
                                     title = album.title,
                                     subtitle = album.artist,
                                     artworkUrl = album.artworkUrl,
-                                    badge = album.year.takeIf { it >= 2026 }?.let { "NEW" },
+                                    badge = album.year.takeIf { it >= currentYear }?.let { "NEW" },
                                 )
                             }
                             ExploreVinylMixRail(
                                 items = albumCards,
                                 onItemClick = { index ->
                                     displayedAlbums.getOrNull(index)?.let(onOpenAlbum)
+                                },
+                            )
+                        }
+                    }
+                    if (artist.singles.isNotEmpty()) {
+                        item { Spacer(Modifier.height(12.dp)) }
+                        item { ExploreShelfHeader(title = stringResource(R.string.explore_singles_title)) }
+                        item {
+                            val singleCards = artist.singles.map { single ->
+                                ExploreCardItem(
+                                    key = "single_${single.id}",
+                                    title = single.title,
+                                    subtitle = single.artist,
+                                    artworkUrl = single.artworkUrl,
+                                )
+                            }
+                            ExploreVinylMixRail(
+                                items = singleCards,
+                                onItemClick = { index ->
+                                    artist.singles.getOrNull(index)?.let(onOpenAlbum)
                                 },
                             )
                         }

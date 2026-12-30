@@ -4490,6 +4490,11 @@ class PlayerViewModel @Inject constructor(
         }
     }
 
+    fun toggleFavoriteExploreSong(song: Song) {
+        listeningStatsTracker.recordStreamedSongSnapshot(song)
+        toggleFavoriteSpecificSong(song)
+    }
+
     fun toggleFavoriteSpecificSong(song: Song, removing: Boolean = false) {
         viewModelScope.launch {
             val favoriteSongId = resolveFavoriteSongId(song) ?: return@launch

@@ -374,6 +374,7 @@ constructor(
         val EXPLORE_PROMPT_SAVE_PLAYLIST = booleanPreferencesKey("explore_prompt_save_playlist")
         val EXPLORE_DOWNLOAD_SAF_URI = stringPreferencesKey("explore_download_saf_uri")
         val EXPLORE_RECENT_SEARCHES = stringPreferencesKey("explore_recent_searches")
+        val EXPLORE_SELECTED_LANGUAGES = stringPreferencesKey("explore_selected_languages")
         val CHROMECAST_ENABLED = booleanPreferencesKey("chromecast_enabled")
         val ANDROID_AUTO_ENABLED = booleanPreferencesKey("android_auto_enabled")
         val ANDROID_AUTO_OFFLINE_ONLY = booleanPreferencesKey("android_auto_offline_only")
@@ -1458,6 +1459,26 @@ constructor(
                 preferences.remove(PreferencesKeys.EXPLORE_RECENT_SEARCHES)
             } else {
                 preferences[PreferencesKeys.EXPLORE_RECENT_SEARCHES] = clean.joinToString("\n")
+            }
+        }
+    }
+
+    val exploreSelectedLanguagesFlow: Flow<List<String>> = dataStore.data.map { preferences ->
+        preferences[PreferencesKeys.EXPLORE_SELECTED_LANGUAGES]
+            ?.split(",")
+            ?.map { it.trim().lowercase() }
+            ?.filter { it.isNotBlank() && it != "all" }
+            ?.distinct()
+            ?: emptyList()
+    }
+
+    suspend fun setExploreSelectedLanguages(languages: List<String>) {
+        val clean = languages.map { it.trim().lowercase() }.filter { it.isNotBlank() && it != "all" }.distinct()
+        dataStore.edit { preferences ->
+            if (clean.isEmpty()) {
+                preferences.remove(PreferencesKeys.EXPLORE_SELECTED_LANGUAGES)
+            } else {
+                preferences[PreferencesKeys.EXPLORE_SELECTED_LANGUAGES] = clean.joinToString(",")
             }
         }
     }

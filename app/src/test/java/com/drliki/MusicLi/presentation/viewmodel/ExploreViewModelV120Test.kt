@@ -30,6 +30,7 @@ class ExploreViewModelV120Test {
         userPreferencesRepository: UserPreferencesRepository = mockk(relaxed = true),
     ): ExploreViewModel {
         every { userPreferencesRepository.exploreRecentSearchesFlow } returns recentSearchesFlow
+        every { userPreferencesRepository.exploreSelectedLanguagesFlow } returns flowOf(emptyList())
         every { userPreferencesRepository.exploreDownloadQualityFlow } returns flowOf(320)
         every { userPreferencesRepository.exploreStreamQualityFlow } returns flowOf(320)
         every { userPreferencesRepository.exploreDownloadSafUriFlow } returns flowOf(null)
@@ -38,8 +39,8 @@ class ExploreViewModelV120Test {
         every { userPreferencesRepository.exploreApiBaseUrlFlow } returns flowOf("https://saavn.example/api")
         every { userPreferencesRepository.exploreAllowMirrorFallbackFlow } returns flowOf(true)
 
-        coEvery { exploreRepository.getHomeFeed(any(), any()) } returns Result.success(ExploreHomeFeed())
-        coEvery { exploreRepository.searchAll(any()) } returns Result.success(
+        coEvery { exploreRepository.getHomeFeed(any<List<String>>(), any()) } returns Result.success(ExploreHomeFeed())
+        coEvery { exploreRepository.searchAll(any(), any(), any()) } returns Result.success(
             ExploreSearchResults(
                 songs = listOf(
                     ExploreSong(
@@ -109,7 +110,7 @@ class ExploreViewModelV120Test {
         assertEquals(ExploreFilterTab.ALBUMS, viewModel.uiState.value.selectedFilter)
         assertEquals(listOf("Arijit", "Lo-fi", "Shreya"), viewModel.uiState.value.recentSearches)
         assertEquals(1, viewModel.uiState.value.searchResults.songs.size)
-        coVerify(exactly = 1) { repo.searchAll("Hindi new releases") }
+        coVerify(exactly = 1) { repo.searchAll("Hindi new releases", emptyList(), 0) }
         coVerify(exactly = 0) { prefs.saveExploreRecentSearches(any()) }
     }
 }

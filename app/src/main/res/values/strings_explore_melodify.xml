@@ -29,4 +29,12 @@
     <string name="explore_radio_started">Started Radio for “%1$s”</string>
     <string name="explore_radio_empty">No similar tracks found right now</string>
     <string name="explore_auto_play_added">Queued %1$d similar tracks</string>
+    <string name="explore_save_playlist_merge">Merge</string>
+    <string name="explore_moods_title">Moods &amp; Vibes</string>
+    <string name="explore_moods_subtitle">Tap any mood to explore playlists &amp; tracks</string>
+    <string name="explore_singles_title">Singles</string>
+    <string name="explore_share">Share</string>
+    <string name="explore_lyrics_preview">Lyrics preview</string>
+    <string name="explore_retry_all_failed">Retry failed</string>
+    <string name="explore_cancel_all_active">Cancel all</string>
 </resources>

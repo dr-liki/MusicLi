@@ -18,16 +18,24 @@ import com.drliki.MusicLi.data.explore.ExploreTrackDownloader
 import com.drliki.MusicLi.data.preferences.UserPreferencesRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import javax.inject.Inject
 
 enum class ExploreFilterTab(val label: String) {
@@ -47,9 +55,34 @@ sealed interface ExploreDetailState {
     data class Error(val title: String, val message: String) : ExploreDetailState
 }
 
+enum class ExploreSeeAllKind {
+    SONGS,
+    ALBUMS,
+    PLAYLISTS,
+    ARTISTS,
+    MOOD,
+}
+
+data class ExploreSeeAllState(
+    val title: String = "",
+    val subtitle: String = "",
+    val kind: ExploreSeeAllKind = ExploreSeeAllKind.ALBUMS,
+    val paginationQuery: String = "",
+    val songs: List<ExploreSong> = emptyList(),
+    val albums: List<ExploreAlbum> = emptyList(),
+    val playlists: List<ExplorePlaylist> = emptyList(),
+    val artists: List<ExploreArtist> = emptyList(),
+    val isLoadingMore: Boolean = false,
+    val isInitialLoading: Boolean = false,
+    val hasMore: Boolean = true,
+    val nextPage: Int = 1,
+    val isRanked: Boolean = false,
+    val accentColorHex: String? = null,
+)
+
 data class ExploreUiState(
     val query: String = "",
-    val selectedLanguage: String = "All",
+    val selectedLanguages: List<String> = emptyList(),
     val selectedFilter: ExploreFilterTab = ExploreFilterTab.ALL,
     val isLoadingFeed: Boolean = true,
     val isRefreshingFeed: Boolean = false,
@@ -59,7 +92,12 @@ data class ExploreUiState(
     val searchResults: ExploreSearchResults = ExploreSearchResults(),
     val searchError: String? = null,
     val recentSearches: List<String> = emptyList(),
-)
+) {
+    val selectedLanguage: String
+        get() = if (selectedLanguages.isEmpty()) "All" else selectedLanguages.joinToString(",") {
+            it.replaceFirstChar(Char::uppercase)
+        }
+}
 
 data class ExploreDownloadsUiState(
     val active: List<ExploreDownloadItem> = emptyList(),
@@ -207,9 +245,19 @@ class ExploreViewModel @Inject constructor(
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), ExploreDownloadsUiState())
 
     private var searchJob: Job? = null
+    private var feedJob: Job? = null
     private var detailJob: Job? = null
-    private val emptyArtistIds = mutableSetOf<String>()
-    private val probedArtistIds = mutableSetOf<String>()
+    private var seeAllJob: Job? = null
+    private var lastDetailRetryAction: (() -> Unit)? = null
+
+    private val _seeAllState = MutableStateFlow<ExploreSeeAllState?>(null)
+    val seeAllState: StateFlow<ExploreSeeAllState?> = _seeAllState.asStateFlow()
+
+    private val _uiMessages = MutableSharedFlow<String>(extraBufferCapacity = 4)
+    val uiMessages: SharedFlow<String> = _uiMessages.asSharedFlow()
+
+    private val emptyArtistIds = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    private val probedArtistIds = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     private val multiArtistPattern = Regex("[,;/&]|\\b(?:feat\\.?|ft\\.?|featuring|with|vs\\.?)\\b", RegexOption.IGNORE_CASE)
 
     private fun isLikelyMultiArtistName(name: String): Boolean = multiArtistPattern.containsMatchIn(name)
@@ -226,15 +274,23 @@ class ExploreViewModel @Inject constructor(
         if (candidates.isEmpty()) return
         candidates.forEach { probedArtistIds.add(it.id) }
         viewModelScope.launch {
-            var removedAny = false
-            for (artist in candidates) {
-                val detail = exploreRepository.getArtistDetail(artist.id).getOrNull() ?: continue
-                if (detail.topSongs.isEmpty() && detail.topAlbums.isEmpty()) {
-                    emptyArtistIds.add(artist.id)
-                    removedAny = true
-                }
+            val sem = Semaphore(3)
+            val emptyFound = coroutineScope {
+                candidates.map { artist ->
+                    async {
+                        sem.withPermit {
+                            val detail = exploreRepository.getArtistDetail(artist.id).getOrNull() ?: return@withPermit false
+                            if (detail.topSongs.isEmpty() && detail.topAlbums.isEmpty() && detail.singles.isEmpty()) {
+                                emptyArtistIds.add(artist.id)
+                                true
+                            } else {
+                                false
+                            }
+                        }
+                    }
+                }.awaitAll().any { it }
             }
-            if (removedAny) {
+            if (emptyFound) {
                 _uiState.update { state ->
                     state.copy(
                         feed = state.feed.copy(topArtists = filterKnownEmptyMultiArtists(state.feed.topArtists)),
@@ -246,7 +302,11 @@ class ExploreViewModel @Inject constructor(
     }
 
     init {
-        loadFeed(language = "All")
+        viewModelScope.launch {
+            val savedLangs = userPreferencesRepository.exploreSelectedLanguagesFlow.first()
+            _uiState.update { it.copy(selectedLanguages = savedLangs) }
+            loadFeed(languages = savedLangs)
+        }
         viewModelScope.launch {
             userPreferencesRepository.exploreRecentSearchesFlow.collect { history ->
                 _uiState.update { it.copy(recentSearches = history) }
@@ -254,22 +314,43 @@ class ExploreViewModel @Inject constructor(
         }
     }
 
-    fun selectLanguage(language: String) {
-        if (_uiState.value.selectedLanguage == language) return
-        _uiState.update { it.copy(selectedLanguage = language) }
-        loadFeed(language)
+    /** Multi-select chip toggle: "All" resets; toggling last active language resets back to "All". */
+    fun toggleLanguage(language: String) {
+        val normalized = language.trim().lowercase()
+        val updated = if (normalized == "all" || normalized.isBlank()) {
+            emptyList()
+        } else {
+            val current = _uiState.value.selectedLanguages.toMutableList()
+            if (normalized in current) current.remove(normalized) else current.add(normalized)
+            current
+        }
+        if (updated == _uiState.value.selectedLanguages) return
+        _uiState.update { it.copy(selectedLanguages = updated) }
+        viewModelScope.launch {
+            userPreferencesRepository.setExploreSelectedLanguages(updated)
+        }
+        val activeQuery = _uiState.value.query.trim()
+        if (activeQuery.isNotBlank()) {
+            searchJob?.cancel()
+            searchJob = viewModelScope.launch { executeSearch(activeQuery) }
+        } else {
+            loadFeed(languages = updated)
+        }
     }
+
+    fun selectLanguage(language: String) = toggleLanguage(language)
 
     fun selectFilterTab(filter: ExploreFilterTab) {
         _uiState.update { it.copy(selectedFilter = filter) }
     }
 
-    fun loadFeed(language: String = _uiState.value.selectedLanguage, forceRefresh: Boolean = false) {
-        viewModelScope.launch {
-            val hasExistingContent = !_uiState.value.feed.let {
-                it.trendingSongs.isEmpty() && it.topAlbums.isEmpty() &&
-                    it.featuredPlaylists.isEmpty() && it.topArtists.isEmpty()
-            }
+    fun loadFeed(
+        languages: List<String> = _uiState.value.selectedLanguages,
+        forceRefresh: Boolean = false,
+    ) {
+        feedJob?.cancel()
+        feedJob = viewModelScope.launch {
+            val hasExistingContent = _uiState.value.feed.hasAnyContent
             _uiState.update {
                 if (forceRefresh && hasExistingContent) {
                     it.copy(isRefreshingFeed = true, feedError = null)
@@ -277,7 +358,7 @@ class ExploreViewModel @Inject constructor(
                     it.copy(isLoadingFeed = true, isRefreshingFeed = false, feedError = null)
                 }
             }
-            exploreRepository.getHomeFeed(language, forceRefresh)
+            exploreRepository.getHomeFeed(languages, forceRefresh)
                 .onSuccess { feed ->
                     val filteredFeed = feed.copy(topArtists = filterKnownEmptyMultiArtists(feed.topArtists))
                     _uiState.update {
@@ -316,7 +397,7 @@ class ExploreViewModel @Inject constructor(
                 _uiState.update { it.copy(isRefreshingFeed = false) }
             }
         } else {
-            loadFeed(language = _uiState.value.selectedLanguage, forceRefresh = true)
+            loadFeed(languages = _uiState.value.selectedLanguages, forceRefresh = true)
         }
     }
 
@@ -386,7 +467,7 @@ class ExploreViewModel @Inject constructor(
 
     private suspend fun executeSearch(query: String) {
         _uiState.update { it.copy(isSearching = true, searchError = null) }
-        exploreRepository.searchAll(query)
+        exploreRepository.searchAll(query, languages = _uiState.value.selectedLanguages)
             .onSuccess { results ->
                 val filteredResults = results.copy(artists = filterKnownEmptyMultiArtists(results.artists))
                 _uiState.update { it.copy(isSearching = false, searchResults = filteredResults, searchError = null) }
@@ -399,7 +480,108 @@ class ExploreViewModel @Inject constructor(
             }
     }
 
+    fun openSeeAll(state: ExploreSeeAllState) {
+        seeAllJob?.cancel()
+        _seeAllState.value = state
+        if (state.kind == ExploreSeeAllKind.MOOD && state.songs.isEmpty() && state.playlists.isEmpty()) {
+            seeAllJob = viewModelScope.launch {
+                _seeAllState.update { it?.copy(isInitialLoading = true) }
+                exploreRepository.searchAll(state.paginationQuery, _uiState.value.selectedLanguages, page = 0)
+                    .onSuccess { res ->
+                        _seeAllState.update {
+                            it?.copy(
+                                isInitialLoading = false,
+                                songs = res.songs,
+                                albums = res.albums,
+                                playlists = res.playlists,
+                                artists = filterKnownEmptyMultiArtists(res.artists),
+                                hasMore = res.songs.isNotEmpty() || res.playlists.isNotEmpty(),
+                                nextPage = 1,
+                            )
+                        }
+                    }
+                    .onFailure {
+                        _seeAllState.update { it?.copy(isInitialLoading = false, hasMore = false) }
+                    }
+            }
+        }
+    }
+
+    fun loadMoreSeeAll() {
+        val current = _seeAllState.value ?: return
+        if (current.isLoadingMore || !current.hasMore || current.paginationQuery.isBlank()) return
+        seeAllJob?.cancel()
+        _seeAllState.update { it?.copy(isLoadingMore = true) }
+        val page = current.nextPage
+        val langs = _uiState.value.selectedLanguages
+        seeAllJob = viewModelScope.launch {
+            when (current.kind) {
+                ExploreSeeAllKind.SONGS -> {
+                    val more = exploreRepository.loadMoreShelfSongs(current.paginationQuery, langs, page).getOrDefault(emptyList())
+                    _seeAllState.update { state ->
+                        if (state == null) null else {
+                            val merged = (state.songs + more).distinctBy { it.id }
+                            state.copy(songs = merged, isLoadingMore = false, hasMore = more.isNotEmpty() && merged.size > state.songs.size, nextPage = page + 1)
+                        }
+                    }
+                }
+                ExploreSeeAllKind.ALBUMS -> {
+                    val more = exploreRepository.loadMoreShelfAlbums(current.paginationQuery, langs, page).getOrDefault(emptyList())
+                    _seeAllState.update { state ->
+                        if (state == null) null else {
+                            val merged = (state.albums + more).distinctBy { it.id }
+                            state.copy(albums = merged, isLoadingMore = false, hasMore = more.isNotEmpty() && merged.size > state.albums.size, nextPage = page + 1)
+                        }
+                    }
+                }
+                ExploreSeeAllKind.PLAYLISTS -> {
+                    val more = exploreRepository.loadMoreShelfPlaylists(current.paginationQuery, langs, page).getOrDefault(emptyList())
+                    _seeAllState.update { state ->
+                        if (state == null) null else {
+                            val merged = (state.playlists + more).distinctBy { it.id }
+                            state.copy(playlists = merged, isLoadingMore = false, hasMore = more.isNotEmpty() && merged.size > state.playlists.size, nextPage = page + 1)
+                        }
+                    }
+                }
+                ExploreSeeAllKind.ARTISTS -> {
+                    val more = filterKnownEmptyMultiArtists(
+                        exploreRepository.loadMoreShelfArtists(current.paginationQuery, langs, page).getOrDefault(emptyList())
+                    )
+                    _seeAllState.update { state ->
+                        if (state == null) null else {
+                            val merged = (state.artists + more).distinctBy { it.id }
+                            state.copy(artists = merged, isLoadingMore = false, hasMore = more.isNotEmpty() && merged.size > state.artists.size, nextPage = page + 1)
+                        }
+                    }
+                }
+                ExploreSeeAllKind.MOOD -> {
+                    val more = exploreRepository.searchAll(current.paginationQuery, langs, page).getOrNull()
+                    _seeAllState.update { state ->
+                        if (state == null) null else {
+                            val newSongs = more?.songs.orEmpty()
+                            val newPl = more?.playlists.orEmpty()
+                            val mergedSongs = (state.songs + newSongs).distinctBy { it.id }
+                            val mergedPl = (state.playlists + newPl).distinctBy { it.id }
+                            val grew = mergedSongs.size > state.songs.size || mergedPl.size > state.playlists.size
+                            state.copy(songs = mergedSongs, playlists = mergedPl, isLoadingMore = false, hasMore = grew, nextPage = page + 1)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fun dismissSeeAll() {
+        seeAllJob?.cancel()
+        _seeAllState.value = null
+    }
+
+    fun retryDetail() {
+        lastDetailRetryAction?.invoke()
+    }
+
     fun openAlbum(album: ExploreAlbum) {
+        lastDetailRetryAction = { openAlbum(album) }
         detailJob?.cancel()
         _detailState.value = ExploreDetailState.Loading(album.title)
         detailJob = viewModelScope.launch {
@@ -412,6 +594,7 @@ class ExploreViewModel @Inject constructor(
     }
 
     fun openPlaylist(playlist: ExplorePlaylist) {
+        lastDetailRetryAction = { openPlaylist(playlist) }
         detailJob?.cancel()
         _detailState.value = ExploreDetailState.Loading(playlist.title)
         detailJob = viewModelScope.launch {
@@ -424,12 +607,13 @@ class ExploreViewModel @Inject constructor(
     }
 
     fun openArtist(artist: ExploreArtist) {
+        lastDetailRetryAction = { openArtist(artist) }
         detailJob?.cancel()
         _detailState.value = ExploreDetailState.Loading(artist.name)
         detailJob = viewModelScope.launch {
             exploreRepository.getArtistDetail(artist.id)
                 .onSuccess { detail ->
-                    if (detail.topSongs.isEmpty() && detail.topAlbums.isEmpty() && isLikelyMultiArtistName(detail.name)) {
+                    if (detail.topSongs.isEmpty() && detail.topAlbums.isEmpty() && detail.singles.isEmpty() && isLikelyMultiArtistName(detail.name)) {
                         emptyArtistIds.add(artist.id)
                         _uiState.update { state ->
                             state.copy(
@@ -491,9 +675,11 @@ class ExploreViewModel @Inject constructor(
 
     fun downloadSongBySaavnId(saavnId: String) {
         viewModelScope.launch {
-            exploreRepository.resolveSong(saavnId, includeLyrics = true).onSuccess { song ->
-                downloader.enqueueSongDownload(song)
-            }
+            exploreRepository.resolveSong(saavnId, includeLyrics = true)
+                .onSuccess { song -> downloader.enqueueSongDownload(song) }
+                .onFailure { err ->
+                    _uiMessages.tryEmit(err.message?.takeIf { it.isNotBlank() } ?: "Failed to resolve track for download")
+                }
         }
     }
 
@@ -506,21 +692,37 @@ class ExploreViewModel @Inject constructor(
     fun removeDownload(downloadId: String) = downloader.removeDownloadEntry(downloadId)
     fun clearCompletedDownloads() = downloader.clearCompleted()
 
+    fun retryAllFailedDownloads() {
+        downloadsUiState.value.failed.forEach { downloader.retryDownload(it.downloadId) }
+    }
+
+    fun cancelAllActiveDownloads() {
+        downloadsUiState.value.active.forEach { downloader.cancelDownload(it.downloadId) }
+    }
+
+    suspend fun fetchLyricsPreview(songId: String): String? =
+        exploreRepository.resolveSong(songId, includeLyrics = true).getOrNull()?.lyricsText
+
     suspend fun resolvePlayableSong(song: ExploreSong): ExploreSong {
         if (song.streamUrlsByQuality.isNotEmpty()) return song
         return exploreRepository.resolveSong(song.id, includeLyrics = true).getOrElse { song }
     }
 
     suspend fun resolvePlayableQueue(songs: List<ExploreSong>): List<ExploreSong> {
-        val resolved = mutableListOf<ExploreSong>()
-        for (song in songs) {
-            if (song.streamUrlsByQuality.isNotEmpty()) {
-                resolved.add(song)
-            } else {
-                exploreRepository.resolveSong(song.id, includeLyrics = true).getOrNull()?.let { resolved.add(it) }
-            }
+        val sem = Semaphore(6)
+        return coroutineScope {
+            songs.map { song ->
+                async {
+                    if (song.streamUrlsByQuality.isNotEmpty()) {
+                        song
+                    } else {
+                        sem.withPermit {
+                            exploreRepository.resolveSong(song.id, includeLyrics = true).getOrNull()
+                        }
+                    }
+                }
+            }.awaitAll().filterNotNull()
         }
-        return resolved
     }
 
     suspend fun currentPreferredBitrateKbps(): Int = userPreferencesRepository.exploreStreamQualityFlow.first()

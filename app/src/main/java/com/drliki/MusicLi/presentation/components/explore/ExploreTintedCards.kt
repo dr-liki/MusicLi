@@ -205,7 +205,7 @@ private fun rememberPlayingShape(
 }
 
 @Composable
-private fun NowPlayingBadge(
+internal fun NowPlayingBadge(
     colors: ExploreCardColors,
     isPlaying: Boolean,
     modifier: Modifier = Modifier,

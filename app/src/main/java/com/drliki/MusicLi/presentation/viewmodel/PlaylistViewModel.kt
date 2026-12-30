@@ -516,6 +516,7 @@ class PlaylistViewModel @Inject constructor(
         artworkUrl: String?,
         songsToSnapshot: List<Song>,
         existingPlaylistIdToUpdate: String? = null,
+        mergeWithExisting: Boolean = false,
         onSaved: (playlistId: String, title: String) -> Unit = { _, _ -> },
     ) {
         val trimmedName = name.trim().ifBlank { "Explore Playlist" }
@@ -532,9 +533,14 @@ class PlaylistViewModel @Inject constructor(
                 val existing = playlistPreferencesRepository.getPlaylistsOnce()
                     .firstOrNull { it.id == existingPlaylistIdToUpdate && !it.isSmartPlaylist }
                 if (existing != null) {
+                    val resolvedIds = if (mergeWithExisting) {
+                        (existing.songIds + uniqueIds).distinct()
+                    } else {
+                        uniqueIds
+                    }
                     val updated = existing.copy(
                         name = trimmedName,
-                        songIds = uniqueIds,
+                        songIds = resolvedIds,
                         coverImageUri = savedCoverPath ?: existing.coverImageUri,
                         lastModified = System.currentTimeMillis(),
                     )
@@ -551,6 +557,21 @@ class PlaylistViewModel @Inject constructor(
             )
             _playlistCreationEvent.emit(true)
             onSaved(created.id, created.name)
+        }
+    }
+
+    fun removeSongsFromPlaylist(playlistId: String, songIdsToRemove: List<String>) {
+        if (isFolderPlaylistId(playlistId) || songIdsToRemove.isEmpty()) return
+        viewModelScope.launch {
+            if (playlistPreferencesRepository.getPlaylistsOnce().any { it.id == playlistId && it.isSmartPlaylist }) {
+                return@launch
+            }
+            songIdsToRemove.forEach { songId ->
+                playlistPreferencesRepository.removeSongFromPlaylist(playlistId, songId)
+            }
+            if (_uiState.value.currentPlaylistDetails?.id == playlistId) {
+                loadPlaylistDetails(playlistId)
+            }
         }
     }
 

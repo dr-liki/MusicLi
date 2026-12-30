@@ -231,6 +231,7 @@ class ArtistDetailViewModel @Inject constructor(
                 val internalPath = artistImageRepository.setCustomArtistImage(context, artistId, sourceUri)
                 if (!internalPath.isNullOrBlank()) {
                     val oldEffectiveUrl = _uiState.value.effectiveImageUrl
+                    evictArtistCoilCache(internalPath, oldEffectiveUrl)
 
                     if (!oldEffectiveUrl.isNullOrBlank() && oldEffectiveUrl != internalPath) {
                         themeStateHolder.forceRegenerateColorScheme(oldEffectiveUrl)
@@ -355,6 +356,7 @@ class ArtistDetailViewModel @Inject constructor(
             val internalPath = artistImageRepository.setCustomArtistImageFromUrls(context, artistId, urls)
             if (!internalPath.isNullOrBlank()) {
                 val oldEffectiveUrl = _uiState.value.effectiveImageUrl
+                evictArtistCoilCache(internalPath, oldEffectiveUrl)
                 if (!oldEffectiveUrl.isNullOrBlank() && oldEffectiveUrl != internalPath) {
                     themeStateHolder.forceRegenerateColorScheme(oldEffectiveUrl)
                 }
@@ -379,6 +381,20 @@ class ArtistDetailViewModel @Inject constructor(
                     )
                 }
                 onComplete(false)
+            }
+        }
+    }
+
+    @OptIn(coil.annotation.ExperimentalCoilApi::class)
+    private fun evictArtistCoilCache(vararg urls: String?) {
+        runCatching {
+            val loader = coil.Coil.imageLoader(context)
+            urls.filterNotNull().filter { it.isNotBlank() }.forEach { raw ->
+                val clean = raw.substringBefore('?')
+                loader.memoryCache?.remove(coil.memory.MemoryCache.Key(raw))
+                loader.memoryCache?.remove(coil.memory.MemoryCache.Key(clean))
+                loader.diskCache?.remove(raw)
+                loader.diskCache?.remove(clean)
             }
         }
     }

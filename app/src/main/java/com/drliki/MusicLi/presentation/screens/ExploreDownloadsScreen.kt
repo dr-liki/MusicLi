@@ -254,12 +254,21 @@ fun ExploreDownloadsScreen(
 
             if (state.active.isNotEmpty()) {
                 item {
-                    Text(
-                        text = "Active (${state.active.size})",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = "Active (${state.active.size})",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        TextButton(onClick = viewModel::cancelAllActiveDownloads) {
+                            Text(stringResource(R.string.explore_cancel_all_active))
+                        }
+                    }
                 }
                 items(state.active, key = { it.downloadId }) { item ->
                     ExploreDownloadRowCard(
@@ -271,12 +280,21 @@ fun ExploreDownloadsScreen(
 
             if (state.failed.isNotEmpty()) {
                 item {
-                    Text(
-                        text = "Failed (${state.failed.size})",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.error,
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = "Failed (${state.failed.size})",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                        TextButton(onClick = viewModel::retryAllFailedDownloads) {
+                            Text(stringResource(R.string.explore_retry_all_failed))
+                        }
+                    }
                 }
                 items(state.failed, key = { it.downloadId }) { item ->
                     ExploreDownloadRowCard(
@@ -615,11 +633,13 @@ fun ExploreDownloadsScreen(
                 viewModel.setApiBaseUrl(draftUrl)
                 showApiUrlDialog = false
             },
-            dismissText = "Reset",
-            onDismiss = {
+            neutralText = "Reset",
+            onNeutral = {
                 viewModel.setApiBaseUrl(null)
                 showApiUrlDialog = false
-            }
+            },
+            dismissText = stringResource(android.R.string.cancel),
+            onDismiss = { showApiUrlDialog = false },
         ) {
             OutlinedTextField(
                 value = draftUrl,

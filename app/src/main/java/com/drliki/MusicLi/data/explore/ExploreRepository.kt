@@ -14,6 +14,7 @@ import javax.inject.Singleton
 class ExploreRepository @Inject constructor(
     private val api: JioSaavnApiClient,
     private val userPreferencesRepository: UserPreferencesRepository,
+    private val cacheStore: ExploreCacheStore? = null,
 ) {
     private val feedCache = ConcurrentHashMap<String, ExploreHomeFeed>()
     private val feedPageOffsets = ConcurrentHashMap<String, Int>()
@@ -25,6 +26,11 @@ class ExploreRepository @Inject constructor(
     fun clearFeedCache() {
         feedCache.clear()
         feedPageOffsets.clear()
+    }
+
+    suspend fun clearAllCaches() {
+        clearFeedCache()
+        cacheStore?.clear()
     }
 
     suspend fun testApiConnection(): ExploreConnectionTestResult = api.testConnection(baseUrl())
@@ -39,11 +45,29 @@ class ExploreRepository @Inject constructor(
         return userPreferencesRepository.exploreApiBaseUrlFlow.first()
     }
 
-    suspend fun getHomeFeed(language: String = "All", forceRefresh: Boolean = false): Result<ExploreHomeFeed> =
+    suspend fun getHomeFeed(language: String = "All", forceRefresh: Boolean = false): Result<ExploreHomeFeed> {
+        val parsed = language.split(",").map { it.trim().lowercase() }.filter { it.isNotBlank() && it != "all" }.distinct()
+        return getHomeFeed(languages = parsed, forceRefresh = forceRefresh)
+    }
+
+    suspend fun getHomeFeed(languages: List<String>, forceRefresh: Boolean = false): Result<ExploreHomeFeed> =
         runCatching {
-            val langKey = language.lowercase().trim()
+            val cleanLangs = languages.map { it.trim().lowercase() }.filter { it.isNotBlank() && it != "all" }.distinct()
+            val isAllLanguages = cleanLangs.isEmpty()
+            val effectiveLangs = if (isAllLanguages) DEFAULT_EXPLORE_ALL_LANGUAGES else cleanLangs
+            val primaryLang = effectiveLangs.first()
+            val launchLangCookie = effectiveLangs.joinToString(",")
+            val langKey = if (isAllLanguages) "all" else cleanLangs.sorted().joinToString(",")
+
             if (!forceRefresh) {
                 feedCache[langKey]?.let { return@runCatching it }
+                cacheStore?.read(langKey)?.let { envelope ->
+                    val cached = envelope.feed
+                    if (cached != null && cacheStore.isFresh(envelope)) {
+                        feedCache[langKey] = cached
+                        return@runCatching cached
+                    }
+                }
             }
             val nextPage = if (forceRefresh) {
                 feedPageOffsets.compute(langKey) { _, prev -> ((prev ?: 0) + 1) % 5 } ?: 0
@@ -51,66 +75,120 @@ class ExploreRepository @Inject constructor(
                 feedPageOffsets[langKey] ?: 0
             }
             val url = baseUrl()
-            val isAllLanguages = langKey == "all" || langKey.isEmpty()
-            val langQuery = if (isAllLanguages) "trending" else "$language hits"
-            val albumQuery = if (isAllLanguages) "top albums" else "$language album"
-            val playlistQuery = if (isAllLanguages) "top charts" else "$language hits"
-            val artistQuery = when (langKey) {
+            val primaryDisplay = primaryLang.replaceFirstChar { it.uppercase() }
+            val langQuery = if (isAllLanguages) "$primaryDisplay hits" else "$primaryDisplay hits"
+            val albumQuery = if (isAllLanguages) "$primaryDisplay new albums" else "$primaryDisplay album"
+            val playlistQuery = if (isAllLanguages) "$primaryDisplay playlists" else "$primaryDisplay playlists"
+            val artistQuery = when (primaryLang) {
                 "english" -> listOf("The Weeknd", "Taylor Swift", "Coldplay", "Ed Sheeran", "Imagine Dragons")[nextPage % 5]
                 "kannada" -> listOf("Sanjith Hegde", "Vijay Prakash", "Sonu Nigam", "Raghu Dixit", "Armaan Malik")[nextPage % 5]
                 "tamil" -> listOf("Anirudh Ravichander", "A.R. Rahman", "Yuvan Shankar Raja", "Sid Sriram", "Harris Jayaraj")[nextPage % 5]
                 "telugu" -> listOf("Devi Sri Prasad", "Thaman S", "Sid Sriram", "Anirudh Ravichander", "M.M. Keeravani")[nextPage % 5]
                 "punjabi" -> listOf("Diljit Dosanjh", "AP Dhillon", "Karan Aujla", "Sidhu Moose Wala", "Shubh")[nextPage % 5]
+                "malayalam" -> listOf("Sushin Shyam", "Hesham Abdul Wahab", "Gopi Sundar", "Vineeth Sreenivasan", "Shaan Rahman")[nextPage % 5]
+                "marathi" -> listOf("Ajay-Atul", "Shreya Ghoshal", "Avdhoot Gupte", "Aarya Ambekar", "Swapnil Bandodkar")[nextPage % 5]
+                "bengali" -> listOf("Arijit Singh", "Anupam Roy", "Shreya Ghoshal", "Atif Aslam", "Fossils")[nextPage % 5]
+                "gujarati" -> listOf("Sachin-Jigar", "Darshan Raval", "Jigardan Gadhavi", "Kinjal Dave", "Aditya Gadhvi")[nextPage % 5]
                 "hindi" -> listOf("Arijit Singh", "Pritam", "Shreya Ghoshal", "A.R. Rahman", "Atif Aslam")[nextPage % 5]
-                else -> listOf("Arijit Singh", "The Weeknd", "Pritam", "Taylor Swift", "A.R. Rahman")[nextPage % 5]
+                else -> listOf("A.R. Rahman", "Anirudh Ravichander", "Arijit Singh", "Devi Sri Prasad", "Diljit Dosanjh")[nextPage % 5]
+            }
+
+            fun matchesSelectedLanguage(itemLang: String?): Boolean {
+                if (isAllLanguages) return true
+                val normalized = itemLang?.trim()?.lowercase()?.takeIf { it.isNotBlank() } ?: return false
+                return cleanLangs.any { sel -> normalized.contains(sel) }
+            }
+
+            fun <T> applyStrictLanguageFilter(
+                items: List<T>,
+                langOf: (T) -> String?,
+                minPreferred: Int = 6,
+            ): List<T> {
+                if (isAllLanguages || items.isEmpty()) return items
+                val strict = items.filter { matchesSelectedLanguage(langOf(it)) }
+                return if (strict.size >= minPreferred || strict.size == items.size) {
+                    strict
+                } else {
+                    (strict + items.filterNot { matchesSelectedLanguage(langOf(it)) }).distinct()
+                }
             }
 
             suspend fun fetchFeedPage(page: Int): ExploreHomeFeed = coroutineScope {
                 val useNativeLaunch = isNativeSaavnApiUrl(url)
                 if (useNativeLaunch) {
-                    val launchLangCookie = if (isAllLanguages) "english,hindi" else langKey
                     val launchDeferred = async { runCatching { api.getLaunchData(url, launchLangCookie) } }
                     val newReleasesDeferred = async {
                         runCatching { api.getNewReleases(url, launchLangCookie, page = page, limit = 24) }
                     }
                     val trendingSongsDeferred = async {
                         runCatching {
-                            if (isAllLanguages) {
-                                val engDeferred = async { runCatching { api.getTrendingSongs(url, "english", "english hits", page, 12) } }
-                                val hinDeferred = async { runCatching { api.getTrendingSongs(url, "hindi", "hindi hits", page, 12) } }
-                                val eng = engDeferred.await().getOrNull()?.data?.results.orEmpty()
-                                val hin = hinDeferred.await().getOrNull()?.data?.results.orEmpty()
-                                val mixed = interleave(eng, hin).take(20)
-                                if (mixed.isNotEmpty()) {
-                                    SaavnSongSearchResponse(success = true, data = SaavnSongSearchResponse.Data(total = mixed.size, results = mixed))
-                                } else {
-                                    api.searchSongs(url, langQuery, page, 20)
+                            val perLang = (20 / effectiveLangs.size.coerceAtLeast(1)).coerceIn(4, 15)
+                            val langJobs = effectiveLangs.take(4).map { lang ->
+                                async {
+                                    runCatching {
+                                        api.getTrendingSongs(url, lang, "$lang hits", page, perLang, languageCookie = launchLangCookie)
+                                            .data?.results.orEmpty()
+                                    }.getOrDefault(emptyList())
                                 }
+                            }
+                            val buckets = langJobs.map { it.await() }
+                            val mixed = roundRobinMerge(buckets).take(24)
+                            if (mixed.isNotEmpty()) {
+                                SaavnSongSearchResponse(success = true, data = SaavnSongSearchResponse.Data(total = mixed.size, results = mixed))
                             } else {
-                                api.getTrendingSongs(url, langKey, langQuery, page, 20)
+                                api.searchSongs(url, langQuery, page, 20, languageCookie = launchLangCookie)
                             }
                         }
                     }
-                    val artistSearchDeferred = async { runCatching { api.searchArtists(url, artistQuery, page, 12) } }
+                    val artistSearchDeferred = async {
+                        runCatching { api.searchArtists(url, artistQuery, page, 12, languageCookie = launchLangCookie) }
+                    }
+                    val popularPlaylistQuery = if (isAllLanguages) {
+                        "$primaryDisplay popular playlists"
+                    } else {
+                        "${cleanLangs.joinToString(" ")} popular playlists"
+                    }
+                    val popularSearchDeferred = async {
+                        runCatching {
+                            api.searchPlaylists(url, popularPlaylistQuery, page, 20, languageCookie = launchLangCookie)
+                                .data?.results.orEmpty()
+                        }.getOrDefault(emptyList())
+                    }
+                    val trendingPlaylistsDeferred = async {
+                        runCatching {
+                            if (effectiveLangs.size == 1) {
+                                api.getTrendingPlaylists(url, primaryLang, playlistQuery, page, 20, languageCookie = launchLangCookie)
+                                    .data?.results.orEmpty()
+                            } else {
+                                val jobs = effectiveLangs.take(3).map { lang ->
+                                    async {
+                                        runCatching {
+                                            api.getTrendingPlaylists(url, lang, "$lang playlists", page, 10, languageCookie = launchLangCookie)
+                                                .data?.results.orEmpty()
+                                        }.getOrDefault(emptyList())
+                                    }
+                                }
+                                roundRobinMerge(jobs.map { it.await() })
+                            }
+                        }.getOrDefault(emptyList())
+                    }
 
                     val launchResult = launchDeferred.await()
                     val newReleasesResult = newReleasesDeferred.await()
                     val trendingResult = trendingSongsDeferred.await()
                     val artistSearchResult = artistSearchDeferred.await()
+                    val popularSearchRaw = popularSearchDeferred.await()
+                    val trendingPlaylistsRaw = trendingPlaylistsDeferred.await()
 
                     val launch = launchResult.getOrNull() ?: SaavnLaunchData()
                     val releases = newReleasesResult.getOrNull() ?: SaavnNewReleasesResult()
 
                     val trendingRaw = trendingResult.getOrNull()?.data?.results.orEmpty()
-                    val hydratedEnglishChartSongs = if (langKey == "english" || trendingRaw.size < 6) {
-                        val chartTarget = if (langKey == "english") {
-                            launch.charts.firstOrNull {
-                                val title = decodeSaavnHtml(it.name).lowercase()
-                                title.contains("english") || title.contains("international")
-                            } ?: launch.charts.firstOrNull()
-                        } else {
-                            launch.charts.firstOrNull()
-                        }
+                    val hydratedChartSongs = if (trendingRaw.size < 6 || (effectiveLangs.size == 1 && primaryLang == "english")) {
+                        val chartTarget = launch.charts.firstOrNull { chart ->
+                            matchesSelectedLanguage(chart.language) ||
+                                decodeSaavnHtml(chart.name).lowercase().contains(primaryLang)
+                        } ?: launch.charts.firstOrNull()
                         chartTarget?.id?.let { plId ->
                             runCatching { api.getPlaylistById(url, plId, 0, 20).data?.songs.orEmpty() }
                                 .getOrDefault(emptyList())
@@ -119,16 +197,15 @@ class ExploreRepository @Inject constructor(
                         emptyList()
                     }
 
-                    val songPool = if (langKey == "english") {
-                        hydratedEnglishChartSongs + trendingRaw + launch.trendingSongs + releases.songs
+                    val songPool = if (effectiveLangs.size == 1 && primaryLang == "english") {
+                        hydratedChartSongs + trendingRaw + launch.trendingSongs + releases.songs
                     } else {
-                        trendingRaw + launch.trendingSongs + releases.songs + hydratedEnglishChartSongs
+                        trendingRaw + launch.trendingSongs + releases.songs + hydratedChartSongs
                     }
-
-                    val combinedSongs = songPool
-                        .distinctBy { it.id }
-                        .take(20)
-                        .mapNotNull { it.toExploreSong() }
+                    val combinedSongs = applyStrictLanguageFilter(
+                        songPool.distinctBy { it.id }.mapNotNull { it.toExploreSong() },
+                        langOf = { it.language },
+                    ).take(24)
 
                     val rawAlbums = (
                         if (page > 0 && releases.albums.isNotEmpty()) {
@@ -137,42 +214,85 @@ class ExploreRepository @Inject constructor(
                             launch.newAlbums + releases.albums
                         }
                         ).distinctBy { it.id }
+                    val albumFallback = if (rawAlbums.isEmpty()) {
+                        runCatching {
+                            api.getTrendingAlbums(url, primaryLang, albumQuery, page, 18, languageCookie = launchLangCookie)
+                                .data?.results.orEmpty()
+                        }.getOrDefault(emptyList())
+                    } else {
+                        rawAlbums
+                    }
                     val combinedAlbums = rotateList(
-                        rawAlbums.ifEmpty {
-                            runCatching { api.getTrendingAlbums(url, if (isAllLanguages) "english" else langKey, albumQuery, page, 15).data?.results.orEmpty() }.getOrDefault(emptyList())
-                        },
+                        applyStrictLanguageFilter(
+                            albumFallback.mapNotNull { it.toExploreAlbum() },
+                            langOf = { it.language },
+                        ),
                         page = page,
-                        limit = 15,
-                    ).mapNotNull { it.toExploreAlbum() }
+                        limit = 18,
+                    )
 
-                    val rawPlaylists = (launch.charts + launch.topPlaylists).distinctBy { it.id }
-                    val popularPlaylistQuery = if (isAllLanguages) "popular playlists" else "$language popular playlists"
-                    val featuredRaw = rotateList(
-                        rawPlaylists.ifEmpty {
-                            runCatching { api.getTrendingPlaylists(url, if (isAllLanguages) "english" else langKey, playlistQuery, page, 15).data?.results.orEmpty() }.getOrDefault(emptyList())
-                        },
+                    val allPlaylistDtos = (launch.charts + launch.topPlaylists + trendingPlaylistsRaw).distinctBy { it.id }
+                    val featuredPool = applyStrictLanguageFilter(
+                        allPlaylistDtos.mapNotNull { it.toExplorePlaylist() },
+                        langOf = { it.language },
+                    )
+                    val featuredRaw = rotateList(featuredPool, page = page, limit = 18)
+
+                    val popularCandidatesRaw = (
+                        allPlaylistDtos.drop(10) + popularSearchRaw
+                        ).distinctBy { it.id }.mapNotNull { it.toExplorePlaylist() }
+                    val popularFiltered = rotateList(
+                        applyStrictLanguageFilter(
+                            popularCandidatesRaw,
+                            langOf = { it.language },
+                        ),
                         page = page,
-                        limit = 15,
-                    ).mapNotNull { it.toExplorePlaylist() }
-                    val popularCandidates = (
-                        rawPlaylists.drop(12) +
-                            runCatching { api.searchPlaylists(url, popularPlaylistQuery, page, 15).data?.results.orEmpty() }
-                                .getOrDefault(emptyList())
-                        ).mapNotNull { it.toExplorePlaylist() }
+                        limit = 24,
+                    )
                     val (combinedPlaylists, combinedPopularPlaylists) = splitFeaturedAndPopularPlaylists(
                         featured = featuredRaw,
-                        candidates = popularCandidates,
-                        limit = 15,
+                        candidates = popularFiltered,
+                        limit = 18,
                     )
 
                     val searchedArtists = artistSearchResult.getOrNull()?.data?.results.orEmpty()
-                    val rawArtists = if (langKey == "all" || langKey == "hindi" || langKey.isEmpty()) {
+                    val rawArtists = if (isAllLanguages || primaryLang == "hindi") {
                         (launch.artistRecos + searchedArtists).distinctBy { it.id }
                     } else {
                         (searchedArtists + launch.artistRecos).distinctBy { it.id }
                     }
-                    val combinedArtists = rotateList(rawArtists, page = page, limit = 12)
+                    val combinedArtists = rotateList(rawArtists, page = page, limit = 15)
                         .mapNotNull { it.toExploreArtist() }
+
+                    val coreSongIds = combinedSongs.mapTo(HashSet()) { it.id }
+                    val coreAlbumIds = combinedAlbums.mapTo(HashSet()) { it.id }
+                    val corePlaylistIds = (combinedPlaylists + combinedPopularPlaylists).mapTo(HashSet()) { it.id }
+                    val dynamicShelves = launch.extraModules.mapNotNull { mod ->
+                        val modSongs = mod.songs.mapNotNull { it.toExploreSong() }.filterNot { it.id in coreSongIds }
+                        val modAlbums = mod.albums.mapNotNull { it.toExploreAlbum() }.filterNot { it.id in coreAlbumIds }
+                        val modPlaylists = mod.playlists.mapNotNull { it.toExplorePlaylist() }.filterNot { it.id in corePlaylistIds }
+                        val modArtists = mod.artists.mapNotNull { it.toExploreArtist() }
+                        val shelf = ExploreDynamicShelf(
+                            id = mod.id,
+                            title = decodeSaavnHtml(mod.title),
+                            subtitle = decodeSaavnHtml(mod.subtitle),
+                            songs = modSongs,
+                            albums = modAlbums,
+                            playlists = modPlaylists,
+                            artists = modArtists,
+                        )
+                        shelf.takeUnless { it.isEmpty }
+                    }.take(5)
+
+                    val moods = launch.moods.map { dto ->
+                        ExploreMoodItem(
+                            id = dto.id,
+                            title = decodeSaavnHtml(dto.title),
+                            query = decodeSaavnHtml(dto.title),
+                            subtitle = decodeSaavnHtml(dto.subtitle),
+                            artworkUrl = dto.artworkUrl,
+                        )
+                    }.ifEmpty { defaultExploreMoods(primaryDisplay) }
 
                     val resultFeed = ExploreHomeFeed(
                         trendingSongs = combinedSongs,
@@ -180,8 +300,10 @@ class ExploreRepository @Inject constructor(
                         featuredPlaylists = combinedPlaylists,
                         popularPlaylists = combinedPopularPlaylists,
                         topArtists = combinedArtists,
+                        dynamicShelves = dynamicShelves,
+                        moods = moods,
                     )
-                    if (combinedSongs.isEmpty() && combinedAlbums.isEmpty() && combinedPlaylists.isEmpty() && combinedArtists.isEmpty()) {
+                    if (!resultFeed.hasAnyContent) {
                         val failure = listOfNotNull(
                             launchResult.exceptionOrNull(),
                             trendingResult.exceptionOrNull(),
@@ -193,27 +315,39 @@ class ExploreRepository @Inject constructor(
                     return@coroutineScope resultFeed
                 }
 
-                val songsDeferred = async { runCatching { api.searchSongs(url, langQuery, page, 20) } }
-                val albumsDeferred = async { runCatching { api.searchAlbums(url, albumQuery, page, 15) } }
-                val playlistsDeferred = async { runCatching { api.searchPlaylists(url, playlistQuery, page, 15) } }
-                val artistsDeferred = async { runCatching { api.searchArtists(url, artistQuery, page, 12) } }
+                val popularPlaylistQuery = if (isAllLanguages) "$primaryDisplay popular playlists" else "${cleanLangs.joinToString(" ")} popular playlists"
+                val songsDeferred = async { runCatching { api.searchSongs(url, langQuery, page, 20, languageCookie = launchLangCookie) } }
+                val albumsDeferred = async { runCatching { api.searchAlbums(url, albumQuery, page, 18, languageCookie = launchLangCookie) } }
+                val playlistsDeferred = async { runCatching { api.searchPlaylists(url, playlistQuery, page, 18, languageCookie = launchLangCookie) } }
+                val popularDeferred = async { runCatching { api.searchPlaylists(url, popularPlaylistQuery, page, 18, languageCookie = launchLangCookie) } }
+                val artistsDeferred = async { runCatching { api.searchArtists(url, artistQuery, page, 15, languageCookie = launchLangCookie) } }
 
-                val popularPlaylistQuery = if (isAllLanguages) "popular playlists" else "$language popular playlists"
-                val popularDeferred = async { runCatching { api.searchPlaylists(url, popularPlaylistQuery, page, 15) } }
                 val songsResult = songsDeferred.await()
                 val albumsResult = albumsDeferred.await()
                 val playlistsResult = playlistsDeferred.await()
                 val popularResult = popularDeferred.await()
                 val artistsResult = artistsDeferred.await()
 
-                val songs = songsResult.getOrNull()?.data?.results.orEmpty().mapNotNull { it.toExploreSong() }
-                val albums = albumsResult.getOrNull()?.data?.results.orEmpty().mapNotNull { it.toExploreAlbum() }
-                val featuredCandidates = playlistsResult.getOrNull()?.data?.results.orEmpty().mapNotNull { it.toExplorePlaylist() }
-                val popularCandidates = popularResult.getOrNull()?.data?.results.orEmpty().mapNotNull { it.toExplorePlaylist() }
+                val songs = applyStrictLanguageFilter(
+                    songsResult.getOrNull()?.data?.results.orEmpty().mapNotNull { it.toExploreSong() },
+                    langOf = { it.language },
+                )
+                val albums = applyStrictLanguageFilter(
+                    albumsResult.getOrNull()?.data?.results.orEmpty().mapNotNull { it.toExploreAlbum() },
+                    langOf = { it.language },
+                )
+                val featuredCandidates = applyStrictLanguageFilter(
+                    playlistsResult.getOrNull()?.data?.results.orEmpty().mapNotNull { it.toExplorePlaylist() },
+                    langOf = { it.language },
+                )
+                val popularCandidates = applyStrictLanguageFilter(
+                    popularResult.getOrNull()?.data?.results.orEmpty().mapNotNull { it.toExplorePlaylist() },
+                    langOf = { it.language },
+                )
                 val (playlists, popularPlaylists) = splitFeaturedAndPopularPlaylists(
                     featured = featuredCandidates,
                     candidates = popularCandidates,
-                    limit = 15,
+                    limit = 18,
                 )
                 val artists = artistsResult.getOrNull()?.data?.results.orEmpty().mapNotNull { it.toExploreArtist() }
 
@@ -223,12 +357,14 @@ class ExploreRepository @Inject constructor(
                     featuredPlaylists = playlists,
                     popularPlaylists = popularPlaylists,
                     topArtists = artists,
+                    moods = defaultExploreMoods(primaryDisplay),
                 )
-                if (songs.isEmpty() && albums.isEmpty() && playlists.isEmpty() && artists.isEmpty()) {
+                if (!resultFeed.hasAnyContent) {
                     val failure = listOfNotNull(
                         songsResult.exceptionOrNull(),
                         albumsResult.exceptionOrNull(),
                         playlistsResult.exceptionOrNull(),
+                        popularResult.exceptionOrNull(),
                         artistsResult.exceptionOrNull(),
                     ).firstOrNull()
                     if (failure != null) throw failure
@@ -236,36 +372,43 @@ class ExploreRepository @Inject constructor(
                 resultFeed
             }
 
-            var feed = fetchFeedPage(nextPage)
-            if (nextPage > 0 &&
-                feed.trendingSongs.isEmpty() &&
-                feed.topAlbums.isEmpty() &&
-                feed.featuredPlaylists.isEmpty() &&
-                feed.topArtists.isEmpty()
-            ) {
+            var feed = try {
+                fetchFeedPage(nextPage)
+            } catch (err: Exception) {
+                val stale = cacheStore?.read(langKey)?.feed
+                if (stale != null && stale.hasAnyContent) {
+                    feedCache[langKey] = stale
+                    return@runCatching stale
+                }
+                throw err
+            }
+            if (nextPage > 0 && !feed.hasAnyContent) {
                 feedPageOffsets[langKey] = 0
                 feed = fetchFeedPage(0)
             }
-            if (feed.trendingSongs.isNotEmpty() ||
-                feed.topAlbums.isNotEmpty() ||
-                feed.featuredPlaylists.isNotEmpty() ||
-                feed.topArtists.isNotEmpty()
-            ) {
+            if (feed.hasAnyContent) {
                 feedCache[langKey] = feed
+                cacheStore?.write(langKey, feed)
             }
             feed
         }
 
-    suspend fun searchAll(query: String): Result<ExploreSearchResults> = runCatching {
+    suspend fun searchAll(
+        query: String,
+        languages: List<String> = emptyList(),
+        page: Int = 0,
+    ): Result<ExploreSearchResults> = runCatching {
         val url = baseUrl()
         val trimmed = query.trim()
         if (trimmed.isBlank()) return@runCatching ExploreSearchResults()
+        val cleanLangs = languages.map { it.trim().lowercase() }.filter { it.isNotBlank() && it != "all" }.distinct()
+        val langCookie = if (cleanLangs.isEmpty()) EXPLORE_ALL_LANGUAGES_COOKIE else cleanLangs.joinToString(",")
 
         coroutineScope {
-            val songsDeferred = async { runCatching { api.searchSongs(url, trimmed, 0, 30) } }
-            val albumsDeferred = async { runCatching { api.searchAlbums(url, trimmed, 0, 15) } }
-            val artistsDeferred = async { runCatching { api.searchArtists(url, trimmed, 0, 12) } }
-            val playlistsDeferred = async { runCatching { api.searchPlaylists(url, trimmed, 0, 15) } }
+            val songsDeferred = async { runCatching { api.searchSongs(url, trimmed, page, 30, languageCookie = langCookie) } }
+            val albumsDeferred = async { runCatching { api.searchAlbums(url, trimmed, page, 18, languageCookie = langCookie) } }
+            val artistsDeferred = async { runCatching { api.searchArtists(url, trimmed, page, 15, languageCookie = langCookie) } }
+            val playlistsDeferred = async { runCatching { api.searchPlaylists(url, trimmed, page, 18, languageCookie = langCookie) } }
 
             val songsResult = songsDeferred.await()
             val albumsResult = albumsDeferred.await()
@@ -294,6 +437,46 @@ class ExploreRepository @Inject constructor(
                 playlists = playlists,
             )
         }
+    }
+
+    suspend fun loadMoreShelfSongs(query: String, languages: List<String>, page: Int): Result<List<ExploreSong>> = runCatching {
+        val cookie = languages.filter { it.isNotBlank() && it != "all" }.joinToString(",").ifBlank { EXPLORE_ALL_LANGUAGES_COOKIE }
+        api.searchSongs(baseUrl(), query, page, 24, languageCookie = cookie).data?.results.orEmpty().mapNotNull { it.toExploreSong() }
+    }
+
+    suspend fun loadMoreShelfAlbums(query: String, languages: List<String>, page: Int): Result<List<ExploreAlbum>> = runCatching {
+        val cookie = languages.filter { it.isNotBlank() && it != "all" }.joinToString(",").ifBlank { EXPLORE_ALL_LANGUAGES_COOKIE }
+        api.searchAlbums(baseUrl(), query, page, 18, languageCookie = cookie).data?.results.orEmpty().mapNotNull { it.toExploreAlbum() }
+    }
+
+    suspend fun loadMoreShelfPlaylists(query: String, languages: List<String>, page: Int): Result<List<ExplorePlaylist>> = runCatching {
+        val cookie = languages.filter { it.isNotBlank() && it != "all" }.joinToString(",").ifBlank { EXPLORE_ALL_LANGUAGES_COOKIE }
+        api.searchPlaylists(baseUrl(), query, page, 18, languageCookie = cookie).data?.results.orEmpty().mapNotNull { it.toExplorePlaylist() }
+    }
+
+    suspend fun loadMoreShelfArtists(query: String, languages: List<String>, page: Int): Result<List<ExploreArtist>> = runCatching {
+        val cookie = languages.filter { it.isNotBlank() && it != "all" }.joinToString(",").ifBlank { EXPLORE_ALL_LANGUAGES_COOKIE }
+        api.searchArtists(baseUrl(), query, page, 15, languageCookie = cookie).data?.results.orEmpty().mapNotNull { it.toExploreArtist() }
+    }
+
+    private fun defaultExploreMoods(primaryDisplay: String): List<ExploreMoodItem> = listOf(
+        ExploreMoodItem("mood_workout", "Workout", "$primaryDisplay workout", "High energy"),
+        ExploreMoodItem("mood_chill", "Chill", "$primaryDisplay chill", "Relax & unwind"),
+        ExploreMoodItem("mood_romance", "Romance", "$primaryDisplay love songs", "Heartfelt hits"),
+        ExploreMoodItem("mood_party", "Party", "$primaryDisplay party", "Dance floor"),
+        ExploreMoodItem("mood_focus", "Focus", "instrumental focus", "Deep concentration"),
+        ExploreMoodItem("mood_roadtrip", "Drive", "$primaryDisplay road trip", "Open road vibes"),
+    )
+
+    private fun <T> roundRobinMerge(buckets: List<List<T>>): List<T> {
+        val maxLen = buckets.maxOfOrNull { it.size } ?: return emptyList()
+        val out = ArrayList<T>()
+        for (i in 0 until maxLen) {
+            for (b in buckets) {
+                if (i < b.size) out.add(b[i])
+            }
+        }
+        return out
     }
 
     suspend fun resolveSong(songId: String, includeLyrics: Boolean = true): Result<ExploreSong> = runCatching {
@@ -426,6 +609,9 @@ class ExploreRepository @Inject constructor(
             songCount = songs.size,
             artworkUrl = pickBestImageUrl(data.image),
             songs = songs,
+            description = decodeSaavnHtml(data.description).takeIf { it.isNotBlank() },
+            releaseDate = songs.firstOrNull()?.releaseDate,
+            label = songs.firstOrNull()?.label,
         )
     }
 
@@ -444,6 +630,7 @@ class ExploreRepository @Inject constructor(
             songCount = maxOf(data.songCount ?: 0, songs.size),
             artworkUrl = pickBestImageUrl(data.image),
             songs = songs,
+            description = decodeSaavnHtml(data.description).takeIf { it.isNotBlank() },
         )
     }
 
@@ -456,9 +643,10 @@ class ExploreRepository @Inject constructor(
             name = decodeSaavnHtml(data.name).ifBlank { "Artist" },
             role = decodeSaavnHtml(data.dominantType).ifBlank { "Artist" },
             artworkUrl = pickBestImageUrl(data.image),
-            followerCount = data.followerCount ?: 0,
+            followerCount = data.followerCount ?: data.fanCount ?: 0,
             topSongs = data.topSongs.orEmpty().mapNotNull { it.toExploreSong() },
             topAlbums = data.topAlbums.orEmpty().mapNotNull { it.toExploreAlbum() },
+            singles = data.singles.orEmpty().mapNotNull { it.toExploreAlbum() },
         )
     }
 

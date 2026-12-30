@@ -169,8 +169,9 @@ class JioSaavnApiClient @Inject constructor(
         query: String,
         page: Int = 0,
         limit: Int = 25,
+        languageCookie: String = EXPLORE_ALL_LANGUAGES_COOKIE,
     ): SaavnSongSearchResponse = executeWithFallback(baseUrl) { activeUrl ->
-        searchSongsDirect(activeUrl, query, page, limit)
+        searchSongsDirect(activeUrl, query, page, limit, languageCookie)
     }
 
     suspend fun searchAlbums(
@@ -178,8 +179,9 @@ class JioSaavnApiClient @Inject constructor(
         query: String,
         page: Int = 0,
         limit: Int = 20,
+        languageCookie: String = EXPLORE_ALL_LANGUAGES_COOKIE,
     ): SaavnAlbumsSearchResponse = executeWithFallback(baseUrl) { activeUrl ->
-        searchAlbumsDirect(activeUrl, query, page, limit)
+        searchAlbumsDirect(activeUrl, query, page, limit, languageCookie)
     }
 
     suspend fun searchArtists(
@@ -187,6 +189,7 @@ class JioSaavnApiClient @Inject constructor(
         query: String,
         page: Int = 0,
         limit: Int = 20,
+        languageCookie: String = EXPLORE_ALL_LANGUAGES_COOKIE,
     ): SaavnArtistsSearchResponse = executeWithFallback(baseUrl) { activeUrl ->
         if (isNativeSaavnApiUrl(activeUrl)) {
             val raw = getRaw(
@@ -195,6 +198,7 @@ class JioSaavnApiClient @Inject constructor(
                     "search.getArtistResults",
                     mapOf("q" to query, "p" to (page + 1).coerceAtLeast(1).toString(), "n" to limit.toString()),
                 ),
+                languageCookie = languageCookie,
             )
             SaavnNativeParser.parseArtistsSearchResponse(raw)
         } else {
@@ -212,6 +216,7 @@ class JioSaavnApiClient @Inject constructor(
                         buildRestPath(activeUrl, "artists"),
                         mapOf("q" to query, "p" to (page + 1).coerceAtLeast(1).toString(), "n" to limit.toString()),
                         isNative = false,
+                        languageCookie = languageCookie,
                     )
                     SaavnNativeParser.parseArtistsSearchResponse(raw)
                 },
@@ -224,6 +229,7 @@ class JioSaavnApiClient @Inject constructor(
         query: String,
         page: Int = 0,
         limit: Int = 20,
+        languageCookie: String = EXPLORE_ALL_LANGUAGES_COOKIE,
     ): SaavnPlaylistsSearchResponse = executeWithFallback(baseUrl) { activeUrl ->
         if (isNativeSaavnApiUrl(activeUrl)) {
             val raw = getRaw(
@@ -232,6 +238,7 @@ class JioSaavnApiClient @Inject constructor(
                     "search.getPlaylistResults",
                     mapOf("q" to query, "p" to (page + 1).coerceAtLeast(1).toString(), "n" to limit.toString()),
                 ),
+                languageCookie = languageCookie,
             )
             SaavnNativeParser.parsePlaylistsSearchResponse(raw)
         } else {
@@ -249,6 +256,7 @@ class JioSaavnApiClient @Inject constructor(
                         buildRestPath(activeUrl, "playlists"),
                         mapOf("q" to query, "p" to (page + 1).coerceAtLeast(1).toString(), "n" to limit.toString()),
                         isNative = false,
+                        languageCookie = languageCookie,
                     )
                     SaavnNativeParser.parsePlaylistsSearchResponse(raw)
                 },
@@ -346,6 +354,7 @@ class JioSaavnApiClient @Inject constructor(
         fallbackQuery: String,
         page: Int = 0,
         limit: Int = 20,
+        languageCookie: String = language.lowercase().trim().ifBlank { EXPLORE_ALL_LANGUAGES_COOKIE },
     ): SaavnSongSearchResponse = executeWithFallback(baseUrl) { activeUrl ->
         if (isNativeSaavnApiUrl(activeUrl)) {
             val raw = getRaw(
@@ -354,6 +363,7 @@ class JioSaavnApiClient @Inject constructor(
                     "content.getTrending",
                     mapOf("entity_type" to "song", "entity_language" to language.lowercase().trim()),
                 ),
+                languageCookie = languageCookie,
             )
             val parsed = SaavnNativeParser.parseTrendingSongs(raw)
             val results = rotatePage(parsed.data?.results.orEmpty(), page, limit)
@@ -363,10 +373,10 @@ class JioSaavnApiClient @Inject constructor(
                     data = SaavnSongSearchResponse.Data(total = results.size, start = 0, results = results),
                 )
             } else {
-                searchSongsDirect(activeUrl, fallbackQuery, page, limit)
+                searchSongsDirect(activeUrl, fallbackQuery, page, limit, languageCookie)
             }
         } else {
-            searchSongsDirect(activeUrl, fallbackQuery, page, limit)
+            searchSongsDirect(activeUrl, fallbackQuery, page, limit, languageCookie)
         }
     }
 
@@ -376,6 +386,7 @@ class JioSaavnApiClient @Inject constructor(
         fallbackQuery: String,
         page: Int = 0,
         limit: Int = 15,
+        languageCookie: String = language.lowercase().trim().ifBlank { EXPLORE_ALL_LANGUAGES_COOKIE },
     ): SaavnAlbumsSearchResponse = executeWithFallback(baseUrl) { activeUrl ->
         if (isNativeSaavnApiUrl(activeUrl)) {
             val raw = getRaw(
@@ -384,6 +395,7 @@ class JioSaavnApiClient @Inject constructor(
                     "content.getTrending",
                     mapOf("entity_type" to "album", "entity_language" to language.lowercase().trim()),
                 ),
+                languageCookie = languageCookie,
             )
             val parsed = SaavnNativeParser.parseTrendingAlbums(raw)
             val results = rotatePage(parsed.data?.results.orEmpty(), page, limit)
@@ -393,10 +405,10 @@ class JioSaavnApiClient @Inject constructor(
                     data = SaavnAlbumsSearchResponse.Data(total = results.size, start = 0, results = results),
                 )
             } else {
-                searchAlbumsDirect(activeUrl, fallbackQuery, page, limit)
+                searchAlbumsDirect(activeUrl, fallbackQuery, page, limit, languageCookie)
             }
         } else {
-            searchAlbumsDirect(activeUrl, fallbackQuery, page, limit)
+            searchAlbumsDirect(activeUrl, fallbackQuery, page, limit, languageCookie)
         }
     }
 
@@ -406,6 +418,7 @@ class JioSaavnApiClient @Inject constructor(
         fallbackQuery: String,
         page: Int = 0,
         limit: Int = 15,
+        languageCookie: String = language.lowercase().trim().ifBlank { EXPLORE_ALL_LANGUAGES_COOKIE },
     ): SaavnPlaylistsSearchResponse = executeWithFallback(baseUrl) { activeUrl ->
         if (isNativeSaavnApiUrl(activeUrl)) {
             val raw = getRaw(
@@ -414,6 +427,7 @@ class JioSaavnApiClient @Inject constructor(
                     "content.getTrending",
                     mapOf("entity_type" to "playlist", "entity_language" to language.lowercase().trim()),
                 ),
+                languageCookie = languageCookie,
             )
             val parsed = SaavnNativeParser.parseTrendingPlaylists(raw)
             val results = rotatePage(parsed.data?.results.orEmpty(), page, limit)
@@ -429,6 +443,7 @@ class JioSaavnApiClient @Inject constructor(
                         "search.getPlaylistResults",
                         mapOf("q" to fallbackQuery, "p" to (page + 1).coerceAtLeast(1).toString(), "n" to limit.toString()),
                     ),
+                    languageCookie = languageCookie,
                 )
                 SaavnNativeParser.parsePlaylistsSearchResponse(searchRaw)
             }
@@ -437,6 +452,7 @@ class JioSaavnApiClient @Inject constructor(
                 buildRestPath(activeUrl, "playlists"),
                 mapOf("q" to fallbackQuery, "p" to (page + 1).coerceAtLeast(1).toString(), "n" to limit.toString()),
                 isNative = false,
+                languageCookie = languageCookie,
             )
             SaavnNativeParser.parsePlaylistsSearchResponse(raw)
         } else {
@@ -637,6 +653,7 @@ class JioSaavnApiClient @Inject constructor(
         query: String,
         page: Int,
         limit: Int,
+        languageCookie: String = EXPLORE_ALL_LANGUAGES_COOKIE,
     ): SaavnSongSearchResponse {
         if (!isNativeSaavnApiUrl(activeUrl)) {
             return executeRestWithOdSkylerAutoDetect(
@@ -653,6 +670,7 @@ class JioSaavnApiClient @Inject constructor(
                         buildRestPath(activeUrl, "songs"),
                         mapOf("q" to query, "p" to (page + 1).coerceAtLeast(1).toString(), "n" to limit.toString()),
                         isNative = false,
+                        languageCookie = languageCookie,
                     )
                     SaavnNativeParser.parseSongSearchResponse(raw)
                 },
@@ -664,6 +682,7 @@ class JioSaavnApiClient @Inject constructor(
         val rawWeb = getRaw(
             targetUrl = activeUrl,
             params = nativeParams("search.getResults", mapOf("q" to query, "p" to pageStr, "n" to limitStr)),
+            languageCookie = languageCookie,
             isAjaxSearch = true,
         )
         val parsedWeb = SaavnNativeParser.parseSongSearchResponse(rawWeb)
@@ -677,6 +696,7 @@ class JioSaavnApiClient @Inject constructor(
                     "search.getResults",
                     mapOf("q" to query, "p" to pageStr, "n" to limitStr, "ctx" to "android"),
                 ),
+                languageCookie = languageCookie,
                 isAjaxSearch = true,
             )
         }.getOrNull()
@@ -688,13 +708,18 @@ class JioSaavnApiClient @Inject constructor(
                 val autoRaw = getRaw(
                     targetUrl = activeUrl,
                     params = mapOf("__call" to "autocomplete.get", "_format" to "json", "_marker" to "0", "ctx" to "web6dot0", "query" to query),
+                    languageCookie = languageCookie,
                     isAjaxSearch = true,
                 )
                 SaavnNativeParser.parseAutocompleteSongIds(autoRaw)
             }.getOrDefault(emptyList())
             if (autoIds.isNotEmpty()) {
                 val detailsRaw = runCatching {
-                    getRaw(activeUrl, nativeParams("song.getDetails", mapOf("pids" to autoIds.take(limit).joinToString(","))))
+                    getRaw(
+                        activeUrl,
+                        nativeParams("song.getDetails", mapOf("pids" to autoIds.take(limit).joinToString(","))),
+                        languageCookie = languageCookie,
+                    )
                 }.getOrNull()
                 val hydrated = detailsRaw?.let(SaavnNativeParser::parseSongResponse)?.data.orEmpty()
                 if (hydrated.isNotEmpty()) {
@@ -713,6 +738,7 @@ class JioSaavnApiClient @Inject constructor(
         query: String,
         page: Int,
         limit: Int,
+        languageCookie: String = EXPLORE_ALL_LANGUAGES_COOKIE,
     ): SaavnAlbumsSearchResponse = if (isNativeSaavnApiUrl(activeUrl)) {
         val raw = getRaw(
             targetUrl = activeUrl,
@@ -720,6 +746,7 @@ class JioSaavnApiClient @Inject constructor(
                 "search.getAlbumResults",
                 mapOf("q" to query, "p" to (page + 1).coerceAtLeast(1).toString(), "n" to limit.toString()),
             ),
+            languageCookie = languageCookie,
             isAjaxSearch = true,
         )
         SaavnNativeParser.parseAlbumsSearchResponse(raw)
@@ -875,7 +902,7 @@ class JioSaavnApiClient @Inject constructor(
         targetUrl: String,
         params: Map<String, String> = emptyMap(),
         isNative: Boolean = isNativeSaavnApiUrl(targetUrl),
-        languageCookie: String = "english",
+        languageCookie: String = EXPLORE_ALL_LANGUAGES_COOKIE,
         referer: String = "https://www.jiosaavn.com/",
         isAjaxSearch: Boolean = false,
     ): String = withContext(Dispatchers.IO) {
@@ -889,7 +916,7 @@ class JioSaavnApiClient @Inject constructor(
         } else {
             "MusicLi/1.0"
         }
-        val cleanLangCookie = languageCookie.trim().lowercase().ifBlank { "english" }
+        val cleanLangCookie = languageCookie.trim().lowercase().ifBlank { EXPLORE_ALL_LANGUAGES_COOKIE }
         val requestBuilder = Request.Builder()
             .url(urlBuilder.build())
             .header("User-Agent", userAgent)

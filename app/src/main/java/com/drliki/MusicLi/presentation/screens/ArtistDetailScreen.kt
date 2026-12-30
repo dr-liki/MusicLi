@@ -881,29 +881,6 @@ fun ArtistDetailScreen(
                 },
                 removeFromListTrigger = removeFromListTrigger
             )
-            if (showOnlineArtistImageSheet) {
-                OnlineArtworkGridSheet(
-                    title = "Online artist images",
-                    query = onlineArtistImageState.query,
-                    options = onlineArtistImageState.options,
-                    isLoading = onlineArtistImageState.isLoading,
-                    hasSearched = onlineArtistImageState.hasSearched,
-                    selectedSource = onlineArtistImageState.selectedSource,
-                    applyingOptionId = onlineArtistImageState.applyingOptionId,
-                    errorMessage = onlineArtistImageState.errorMessage,
-                    sourceErrors = onlineArtistImageState.sourceErrors,
-                    onQueryChange = viewModel::updateOnlineImageQuery,
-                    onSearch = viewModel::searchOnlineArtistImages,
-                    onSourceSelect = viewModel::selectOnlineImageSource,
-                    onSelectOption = { option ->
-                        viewModel.selectOnlineArtistImage(option) { success ->
-                            if (success) showOnlineArtistImageSheet = false
-                        }
-                    },
-                    onDismiss = { showOnlineArtistImageSheet = false },
-                )
-            }
-
             if (showPlaylistBottomSheet) {
                 val playlistUiState by playlistViewModel.uiState.collectAsStateWithLifecycle()
 
@@ -916,6 +893,29 @@ fun ArtistDetailScreen(
                 )
             }
         }
+    }
+
+    if (showOnlineArtistImageSheet) {
+        OnlineArtworkGridSheet(
+            title = "Online artist images",
+            query = onlineArtistImageState.query,
+            options = onlineArtistImageState.options,
+            isLoading = onlineArtistImageState.isLoading,
+            hasSearched = onlineArtistImageState.hasSearched,
+            selectedSource = onlineArtistImageState.selectedSource,
+            applyingOptionId = onlineArtistImageState.applyingOptionId,
+            errorMessage = onlineArtistImageState.errorMessage,
+            sourceErrors = onlineArtistImageState.sourceErrors,
+            onQueryChange = viewModel::updateOnlineImageQuery,
+            onSearch = viewModel::searchOnlineArtistImages,
+            onSourceSelect = viewModel::selectOnlineImageSource,
+            onSelectOption = { option ->
+                viewModel.selectOnlineArtistImage(option) { success ->
+                    if (success) showOnlineArtistImageSheet = false
+                }
+            },
+            onDismiss = { showOnlineArtistImageSheet = false },
+        )
     }
     }
 }
@@ -1169,6 +1169,7 @@ private fun ArtistHeaderBackdrop(
             )
         )
     }
+    val context = LocalContext.current
     if (expandedContentAlpha <= 0.01f) return
     Box(
         modifier = Modifier
@@ -1177,8 +1178,11 @@ private fun ArtistHeaderBackdrop(
             .clipToBounds()
     ) {
         if (!displayUrl.isNullOrEmpty()) {
+            val imageModel = remember(displayUrl, headerImageRequestSize) {
+                buildArtistImageModel(context, displayUrl, headerImageRequestSize)
+            }
             SmartImage(
-                model = displayUrl,
+                model = imageModel,
                 contentDescription = artistName,
                 contentScale = ContentScale.Crop,
                 targetSize = headerImageRequestSize,
@@ -1388,13 +1392,12 @@ private fun CustomCollapsingTopBar(
             if (showExpandedArtwork) {
                 val displayUrl = effectiveImageUrl?.takeIf { it.isNotBlank() }
                 if (!displayUrl.isNullOrEmpty()) {
+                    val context = LocalContext.current
+                    val imageModel = remember(displayUrl, headerImageRequestSize) {
+                        buildArtistImageModel(context, displayUrl, headerImageRequestSize)
+                    }
                     AsyncImage(
-                        model = ImageRequest.Builder(LocalContext.current)
-                            .data(displayUrl)
-                            .size(headerImageRequestSize)
-                            .allowHardware(true)
-                            .crossfade(false)
-                            .build(),
+                        model = imageModel,
                         contentDescription = artist.name,
                         contentScale = ContentScale.Crop,
                         alpha = headerContentAlpha,
@@ -1589,6 +1592,28 @@ private fun MusicIconPattern(modifier: Modifier = Modifier) {
                 .graphicsLayer { rotationZ = -8f }
         )
     }
+}
+
+private fun buildArtistImageModel(
+    context: android.content.Context,
+    rawUrl: String,
+    targetSize: Size,
+): ImageRequest {
+    val cleanPath = rawUrl.substringBefore('?')
+    val isLocalFile = cleanPath.startsWith("/") || cleanPath.startsWith("file://")
+    val data: Any = if (isLocalFile) {
+        java.io.File(cleanPath.removePrefix("file://"))
+    } else {
+        rawUrl
+    }
+    return ImageRequest.Builder(context)
+        .data(data)
+        .memoryCacheKey(rawUrl)
+        .diskCacheKey(rawUrl)
+        .size(targetSize)
+        .allowHardware(true)
+        .crossfade(false)
+        .build()
 }
 
 @Composable

@@ -39,11 +39,11 @@ class ExploreRepositoryRefreshAndArtistTest {
         val api = mockk<JioSaavnApiClient>()
         val repo = ExploreRepository(api, fakePrefs())
 
-        coEvery { api.searchSongs(any(), any(), 0, any()) } returns songSearchResponse("s0", "Page Zero")
-        coEvery { api.searchSongs(any(), any(), 1, any()) } returns songSearchResponse("s1", "Page One")
-        coEvery { api.searchAlbums(any(), any(), any(), any()) } returns SaavnAlbumsSearchResponse(success = true)
-        coEvery { api.searchPlaylists(any(), any(), any(), any()) } returns SaavnPlaylistsSearchResponse(success = true)
-        coEvery { api.searchArtists(any(), any(), any(), any()) } returns SaavnArtistsSearchResponse(success = true)
+        coEvery { api.searchSongs(any(), any(), 0, any(), any()) } returns songSearchResponse("s0", "Page Zero")
+        coEvery { api.searchSongs(any(), any(), 1, any(), any()) } returns songSearchResponse("s1", "Page One")
+        coEvery { api.searchAlbums(any(), any(), any(), any(), any()) } returns SaavnAlbumsSearchResponse(success = true)
+        coEvery { api.searchPlaylists(any(), any(), any(), any(), any()) } returns SaavnPlaylistsSearchResponse(success = true)
+        coEvery { api.searchArtists(any(), any(), any(), any(), any()) } returns SaavnArtistsSearchResponse(success = true)
 
         val first = repo.getHomeFeed("All", forceRefresh = false).getOrThrow()
         val cached = repo.getHomeFeed("All", forceRefresh = false).getOrThrow()
@@ -52,8 +52,8 @@ class ExploreRepositoryRefreshAndArtistTest {
         assertEquals("Page Zero", first.trendingSongs.single().title)
         assertEquals("Page Zero", cached.trendingSongs.single().title)
         assertEquals("Page One", refreshed.trendingSongs.single().title)
-        coVerify(exactly = 1) { api.searchSongs(any(), "trending", 0, any()) }
-        coVerify(exactly = 1) { api.searchSongs(any(), "trending", 1, any()) }
+        coVerify(exactly = 1) { api.searchSongs(any(), "Tamil hits", 0, any(), EXPLORE_ALL_LANGUAGES_COOKIE) }
+        coVerify(exactly = 1) { api.searchSongs(any(), "Tamil hits", 1, any(), EXPLORE_ALL_LANGUAGES_COOKIE) }
     }
 
     @Test
@@ -90,7 +90,7 @@ class ExploreRepositoryRefreshAndArtistTest {
 
         assertEquals("art_20", artist.id)
         assertEquals("Target Artist", artist.name)
-        coVerify(exactly = 0) { api.searchArtists(any(), any(), any(), any()) }
+        coVerify(exactly = 0) { api.searchArtists(any(), any(), any(), any(), any()) }
     }
 
     @Test
@@ -98,7 +98,7 @@ class ExploreRepositoryRefreshAndArtistTest {
         val api = mockk<JioSaavnApiClient>()
         val repo = ExploreRepository(api, fakePrefs())
 
-        coEvery { api.searchArtists(any(), "Arijit Singh", 0, 5) } returns SaavnArtistsSearchResponse(
+        coEvery { api.searchArtists(any(), "Arijit Singh", 0, 5, any()) } returns SaavnArtistsSearchResponse(
             success = true,
             data = SaavnArtistsSearchResponse.Data(
                 results = listOf(
@@ -150,7 +150,7 @@ class ExploreRepositoryRefreshAndArtistTest {
 
         assertEquals("alb_77", album.id)
         assertEquals("Starry Night", album.title)
-        coVerify(exactly = 0) { api.searchAlbums(any(), any(), any(), any()) }
+        coVerify(exactly = 0) { api.searchAlbums(any(), any(), any(), any(), any()) }
     }
 
     @Test
@@ -162,7 +162,7 @@ class ExploreRepositoryRefreshAndArtistTest {
             success = true,
             data = listOf(SaavnSongDto(id = "song_no_alb", name = "Track"))
         )
-        coEvery { api.searchAlbums(any(), "Midnight EP Arijit Singh", 0, 5) } returns SaavnAlbumsSearchResponse(
+        coEvery { api.searchAlbums(any(), "Midnight EP Arijit Singh", 0, 5, any()) } returns SaavnAlbumsSearchResponse(
             success = true,
             data = SaavnAlbumsSearchResponse.Data(
                 results = listOf(

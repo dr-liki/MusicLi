@@ -66,12 +66,31 @@ internal fun buildSaavnImages(rawUrl: String?): List<SaavnImageDto> {
     }
 }
 
+internal data class SaavnDynamicModule(
+    val id: String,
+    val title: String,
+    val subtitle: String = "",
+    val songs: List<SaavnSongDto> = emptyList(),
+    val albums: List<SaavnAlbumSearchItemDto> = emptyList(),
+    val playlists: List<SaavnPlaylistsSearchResponse.Data.ItemDto> = emptyList(),
+    val artists: List<SaavnArtistRefDto> = emptyList(),
+)
+
+internal data class SaavnMoodDto(
+    val id: String,
+    val title: String,
+    val subtitle: String = "",
+    val artworkUrl: String? = null,
+)
+
 internal data class SaavnLaunchData(
     val trendingSongs: List<SaavnSongDto> = emptyList(),
     val newAlbums: List<SaavnAlbumSearchItemDto> = emptyList(),
     val charts: List<SaavnPlaylistsSearchResponse.Data.ItemDto> = emptyList(),
     val topPlaylists: List<SaavnPlaylistsSearchResponse.Data.ItemDto> = emptyList(),
     val artistRecos: List<SaavnArtistRefDto> = emptyList(),
+    val extraModules: List<SaavnDynamicModule> = emptyList(),
+    val moods: List<SaavnMoodDto> = emptyList(),
 )
 
 internal data class SaavnNewReleasesResult(
@@ -301,30 +320,86 @@ internal object SaavnNativeParser {
 
     fun parseLaunchData(rawJson: String): SaavnLaunchData {
         val root = JsonParser.parseString(rawJson).asJsonObjectOrNull() ?: return SaavnLaunchData()
+        val coreKeys = setOf("new_trending", "new_albums", "charts", "top_playlists", "artist_recos", "modules", "global_config")
         if (root.has("modules") && root.get("modules").isJsonArray) {
             val modules = root.objArray("modules")
             fun moduleItems(id: String): List<JsonObject> = modules
                 .firstOrNull { it.strOrNull("id") == id }
                 ?.objArray("items")
                 .orEmpty()
-            val trendingRaw = moduleItems("new_trending")
-            val newAlbumsRaw = moduleItems("new_albums")
+            val extra = modules.mapNotNull { mod ->
+                val modId = mod.strOrNull("id") ?: return@mapNotNull null
+                if (modId in coreKeys) return@mapNotNull null
+                val modTitle = mod.strOrNull("title") ?: mod.strOrNull("heading") ?: return@mapNotNull null
+                parseDynamicModule(modId, modTitle, mod.strOrNull("subtitle").orEmpty(), mod.objArray("items"))
+            }
+            val moods = parseMoodsFromItems(moduleItems("browse_discover") + moduleItems("radio") + moduleItems("tag_mixes"))
             return buildLaunchDataFromBuckets(
-                trendingRaw = trendingRaw,
-                newAlbumsRaw = newAlbumsRaw,
+                trendingRaw = moduleItems("new_trending"),
+                newAlbumsRaw = moduleItems("new_albums"),
                 chartsRaw = moduleItems("charts"),
                 topPlaylistsRaw = moduleItems("top_playlists"),
                 artistRecosRaw = moduleItems("artist_recos"),
+                extraModules = extra,
+                moods = moods,
             )
         }
+        val modulesMeta = root.objOrNull("modules")
+        val extraModules = mutableListOf<SaavnDynamicModule>()
+        if (modulesMeta != null) {
+            for ((key, value) in modulesMeta.entrySet()) {
+                if (key in coreKeys) continue
+                val meta = value.asJsonObjectOrNull() ?: continue
+                val rawItems = root.objArray(key)
+                if (rawItems.isEmpty()) continue
+                val title = meta.strOrNull("title")?.takeIf { it.isNotBlank() } ?: continue
+                val subtitle = meta.strOrNull("subtitle").orEmpty()
+                parseDynamicModule(key, title, subtitle, rawItems)?.let(extraModules::add)
+            }
+        }
+        val moodsRaw = root.objArray("browse_discover") + root.objArray("radio") + root.objArray("tag_mixes")
         return buildLaunchDataFromBuckets(
             trendingRaw = root.objArray("new_trending"),
             newAlbumsRaw = root.objArray("new_albums"),
             chartsRaw = root.objArray("charts"),
             topPlaylistsRaw = root.objArray("top_playlists"),
             artistRecosRaw = root.objArray("artist_recos"),
+            extraModules = extraModules,
+            moods = parseMoodsFromItems(moodsRaw),
         )
     }
+
+    private fun parseDynamicModule(
+        id: String,
+        title: String,
+        subtitle: String,
+        items: List<JsonObject>,
+    ): SaavnDynamicModule? {
+        if (items.isEmpty()) return null
+        val songs = items.filter { it.strOrNull("type") == "song" }.mapNotNull(::parseSong).distinctBy { it.id }
+        val albums = items.filter { it.strOrNull("type") == "album" }.mapNotNull(::parseAlbumItem).distinctBy { it.id }
+        val playlists = items.filter { it.strOrNull("type") == "playlist" }.mapNotNull(::parsePlaylistItem).distinctBy { it.id }
+        val artists = items.filter { it.strOrNull("type") == "artist" }.mapNotNull(::parseArtistRef).distinctBy { it.id }
+        if (songs.isEmpty() && albums.isEmpty() && playlists.isEmpty() && artists.isEmpty()) return null
+        return SaavnDynamicModule(
+            id = id,
+            title = title,
+            subtitle = subtitle,
+            songs = songs,
+            albums = albums,
+            playlists = playlists,
+            artists = artists,
+        )
+    }
+
+    private fun parseMoodsFromItems(items: List<JsonObject>): List<SaavnMoodDto> =
+        items.mapNotNull { obj ->
+            val id = obj.strOrNull("id") ?: obj.strOrNull("title")?.lowercase()?.replace(Regex("[^a-z0-9]+"), "_") ?: return@mapNotNull null
+            val title = obj.strOrNull("title") ?: obj.strOrNull("name") ?: return@mapNotNull null
+            val subtitle = obj.strOrNull("subtitle").orEmpty()
+            val art = obj.strOrNull("image")?.let(::buildSaavnImages)?.lastOrNull()?.url
+            SaavnMoodDto(id = id, title = title, subtitle = subtitle, artworkUrl = art)
+        }.distinctBy { it.title.lowercase() }.take(16)
 
     private fun buildLaunchDataFromBuckets(
         trendingRaw: List<JsonObject>,
@@ -332,6 +407,8 @@ internal object SaavnNativeParser {
         chartsRaw: List<JsonObject>,
         topPlaylistsRaw: List<JsonObject>,
         artistRecosRaw: List<JsonObject>,
+        extraModules: List<SaavnDynamicModule> = emptyList(),
+        moods: List<SaavnMoodDto> = emptyList(),
     ): SaavnLaunchData {
         val trendingSongs = (trendingRaw + newAlbumsRaw)
             .filter { it.strOrNull("type") == "song" }
@@ -367,6 +444,8 @@ internal object SaavnNativeParser {
             charts = charts,
             topPlaylists = topPlaylists,
             artistRecos = artistRecos,
+            extraModules = extraModules,
+            moods = moods,
         )
     }
 

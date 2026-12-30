@@ -9,6 +9,25 @@ import com.drliki.MusicLi.data.model.Song
 
 internal const val SAAVN_SONG_ID_PREFIX = "saavn_"
 
+val DEFAULT_EXPLORE_ALL_LANGUAGES: List<String> = listOf(
+    "tamil", "telugu", "kannada", "hindi", "english", "punjabi"
+)
+const val EXPLORE_ALL_LANGUAGES_COOKIE: String = "tamil,telugu,kannada,hindi,english,punjabi"
+
+val EXPLORE_LANGUAGE_OPTIONS: List<String> = listOf(
+    "All",
+    "Tamil",
+    "Telugu",
+    "Kannada",
+    "Hindi",
+    "English",
+    "Punjabi",
+    "Malayalam",
+    "Marathi",
+    "Bengali",
+    "Gujarati",
+)
+
 val Song.isExploreStream: Boolean
     get() = id.startsWith(SAAVN_SONG_ID_PREFIX)
 
@@ -417,6 +436,9 @@ data class ExploreAlbum(
     val songCount: Int,
     val artworkUrl: String?,
     val songs: List<ExploreSong> = emptyList(),
+    val description: String? = null,
+    val releaseDate: String? = null,
+    val label: String? = null,
 )
 
 @Immutable
@@ -428,6 +450,7 @@ data class ExplorePlaylist(
     val songCount: Int,
     val artworkUrl: String?,
     val songs: List<ExploreSong> = emptyList(),
+    val description: String? = null,
 )
 
 @Immutable
@@ -439,7 +462,32 @@ data class ExploreArtist(
     val followerCount: Int = 0,
     val topSongs: List<ExploreSong> = emptyList(),
     val topAlbums: List<ExploreAlbum> = emptyList(),
+    val singles: List<ExploreAlbum> = emptyList(),
 )
+
+@Immutable
+data class ExploreMoodItem(
+    val id: String,
+    val title: String,
+    val query: String,
+    val subtitle: String = "",
+    val artworkUrl: String? = null,
+    val colorHex: String? = null,
+)
+
+@Immutable
+data class ExploreDynamicShelf(
+    val id: String,
+    val title: String,
+    val subtitle: String = "",
+    val songs: List<ExploreSong> = emptyList(),
+    val albums: List<ExploreAlbum> = emptyList(),
+    val playlists: List<ExplorePlaylist> = emptyList(),
+    val artists: List<ExploreArtist> = emptyList(),
+) {
+    val isEmpty: Boolean
+        get() = songs.isEmpty() && albums.isEmpty() && playlists.isEmpty() && artists.isEmpty()
+}
 
 @Immutable
 data class ExploreSearchResults(
@@ -456,7 +504,18 @@ data class ExploreHomeFeed(
     val featuredPlaylists: List<ExplorePlaylist> = emptyList(),
     val popularPlaylists: List<ExplorePlaylist> = emptyList(),
     val topArtists: List<ExploreArtist> = emptyList(),
-)
+    val dynamicShelves: List<ExploreDynamicShelf> = emptyList(),
+    val moods: List<ExploreMoodItem> = emptyList(),
+) {
+    val hasAnyContent: Boolean
+        get() = trendingSongs.isNotEmpty() ||
+            topAlbums.isNotEmpty() ||
+            featuredPlaylists.isNotEmpty() ||
+            popularPlaylists.isNotEmpty() ||
+            topArtists.isNotEmpty() ||
+            dynamicShelves.any { !it.isEmpty } ||
+            moods.isNotEmpty()
+}
 
 /**
  * Splits combined playlists into distinct Featured & Popular lists with zero overlapping IDs.
