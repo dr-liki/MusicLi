@@ -10,13 +10,6 @@ import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 import javax.inject.Singleton
 
-enum class ExploreBrowseCategory {
-    NEW_RELEASES,
-    CHARTS,
-    PLAYLISTS,
-    ARTISTS,
-}
-
 @Singleton
 class ExploreRepository @Inject constructor(
     private val api: JioSaavnApiClient,
@@ -300,112 +293,6 @@ class ExploreRepository @Inject constructor(
                 artists = artists,
                 playlists = playlists,
             )
-        }
-    }
-
-    suspend fun browseCategoryFeed(
-        category: ExploreBrowseCategory,
-        language: String = "All",
-        fallbackQuery: String = "",
-    ): Result<ExploreSearchResults> = runCatching {
-        val url = baseUrl()
-        val langKey = language.lowercase().trim()
-        val isAll = langKey.isEmpty() || langKey == "all"
-        if (!isNativeSaavnApiUrl(url)) {
-            return searchAll(fallbackQuery.ifBlank { category.name.lowercase().replace('_', ' ') })
-        }
-
-        val launchLangCookie = if (isAll) "english,hindi" else langKey
-        coroutineScope {
-            when (category) {
-                ExploreBrowseCategory.NEW_RELEASES -> {
-                    val releasesDeferred = async { runCatching { api.getNewReleases(url, launchLangCookie, page = 0, limit = 30) } }
-                    val launchDeferred = async { runCatching { api.getLaunchData(url, launchLangCookie) } }
-                    val releasesRes = releasesDeferred.await()
-                    val launchRes = launchDeferred.await()
-                    val releases = releasesRes.getOrNull() ?: SaavnNewReleasesResult()
-                    val launch = launchRes.getOrNull() ?: SaavnLaunchData()
-                    val songs = (releases.songs + launch.trendingSongs).distinctBy { it.id }.mapNotNull { it.toExploreSong() }
-                    val albums = (releases.albums + launch.newAlbums).distinctBy { it.id }.mapNotNull { it.toExploreAlbum() }
-                    if (songs.isEmpty() && albums.isEmpty()) {
-                        (releasesRes.exceptionOrNull() ?: launchRes.exceptionOrNull())?.let { throw it }
-                    }
-                    ExploreSearchResults(songs = songs, albums = albums)
-                }
-
-                ExploreBrowseCategory.CHARTS -> {
-                    val launchDeferred = async { runCatching { api.getLaunchData(url, launchLangCookie) } }
-                    val trendingDeferred = async {
-                        runCatching {
-                            if (isAll) {
-                                val eng = async { runCatching { api.getTrendingSongs(url, "english", "english hits", 0, 15) } }
-                                val hin = async { runCatching { api.getTrendingSongs(url, "hindi", "hindi hits", 0, 15) } }
-                                interleave(
-                                    eng.await().getOrNull()?.data?.results.orEmpty(),
-                                    hin.await().getOrNull()?.data?.results.orEmpty(),
-                                ).take(24)
-                            } else {
-                                api.getTrendingSongs(url, langKey, "$language hits", 0, 24).data?.results.orEmpty()
-                            }
-                        }
-                    }
-                    val launchRes = launchDeferred.await()
-                    val trendingRes = trendingDeferred.await()
-                    val launch = launchRes.getOrNull() ?: SaavnLaunchData()
-                    val songs = (trendingRes.getOrNull().orEmpty() + launch.trendingSongs)
-                        .distinctBy { it.id }
-                        .mapNotNull { it.toExploreSong() }
-                    val playlists = (launch.charts + launch.topPlaylists)
-                        .distinctBy { it.id }
-                        .mapNotNull { it.toExplorePlaylist() }
-                    val albums = launch.newAlbums.mapNotNull { it.toExploreAlbum() }
-                    if (songs.isEmpty() && playlists.isEmpty() && albums.isEmpty()) {
-                        (launchRes.exceptionOrNull() ?: trendingRes.exceptionOrNull())?.let { throw it }
-                    }
-                    ExploreSearchResults(songs = songs, albums = albums, playlists = playlists)
-                }
-
-                ExploreBrowseCategory.PLAYLISTS -> {
-                    val launchDeferred = async { runCatching { api.getLaunchData(url, launchLangCookie) } }
-                    val launchRes = launchDeferred.await()
-                    val launch = launchRes.getOrNull() ?: SaavnLaunchData()
-                    val playlistsRaw = (launch.topPlaylists + launch.charts).distinctBy { it.id }
-                        .ifEmpty {
-                            api.getTrendingPlaylists(
-                                url,
-                                if (isAll) "english" else langKey,
-                                fallbackQuery.ifBlank { "top playlists" },
-                                0,
-                                20,
-                            ).data?.results.orEmpty()
-                        }
-                    val playlists = playlistsRaw.mapNotNull { it.toExplorePlaylist() }
-                    if (playlists.isEmpty()) {
-                        launchRes.exceptionOrNull()?.let { throw it }
-                    }
-                    ExploreSearchResults(playlists = playlists)
-                }
-
-                ExploreBrowseCategory.ARTISTS -> {
-                    val searchQuery = fallbackQuery.ifBlank { "Arijit Singh" }
-                    val searchDeferred = async { runCatching { api.searchArtists(url, searchQuery, 0, 15) } }
-                    val launchDeferred = async { runCatching { api.getLaunchData(url, launchLangCookie) } }
-                    val searchRes = searchDeferred.await()
-                    val launchRes = launchDeferred.await()
-                    val searched = searchRes.getOrNull()?.data?.results.orEmpty()
-                    val recos = launchRes.getOrNull()?.artistRecos.orEmpty()
-                    val combined = if (isAll || langKey == "hindi") {
-                        (recos + searched).distinctBy { it.id }
-                    } else {
-                        (searched + recos).distinctBy { it.id }
-                    }
-                    val artists = combined.mapNotNull { it.toExploreArtist() }
-                    if (artists.isEmpty()) {
-                        (searchRes.exceptionOrNull() ?: launchRes.exceptionOrNull())?.let { throw it }
-                    }
-                    ExploreSearchResults(artists = artists)
-                }
-            }
         }
     }
 

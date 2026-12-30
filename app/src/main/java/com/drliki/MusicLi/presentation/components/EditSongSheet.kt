@@ -56,6 +56,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.automirrored.rounded.Notes
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.FileDownload
+import androidx.compose.material.icons.rounded.ImageSearch
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.RepeatOne
@@ -278,6 +279,8 @@ private fun EditSongContent(
     val languageAsGenreEnabled by onlineTagViewModel.languageAsGenreEnabled.collectAsStateWithLifecycle()
     val onlineTagUiState by onlineTagViewModel.uiState.collectAsStateWithLifecycle()
     var showOnlineTagSheet by remember { mutableStateOf(false) }
+    var showOnlineCoverGridSheet by remember { mutableStateOf(false) }
+    var applyingCoverOptionId by remember { mutableStateOf<String?>(null) }
     var appliedSourceName by remember { mutableStateOf<String?>(null) }
     var appliedNote by remember { mutableStateOf<String?>(null) }
     var preMatchTitle by remember { mutableStateOf<String?>(null) }
@@ -541,6 +544,26 @@ private fun EditSongContent(
                             PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                         )
                     },
+                    onSearchOnlineCover = if (onlineTagSearchEnabled) {
+                        {
+                            val initialQuery = listOf(title, artist)
+                                .map { it.trim() }
+                                .filter { it.isNotEmpty() }
+                                .joinToString(" ")
+                            onlineTagViewModel.updateQuery(initialQuery)
+                            onlineTagViewModel.selectProvider(null)
+                            showOnlineCoverGridSheet = true
+                            if (initialQuery.isNotEmpty()) {
+                                onlineTagViewModel.search(
+                                    query = initialQuery,
+                                    expectedTitle = title.trim(),
+                                    expectedArtist = artist.trim(),
+                                    expectedAlbum = album.trim().takeIf { it.isNotEmpty() },
+                                    expectedDurationMs = song.duration.takeIf { it > 0L },
+                                )
+                            }
+                        }
+                    } else null,
                     onDelete = {
                         coverArtPreview = null
                         isCoverArtDeleted = true
@@ -654,152 +677,6 @@ private fun EditSongContent(
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true
                     )
-                }
-            }
-
-            item {
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLow
-                ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Text(
-                            text = stringResource(R.string.edit_song_custom_metadata_heading),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Text(
-                            text = stringResource(R.string.edit_song_custom_metadata_description),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-
-                        Text(
-                            text = stringResource(R.string.edit_song_rating),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            FilterChip(
-                                selected = rating == null,
-                                onClick = {
-                                    rating = null
-                                    customMetadataError = null
-                                },
-                                label = { Text(stringResource(R.string.edit_song_rating_not_set)) }
-                            )
-                            (0..5).forEach { value ->
-                                FilterChip(
-                                    selected = rating == value,
-                                    onClick = {
-                                        rating = value
-                                        customMetadataError = null
-                                    },
-                                    label = { Text(value.toString()) }
-                                )
-                            }
-                        }
-
-                        HorizontalDivider()
-
-                        customFields.forEachIndexed { index, field ->
-                            Surface(
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(12.dp),
-                                color = MaterialTheme.colorScheme.surfaceContainerHigh
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(12.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    OutlinedTextField(
-                                        value = field.key,
-                                        onValueChange = { updatedKey ->
-                                            customFields = customFields.toMutableList().also { fields ->
-                                                fields[index] = field.copy(key = updatedKey)
-                                            }
-                                            customMetadataError = null
-                                        },
-                                        modifier = Modifier.fillMaxWidth(),
-                                        label = { Text(stringResource(R.string.edit_song_custom_field_name)) },
-                                        singleLine = true,
-                                        shape = textFieldShape,
-                                        colors = textFieldColors
-                                    )
-                                    OutlinedTextField(
-                                        value = field.value,
-                                        onValueChange = { updatedValue ->
-                                            customFields = customFields.toMutableList().also { fields ->
-                                                fields[index] = field.copy(value = updatedValue)
-                                            }
-                                            customMetadataError = null
-                                        },
-                                        modifier = Modifier.fillMaxWidth(),
-                                        label = { Text(stringResource(R.string.edit_song_custom_field_value)) },
-                                        singleLine = true,
-                                        shape = textFieldShape,
-                                        colors = textFieldColors
-                                    )
-                                    TextButton(
-                                        onClick = {
-                                            customFields = customFields.toMutableList().also { fields ->
-                                                fields.removeAt(index)
-                                            }
-                                            customMetadataError = null
-                                        },
-                                        modifier = Modifier.align(Alignment.End)
-                                    ) {
-                                        Icon(
-                                            Icons.Rounded.Delete,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                        Spacer(Modifier.width(6.dp))
-                                        Text(stringResource(R.string.edit_song_remove_custom_field))
-                                    }
-                                }
-                            }
-                        }
-
-                        OutlinedButton(
-                            onClick = {
-                                customFields = customFields + CustomMetadataField("", "")
-                                customMetadataError = null
-                            },
-                            enabled = customFields.size < 24,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Icon(
-                                Icons.Rounded.Add,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text(stringResource(R.string.edit_song_add_custom_field))
-                        }
-
-                        Text(
-                            text = stringResource(R.string.edit_song_custom_metadata_formats),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        customMetadataError?.let { error ->
-                            Text(
-                                text = error,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.error
-                            )
-                        }
-                    }
                 }
             }
 
@@ -1075,6 +952,152 @@ private fun EditSongContent(
                     }
                 }
             }
+
+            item {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.edit_song_custom_metadata_heading),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = stringResource(R.string.edit_song_custom_metadata_description),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+
+                        Text(
+                            text = stringResource(R.string.edit_song_rating),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            FilterChip(
+                                selected = rating == null,
+                                onClick = {
+                                    rating = null
+                                    customMetadataError = null
+                                },
+                                label = { Text(stringResource(R.string.edit_song_rating_not_set)) }
+                            )
+                            (0..5).forEach { value ->
+                                FilterChip(
+                                    selected = rating == value,
+                                    onClick = {
+                                        rating = value
+                                        customMetadataError = null
+                                    },
+                                    label = { Text(value.toString()) }
+                                )
+                            }
+                        }
+
+                        HorizontalDivider()
+
+                        customFields.forEachIndexed { index, field ->
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    OutlinedTextField(
+                                        value = field.key,
+                                        onValueChange = { updatedKey ->
+                                            customFields = customFields.toMutableList().also { fields ->
+                                                fields[index] = field.copy(key = updatedKey)
+                                            }
+                                            customMetadataError = null
+                                        },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        label = { Text(stringResource(R.string.edit_song_custom_field_name)) },
+                                        singleLine = true,
+                                        shape = textFieldShape,
+                                        colors = textFieldColors
+                                    )
+                                    OutlinedTextField(
+                                        value = field.value,
+                                        onValueChange = { updatedValue ->
+                                            customFields = customFields.toMutableList().also { fields ->
+                                                fields[index] = field.copy(value = updatedValue)
+                                            }
+                                            customMetadataError = null
+                                        },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        label = { Text(stringResource(R.string.edit_song_custom_field_value)) },
+                                        singleLine = true,
+                                        shape = textFieldShape,
+                                        colors = textFieldColors
+                                    )
+                                    TextButton(
+                                        onClick = {
+                                            customFields = customFields.toMutableList().also { fields ->
+                                                fields.removeAt(index)
+                                            }
+                                            customMetadataError = null
+                                        },
+                                        modifier = Modifier.align(Alignment.End)
+                                    ) {
+                                        Icon(
+                                            Icons.Rounded.Delete,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(stringResource(R.string.edit_song_remove_custom_field))
+                                    }
+                                }
+                            }
+                        }
+
+                        OutlinedButton(
+                            onClick = {
+                                customFields = customFields + CustomMetadataField("", "")
+                                customMetadataError = null
+                            },
+                            enabled = customFields.size < 24,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(
+                                Icons.Rounded.Add,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(stringResource(R.string.edit_song_add_custom_field))
+                        }
+
+                        Text(
+                            text = stringResource(R.string.edit_song_custom_metadata_formats),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        customMetadataError?.let { error ->
+                            Text(
+                                text = error,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
+                    }
+                }
+            }
         }
 
             HorizontalFloatingToolbar(
@@ -1102,6 +1125,7 @@ private fun EditSongContent(
                         modifier = Modifier.width(8.dp)
                     )
                     Button(
+                        enabled = !onlineTagUiState.isFetchingCover,
                         onClick = {
                             val resolvedTrackNumber = trackNumber.toIntOrNull() ?: song.trackNumber
                             val resolvedDiscNumber = discNumber.toIntOrNull()
@@ -1214,6 +1238,93 @@ private fun EditSongContent(
             onDismiss = { showOnlineTagSheet = false },
         )
     }
+
+    if (showOnlineCoverGridSheet && onlineTagSearchEnabled) {
+        val coverOptions = remember(onlineTagUiState.allCandidates) {
+            onlineTagUiState.allCandidates.mapNotNull { candidate ->
+                val mainUrl = candidate.artworkUrl?.takeIf { it.isNotBlank() }
+                    ?: candidate.artworkFallbackUrl?.takeIf { it.isNotBlank() }
+                    ?: candidate.previewThumbUrl?.takeIf { it.isNotBlank() }
+                    ?: return@mapNotNull null
+                val resLabel = Regex("(\\d{3,4})x(\\d{3,4})").find(mainUrl)?.let { "${it.groupValues[1]}×${it.groupValues[2]}" }
+                    ?: when {
+                        mainUrl.contains("500") -> "500×500"
+                        else -> null
+                    }
+                OnlineArtworkOption(
+                    id = candidate.id,
+                    sourceLabel = candidate.provider.displayName,
+                    title = candidate.album.ifBlank { candidate.title },
+                    subtitle = candidate.artist,
+                    imageUrl = mainUrl,
+                    fallbackImageUrl = candidate.artworkFallbackUrl,
+                    previewUrl = candidate.previewThumbUrl ?: mainUrl,
+                    resolutionLabel = resLabel,
+                )
+            }
+        }
+        val selectedSourceLabel = onlineTagUiState.selectedProvider?.displayName
+        val sourceErrors = remember(onlineTagUiState.providerErrors) {
+            onlineTagUiState.providerErrors.mapKeys { it.key.displayName }
+        }
+        OnlineArtworkGridSheet(
+            title = "Online cover art",
+            query = onlineTagUiState.query,
+            options = coverOptions,
+            isLoading = onlineTagUiState.isLoading,
+            hasSearched = onlineTagUiState.hasSearched,
+            selectedSource = selectedSourceLabel,
+            applyingOptionId = applyingCoverOptionId,
+            errorMessage = onlineTagUiState.errorMessage,
+            sourceErrors = sourceErrors,
+            onQueryChange = onlineTagViewModel::updateQuery,
+            onSearch = { q ->
+                onlineTagViewModel.search(
+                    query = q,
+                    expectedTitle = title.trim(),
+                    expectedArtist = artist.trim(),
+                    expectedAlbum = album.trim().takeIf { it.isNotEmpty() },
+                    expectedDurationMs = song.duration.takeIf { it > 0L },
+                )
+            },
+            onSourceSelect = { label ->
+                val provider = onlineTagUiState.allCandidates
+                    .firstOrNull { it.provider.displayName == label }?.provider
+                onlineTagViewModel.selectProvider(provider)
+            },
+            onSelectOption = { option ->
+                applyingCoverOptionId = option.id
+                val urls = listOfNotNull(
+                    option.imageUrl,
+                    option.fallbackImageUrl,
+                    option.previewUrl,
+                )
+                onlineTagViewModel.fetchCoverArtByUrls(urls) { coverUpdate ->
+                    applyingCoverOptionId = null
+                    val bytes = coverUpdate?.bytes
+                    if (coverUpdate != null && bytes != null) {
+                        val decoded = runCatching {
+                            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+                        }.getOrNull()
+                        if (decoded != null) {
+                            coverArtPreview = decoded
+                            editedCoverArt = coverUpdate
+                            isCoverArtDeleted = false
+                            showOnlineCoverGridSheet = false
+                        } else {
+                            Toast.makeText(context, R.string.online_tag_applied_no_cover, Toast.LENGTH_SHORT).show()
+                        }
+                    } else {
+                        Toast.makeText(context, R.string.online_tag_applied_no_cover, Toast.LENGTH_SHORT).show()
+                    }
+                }
+            },
+            onDismiss = {
+                applyingCoverOptionId = null
+                showOnlineCoverGridSheet = false
+            },
+        )
+    }
 }
 
 @Composable
@@ -1223,6 +1334,7 @@ private fun CoverArtEditorCard(
     preview: ImageBitmap?,
     isDeleted: Boolean,
     onPickNewArt: () -> Unit,
+    onSearchOnlineCover: (() -> Unit)? = null,
     onDelete: () -> Unit,
     onReset: () -> Unit,
     onExport: () -> Unit,
@@ -1340,6 +1452,14 @@ private fun CoverArtEditorCard(
                     Icon(Icons.Rounded.Image, contentDescription = null)
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(stringResource(R.string.edit_song_change_cover_art), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+
+                if (onSearchOnlineCover != null) {
+                    FilledTonalButton(onClick = onSearchOnlineCover) {
+                        Icon(Icons.Rounded.ImageSearch, contentDescription = null)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Online cover", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                 }
 
                 if (!isDeleted && (preview != null || albumArtUri != null)) {

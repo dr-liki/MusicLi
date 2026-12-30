@@ -118,11 +118,18 @@ class OnlineTagSearchRepository @Inject constructor(
 
         for (url in urls) {
             val bytes = runCatching { downloadBytes(url) }.getOrNull() ?: continue
-            val normalized = normalizeArtworkBytes(bytes) ?: continue
-            return@withContext CoverArtUpdate(
-                bytes = normalized,
-                mimeType = "image/jpeg",
-            )
+            val normalized = normalizeArtwork(bytes) ?: continue
+            return@withContext normalized
+        }
+        null
+    }
+
+    /** Downloads and normalizes an arbitrary artwork URL (used by the visual cover/artist grid). */
+    suspend fun fetchArtworkFromUrls(urls: List<String>): CoverArtUpdate? = withContext(Dispatchers.IO) {
+        for (url in urls.filter { it.isNotBlank() }.distinct()) {
+            val bytes = runCatching { downloadBytes(url) }.getOrNull() ?: continue
+            val normalized = normalizeArtwork(bytes) ?: continue
+            return@withContext normalized
         }
         null
     }
@@ -239,16 +246,34 @@ class OnlineTagSearchRepository @Inject constructor(
     }
 
     private fun downloadBytes(url: String): ByteArray? {
-        val request = Request.Builder().url(url).get().build()
-        return okHttpClient.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) return@use null
-            val bytes = response.body.bytes()
-            bytes.takeIf { it.isNotEmpty() && it.size <= MAX_DOWNLOAD_BYTES }
+        repeat(2) { attempt ->
+            try {
+                val request = Request.Builder().url(url).get().build()
+                okHttpClient.newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) {
+                        if (response.code in 500..599 && attempt == 0) {
+                            return@repeat
+                        }
+                        return null
+                    }
+                    val bytes = response.body.bytes()
+                    return bytes.takeIf { it.isNotEmpty() && it.size <= MAX_DOWNLOAD_BYTES }
+                }
+            } catch (_: Exception) {
+                if (attempt == 1) return null
+            }
         }
+        return null
     }
 
-    private fun normalizeArtworkBytes(raw: ByteArray): ByteArray? {
-        val decoded = BitmapFactory.decodeByteArray(raw, 0, raw.size) ?: return raw.takeIf { it.size <= 1_500_000 }
+    private fun normalizeArtwork(raw: ByteArray): CoverArtUpdate? {
+        val decoded = BitmapFactory.decodeByteArray(raw, 0, raw.size)
+        if (decoded == null) {
+            val detectedMime = detectImageMimeType(raw) ?: return null
+            return raw.takeIf { it.size <= 1_500_000 }?.let {
+                CoverArtUpdate(bytes = it, mimeType = detectedMime)
+            }
+        }
         val maxDim = maxOf(decoded.width, decoded.height)
         val scaled = if (maxDim > MAX_ARTWORK_DIMENSION_PX) {
             val scale = MAX_ARTWORK_DIMENSION_PX.toFloat() / maxDim.toFloat()
@@ -261,13 +286,33 @@ class OnlineTagSearchRepository @Inject constructor(
             decoded
         }
         return try {
-            ByteArrayOutputStream().use { out ->
+            val jpegBytes = ByteArrayOutputStream().use { out ->
                 scaled.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, out)
                 out.toByteArray()
             }
+            CoverArtUpdate(bytes = jpegBytes, mimeType = "image/jpeg")
         } finally {
             scaled.recycle()
         }
+    }
+
+    private fun detectImageMimeType(bytes: ByteArray): String? {
+        if (bytes.size < 12) return null
+        // JPEG
+        if (bytes[0] == 0xFF.toByte() && bytes[1] == 0xD8.toByte() && bytes[2] == 0xFF.toByte()) {
+            return "image/jpeg"
+        }
+        // PNG
+        if (bytes[0] == 0x89.toByte() && bytes[1] == 0x50.toByte() && bytes[2] == 0x4E.toByte() && bytes[3] == 0x47.toByte()) {
+            return "image/png"
+        }
+        // WebP ("RIFF....WEBP")
+        if (bytes[0] == 'R'.code.toByte() && bytes[1] == 'I'.code.toByte() && bytes[2] == 'F'.code.toByte() && bytes[3] == 'F'.code.toByte() &&
+            bytes[8] == 'W'.code.toByte() && bytes[9] == 'E'.code.toByte() && bytes[10] == 'B'.code.toByte() && bytes[11] == 'P'.code.toByte()
+        ) {
+            return "image/webp"
+        }
+        return null
     }
 
     companion object {

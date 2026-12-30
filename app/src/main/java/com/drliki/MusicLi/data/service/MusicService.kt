@@ -308,7 +308,9 @@ class MusicService : MediaLibraryService() {
     @Volatile
     private var lastPersistedOrderQueueId: String? = null
     @Volatile
-    private var lastPersistedOrderHash: Int = 0
+    private var lastPersistedOrderHash: Long = 0L
+    private var lastPersistedOrderSize: Int = -1
+    private var periodicSnapshotJob: Job? = null
     @Volatile
     private var pendingAsyncPlaybackActionCount: Int = 0
     private val audioManager by lazy {
@@ -340,7 +342,9 @@ class MusicService : MediaLibraryService() {
             "${com.drliki.MusicLi.BuildConfig.APPLICATION_ID}.ACTION_CLEAR_ACTIVE_QUEUE_SESSION"
         val EXTRA_FORCE_FOREGROUND_ON_START =
             "${com.drliki.MusicLi.BuildConfig.APPLICATION_ID}.extra.FORCE_FOREGROUND_ON_START"
-        private const val PLAYBACK_SNAPSHOT_DEBOUNCE_MS = 1500L
+        private const val PLAYBACK_SNAPSHOT_DEBOUNCE_MS = 400L
+        private const val PLAYBACK_SNAPSHOT_PERIODIC_MS = 15_000L
+        private const val UNLOAD_SNAPSHOT_FLUSH_TIMEOUT_MS = 1_500L
         private const val FORCED_WIDGET_STATE_DEBOUNCE_MS = 250L
         private const val MEDIA_SESSION_BUTTON_DEBOUNCE_MS = 250L
         private const val DEFERRED_SERVICE_STARTUP_WORK_DELAY_MS = 1_000L
@@ -1444,6 +1448,19 @@ class MusicService : MediaLibraryService() {
                         applyPlaybackSpeed(mediaSession?.player ?: engine.masterPlayer)
                     }
                     requestWidgetFullUpdate(force = false)
+                } else if (engine.expectedActiveQueueId == null) {
+                    activeQueueId = null
+                    activeQueueTitle = ""
+                }
+            }
+        }
+        periodicSnapshotJob?.cancel()
+        periodicSnapshotJob = serviceScope.launch {
+            while (isActive) {
+                delay(PLAYBACK_SNAPSHOT_PERIODIC_MS)
+                val player = mediaSession?.player ?: engine.masterPlayer
+                if (player.isPlaying && !isPlaybackUnloadInProgress && !isRestoringPlaybackSnapshot && !engine.isAttachingQueueSegments) {
+                    persistPlaybackSnapshot()
                 }
             }
         }
@@ -2022,6 +2039,7 @@ class MusicService : MediaLibraryService() {
             if (reason == Player.DISCONTINUITY_REASON_SEEK) {
                 val state = if (engine.masterPlayer.isPlaying) "playing" else "paused"
                 reportNavidromePlayback(state)
+                schedulePlaybackSnapshotPersist(immediate = true)
             }
 
             if (reason == Player.DISCONTINUITY_REASON_AUTO_TRANSITION) {
@@ -2503,13 +2521,15 @@ class MusicService : MediaLibraryService() {
 
     private suspend fun persistSnapshotToMultiQueue(snapshot: PlaybackQueueSnapshot?) {
         if (snapshot == null || snapshot.items.isEmpty()) return
-        val targetQueueId = activeQueueId ?: return
+        if (engine.isAttachingQueueSegments) return
+        val targetQueueId = engine.expectedActiveQueueId?.takeIf { it.isNotBlank() } ?: activeQueueId ?: return
         val existing = multiQueueRepository.getQueueSummary(targetQueueId)
         if (existing == null && isPlaybackUnloadInProgress) return
         val currentSnapItem = snapshot.items.getOrNull(snapshot.currentIndex)
         val orderHash = computeMediaOrderHash(snapshot.items)
         val isSameOrder = existing != null &&
             existing.trackCount == snapshot.items.size &&
+            lastPersistedOrderSize == snapshot.items.size &&
             lastPersistedOrderQueueId == targetQueueId &&
             lastPersistedOrderHash == orderHash
         val existingDetail = if (!isSameOrder && existing != null) {
@@ -2537,6 +2557,7 @@ class MusicService : MediaLibraryService() {
         if (existing != null && dbOrderMatches) {
             lastPersistedOrderQueueId = targetQueueId
             lastPersistedOrderHash = orderHash
+            lastPersistedOrderSize = snapshot.items.size
             multiQueueRepository.updateCursor(
                 queueId = targetQueueId,
                 currentIndex = snapshot.currentIndex,
@@ -2593,16 +2614,21 @@ class MusicService : MediaLibraryService() {
         )
         lastPersistedOrderQueueId = targetQueueId
         lastPersistedOrderHash = orderHash
+        lastPersistedOrderSize = snapshot.items.size
         activeQueueId = targetQueueId
         activeQueueTitle = descriptor.title
     }
 
-    private fun computeMediaOrderHash(items: List<PlaybackQueueItemSnapshot>): Int {
-        var result = items.size
+    private fun computeMediaOrderHash(items: List<PlaybackQueueItemSnapshot>): Long {
+        var hash = -0x340d631b7bdddcdbL // FNV-1a 64-bit offset basis
         items.forEach { item ->
-            result = 31 * result + item.mediaId.hashCode()
+            val id = item.mediaId
+            for (i in id.indices) {
+                hash = (hash xor id[i].code.toLong()) * 0x100000001b3L
+            }
+            hash = (hash xor 0xFFL) * 0x100000001b3L
         }
-        return result
+        return hash
     }
 
     private fun snapshotItemToSong(snap: PlaybackQueueItemSnapshot): Song = Song(
@@ -2725,6 +2751,10 @@ class MusicService : MediaLibraryService() {
         multiQueueRepository.migrateLegacySnapshotIfNeeded()
         val detail = runCatching {
             multiQueueRepository.getActiveQueueDetail()
+                ?: multiQueueRepository.getAllQueuesOnce()
+                    .firstOrNull { it.trackCount > 0 }
+                    ?.queueId
+                    ?.let { multiQueueRepository.getQueueDetail(it) }
         }.getOrNull() ?: return
 
         if (detail.songs.isEmpty()) {
@@ -3702,11 +3732,22 @@ class MusicService : MediaLibraryService() {
 
     private fun writePlaybackSnapshotOnUnload(snapshot: PlaybackQueueSnapshot?) {
         playbackSnapshotUnloadWriteJob?.cancel()
-        playbackSnapshotUnloadWriteJob = appScope.launch {
-            runCatching {
-                persistSnapshotToMultiQueue(snapshot)
-            }.onFailure { e ->
-                Timber.tag(TAG).w(e, "Failed to persist multi-queue snapshot during unload")
+        if (snapshot == null || snapshot.items.isEmpty()) return
+        val writeJob = appScope.launch {
+            withContext(kotlinx.coroutines.NonCancellable) {
+                runCatching {
+                    persistSnapshotToMultiQueue(snapshot)
+                }.onFailure { e ->
+                    Timber.tag(TAG).w(e, "Failed to persist multi-queue snapshot during unload")
+                }
+            }
+        }
+        playbackSnapshotUnloadWriteJob = writeJob
+        runCatching {
+            kotlinx.coroutines.runBlocking {
+                kotlinx.coroutines.withTimeoutOrNull(UNLOAD_SNAPSHOT_FLUSH_TIMEOUT_MS) {
+                    writeJob.join()
+                }
             }
         }
     }
@@ -3719,8 +3760,8 @@ class MusicService : MediaLibraryService() {
      * the correct position.
      */
     private fun flushPendingPlaybackSnapshotOnDestroy() {
+        periodicSnapshotJob?.cancel()
         if (isPlaybackUnloadInProgress || isRestoringPlaybackSnapshot) return
-        if (playbackSnapshotPersistJob?.isActive != true) return
         playbackSnapshotPersistJob?.cancel()
         val snapshot = capturePlaybackSnapshotFromPlayer(playWhenReadyOverride = false)
             ?: return

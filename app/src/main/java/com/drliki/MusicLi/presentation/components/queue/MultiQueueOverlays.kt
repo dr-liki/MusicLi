@@ -351,19 +351,24 @@ fun MultiQueueOverlaysHost(
     }
 
     lockPrompt?.let { prompt ->
+        val isReorderAction = prompt.actionLabel.contains("reorder", ignoreCase = true)
         MusicLiDialog(
             onDismissRequest = playerViewModel::dismissLockPrompt,
             icon = Icons.Rounded.Lock,
             title = "Queue is locked",
             confirmText = "Unlock & Continue",
             onConfirm = playerViewModel::resolveLockPromptUnlock,
-            neutralText = "Play in New Queue",
-            onNeutral = playerViewModel::resolveLockPromptPlayInNewQueue,
+            neutralText = if (isReorderAction) null else "Play in New Queue",
+            onNeutral = if (isReorderAction) null else playerViewModel::resolveLockPromptPlayInNewQueue,
             dismissText = "Cancel",
             onDismiss = playerViewModel::dismissLockPrompt,
         ) {
             Text(
-                text = "\"${prompt.queueTitle}\" has Strict Cursor Lock enabled. Unlock it to ${prompt.actionLabel}, or play in a new queue.",
+                text = if (isReorderAction) {
+                    "\"${prompt.queueTitle}\" has Strict Cursor Lock enabled. Unlock it to ${prompt.actionLabel}."
+                } else {
+                    "\"${prompt.queueTitle}\" has Strict Cursor Lock enabled. Unlock it to ${prompt.actionLabel}, or play in a new queue."
+                },
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

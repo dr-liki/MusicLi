@@ -45,6 +45,7 @@ import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.AddAPhoto
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.ImageSearch
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Headphones
@@ -98,6 +99,7 @@ import com.drliki.MusicLi.presentation.components.DetailSongSelectionControls
 import com.drliki.MusicLi.presentation.components.DetailSongSelectionControlsHeight
 import com.drliki.MusicLi.presentation.components.ExpressiveScrollBar
 import com.drliki.MusicLi.presentation.components.MiniPlayerHeight
+import com.drliki.MusicLi.presentation.components.OnlineArtworkGridSheet
 import com.drliki.MusicLi.presentation.components.PlaylistBottomSheet
 import com.drliki.MusicLi.presentation.components.PlayerSheetAwareBackHandler
 import com.drliki.MusicLi.presentation.components.SmartImageCompactListTargetSize
@@ -189,6 +191,8 @@ fun ArtistDetailScreen(
     val bottomBarHeightDp = resolveNavBarOccupiedHeight(systemNavBarInset, navBarCompactMode, useNavigationRail)
     var showPlaylistBottomSheet by remember { mutableStateOf(false) }
     var showArtistPlaylistSheet by remember { mutableStateOf(false) }
+    var showOnlineArtistImageSheet by remember { mutableStateOf(false) }
+    val onlineArtistImageState by viewModel.onlineImageSearchState.collectAsStateWithLifecycle()
     val configuration = LocalConfiguration.current
     val density = LocalDensity.current
     val coroutineScope = rememberCoroutineScope()
@@ -712,6 +716,13 @@ fun ArtistDetailScreen(
                             hasCustomImage = !artist.customImageUri.isNullOrBlank(),
                             onBackPressed = onBack,
                             onChangeImage = { imagePickerLauncher.launch("image/*") },
+                            onSearchOnlineImage = {
+                                val currentArtistName = artist.name
+                                viewModel.resetOnlineImageSearch()
+                                viewModel.updateOnlineImageQuery(currentArtistName)
+                                showOnlineArtistImageSheet = true
+                                viewModel.searchOnlineArtistImages(currentArtistName)
+                            },
                             onClearCustomImage = { viewModel.clearCustomImage() }
                         )
                     } else {
@@ -735,6 +746,13 @@ fun ArtistDetailScreen(
                                 }
                             },
                             onChangeImage = { imagePickerLauncher.launch("image/*") },
+                            onSearchOnlineImage = {
+                                val currentArtistName = artist.name
+                                viewModel.resetOnlineImageSearch()
+                                viewModel.updateOnlineImageQuery(currentArtistName)
+                                showOnlineArtistImageSheet = true
+                                viewModel.searchOnlineArtistImages(currentArtistName)
+                            },
                             onClearCustomImage = { viewModel.clearCustomImage() }
                         )
                     }
@@ -863,6 +881,29 @@ fun ArtistDetailScreen(
                 },
                 removeFromListTrigger = removeFromListTrigger
             )
+            if (showOnlineArtistImageSheet) {
+                OnlineArtworkGridSheet(
+                    title = "Online artist images",
+                    query = onlineArtistImageState.query,
+                    options = onlineArtistImageState.options,
+                    isLoading = onlineArtistImageState.isLoading,
+                    hasSearched = onlineArtistImageState.hasSearched,
+                    selectedSource = onlineArtistImageState.selectedSource,
+                    applyingOptionId = onlineArtistImageState.applyingOptionId,
+                    errorMessage = onlineArtistImageState.errorMessage,
+                    sourceErrors = onlineArtistImageState.sourceErrors,
+                    onQueryChange = viewModel::updateOnlineImageQuery,
+                    onSearch = viewModel::searchOnlineArtistImages,
+                    onSourceSelect = viewModel::selectOnlineImageSource,
+                    onSelectOption = { option ->
+                        viewModel.selectOnlineArtistImage(option) { success ->
+                            if (success) showOnlineArtistImageSheet = false
+                        }
+                    },
+                    onDismiss = { showOnlineArtistImageSheet = false },
+                )
+            }
+
             if (showPlaylistBottomSheet) {
                 val playlistUiState by playlistViewModel.uiState.collectAsStateWithLifecycle()
 
@@ -1176,6 +1217,7 @@ private fun SharedArtistTopBarProbe(
     hasCustomImage: Boolean,
     onBackPressed: () -> Unit,
     onChangeImage: () -> Unit,
+    onSearchOnlineImage: () -> Unit,
     onClearCustomImage: () -> Unit
 ) {
     var showImageMenu by remember { mutableStateOf(false) }
@@ -1261,6 +1303,7 @@ private fun SharedArtistTopBarProbe(
                         actions = artistImageMenuActions(
                             hasCustomImage = hasCustomImage,
                             onChangeImage = onChangeImage,
+                            onSearchOnlineImage = onSearchOnlineImage,
                             onClearCustomImage = onClearCustomImage
                         )
                     )
@@ -1283,6 +1326,7 @@ private fun CustomCollapsingTopBar(
     onBackPressed: () -> Unit,
     onPlayClick: () -> Unit,
     onChangeImage: () -> Unit,
+    onSearchOnlineImage: () -> Unit,
     onClearCustomImage: () -> Unit
 ) {
     val surfaceColor = MaterialTheme.colorScheme.surface
@@ -1410,6 +1454,7 @@ private fun CustomCollapsingTopBar(
                             actions = artistImageMenuActions(
                                 hasCustomImage = hasCustomImage,
                                 onChangeImage = onChangeImage,
+                                onSearchOnlineImage = onSearchOnlineImage,
                                 onClearCustomImage = onClearCustomImage
                             )
                         )
@@ -1550,19 +1595,22 @@ private fun MusicIconPattern(modifier: Modifier = Modifier) {
 private fun artistImageMenuActions(
     hasCustomImage: Boolean,
     onChangeImage: () -> Unit,
+    onSearchOnlineImage: () -> Unit,
     onClearCustomImage: () -> Unit
 ): ImmutableList<DetailHeroMenuAction> {
     val changePhoto = stringResource(R.string.presentation_batch_d_change_photo)
     val resetToDefault = stringResource(R.string.presentation_batch_d_reset_to_default)
-    return remember(hasCustomImage, changePhoto, resetToDefault, onChangeImage, onClearCustomImage) {
+    return remember(hasCustomImage, changePhoto, resetToDefault, onChangeImage, onSearchOnlineImage, onClearCustomImage) {
         val changePhotoAction = DetailHeroMenuAction(changePhoto, Icons.Rounded.AddAPhoto, onChangeImage)
+        val searchOnlineAction = DetailHeroMenuAction("Search online", Icons.Rounded.ImageSearch, onSearchOnlineImage)
         if (hasCustomImage) {
             persistentListOf(
                 changePhotoAction,
+                searchOnlineAction,
                 DetailHeroMenuAction(resetToDefault, Icons.Rounded.Delete, onClearCustomImage)
             )
         } else {
-            persistentListOf(changePhotoAction)
+            persistentListOf(changePhotoAction, searchOnlineAction)
         }
     }
 }

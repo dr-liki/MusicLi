@@ -36,8 +36,10 @@ import androidx.compose.foundation.shape.CircleShape
 import com.drliki.MusicLi.ui.theme.ShapeCache
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.CalendarToday
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Card
@@ -49,10 +51,12 @@ import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.InputChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.DockedSearchBar
 import androidx.compose.material3.SearchBarDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
 import androidx.window.core.layout.WindowSizeClass
 import androidx.compose.runtime.Composable
@@ -279,6 +283,11 @@ fun SearchScreen(
     }.collectAsStateWithLifecycle(initialValue = SearchUiSlice())
     val currentFilter = searchUiState.selectedSearchFilter
     val genres by playerViewModel.genres.collectAsStateWithLifecycle()
+    val searchHistory by remember(playerViewModel) {
+        playerViewModel.playerUiState
+            .map { it.searchHistory }
+            .distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = persistentListOf())
     val stablePlayerState by playerViewModel.stablePlayerState.collectAsStateWithLifecycle()
     val favoriteSongIds by playerViewModel.favoriteSongIds.collectAsStateWithLifecycle()
     val selectedSongForInfo by playerViewModel.selectedSongForInfo.collectAsStateWithLifecycle()
@@ -292,6 +301,7 @@ fun SearchScreen(
             name = "search_screen_entered",
         )
         onSearchBarActiveChange(false)
+        playerViewModel.loadSearchHistory()
         withFrameNanos { }
         AdvancedPerformanceDiagnostics.recordEventIfEnabled(
             type = AdvancedPerformanceDiagnostics.EventTypes.UI,
@@ -303,6 +313,9 @@ fun SearchScreen(
                 "genreCount" to genres.size.toString(),
             )
         }
+        delay(80L)
+        runCatching { searchInputFocusRequester.requestFocus() }
+        keyboardController?.show()
     }
 
     LaunchedEffect(playerViewModel, keyboardController) {
@@ -415,12 +428,19 @@ fun SearchScreen(
                                     )
                                 },
                                 leadingIcon = {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Search,
-                                        contentDescription = stringResource(R.string.cd_search_icon),
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(24.dp)
-                                    )
+                                    IconButton(
+                                        onClick = {
+                                            keyboardController?.hide()
+                                            navController.popBackStack()
+                                        }
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                            contentDescription = stringResource(R.string.auth_cd_back),
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(24.dp)
+                                        )
+                                    }
                                 },
                                 trailingIcon = {
                                     if (searchQuery.isNotBlank()) {
@@ -492,51 +512,91 @@ fun SearchScreen(
                     (enter togetherWith exit).using(SizeTransform(clip = false))
                 },
                 label = "search_mode_transition"
-            ) { isGenreMode ->
-                if (isGenreMode) {
-                    Column(modifier = Modifier.fillMaxSize()) {
-                        if (isGenreSelectionMode) {
-                            SelectionActionRow(
-                                selectedCount = selectedGenres.size,
-                                onSelectAll = { selectedGenres = genres },
-                                onDeselect = { selectedGenres = persistentListOf() },
-                                onOptionsClick = { showGenreMultiSelectionSheet = true },
+            ) { isBlankMode ->
+                if (isBlankMode) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 24.dp, vertical = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        if (searchHistory.isNotEmpty()) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = "Recent searches",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                TextButton(onClick = { playerViewModel.clearSearchHistory() }) {
+                                    Text("Clear")
+                                }
+                            }
+                            FlowRow(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                searchHistory.forEach { item ->
+                                    InputChip(
+                                        selected = false,
+                                        onClick = {
+                                            searchQuery = item.query
+                                            playerViewModel.updateSearchQuery(item.query)
+                                            playerViewModel.onSearchQuerySubmitted(item.query)
+                                            keyboardController?.hide()
+                                        },
+                                        label = { Text(item.query) },
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = Icons.Rounded.History,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        },
+                                        trailingIcon = {
+                                            IconButton(
+                                                onClick = { playerViewModel.deleteSearchHistoryItem(item.query) },
+                                                modifier = Modifier.size(20.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Close,
+                                                    contentDescription = "Remove",
+                                                    modifier = Modifier.size(14.dp)
+                                                )
+                                            }
+                                        }
+                                    )
+                                }
+                            }
+                        } else {
+                            Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 6.dp)
-                            )
-                        }
-                        Box(modifier = Modifier.fillMaxSize()) {
-                            GenreCategoriesGrid(
-                                genres = genres,
-                                onGenreClick = { genre ->
-                                    Timber.tag("SearchScreen")
-                                        .d("Genre clicked: ${genre.name} (ID: ${genre.id})")
-                                    val encodedGenreId = java.net.URLEncoder.encode(genre.id, "UTF-8")
-                                    navController.navigateSafely(Screen.GenreDetail.createRoute(encodedGenreId))
-                                },
-                                playerViewModel = playerViewModel,
-                                modifier = Modifier.padding(top = 12.dp),
-                                isSelectionMode = isGenreSelectionMode,
-                                selectedGenreIds = selectedGenreIds,
-                                onGenreLongPress = { genre ->
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    toggleGenreSelection(genre)
-                                },
-                                onGenreSelectionToggle = toggleGenreSelection,
-                                getSelectionIndex = { genreId ->
-                                    val idx = selectedGenres.indexOfFirst { it.id == genreId }
-                                    if (idx >= 0) idx + 1 else null
+                                    .padding(top = 64.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Search,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(40.dp),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.search_placeholder),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
                                 }
-                            )
-
-                            SelectionCountPill(
-                                selectedCount = selectedGenres.size,
-                                modifier = Modifier
-                                    .align(Alignment.TopCenter)
-                                    .zIndex(2f)
-                                    .padding(top = 16.dp)
-                            )
+                            }
                         }
                     }
                 } else {

@@ -65,6 +65,7 @@ import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.SelectAll
@@ -895,6 +896,20 @@ fun LibraryScreen(
                                 contentColor = MaterialTheme.colorScheme.onPrimaryContainer
                             ),
                             onClick = {
+                                navController.navigateSafely(Screen.Search.route)
+                            }
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Search,
+                                contentDescription = stringResource(R.string.search)
+                            )
+                        }
+                        FilledIconButton(
+                            colors = IconButtonDefaults.filledIconButtonColors(
+                                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                            ),
+                            onClick = {
                                 navController.navigateSafely(Screen.AudioBookmarks.route)
                             }
                         ) {
@@ -1119,6 +1134,7 @@ fun LibraryScreen(
                         AnimatedContent(
                             targetState = hasSelectionInCurrentTab,
                             label = "ActionRowModeSwitch",
+                            contentAlignment = Alignment.CenterStart,
                             transitionSpec = {
                                 (slideInHorizontally { -it } + fadeIn()) togetherWith
                                         (slideOutHorizontally { it } + fadeOut())
@@ -1129,7 +1145,7 @@ fun LibraryScreen(
                                     start = 10.dp,
                                     end = 10.dp
                                 )
-                                .heightIn(min = 56.dp)
+                                .heightIn(min = 48.dp)
                         ) { inSelectionMode ->
                             if (inSelectionMode) {
                                 if (visibleCurrentTabId == LibraryTabId.PLAYLISTS && isPlaylistSelectionMode) {
@@ -1623,7 +1639,7 @@ fun LibraryScreen(
                                 state = pagerState,
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .padding(top = 8.dp),
+                                    .padding(top = 2.dp),
                                 pageSpacing = 0.dp,
                                 beyondViewportPageCount = 1,
                                 key = { it }
@@ -2466,66 +2482,52 @@ private fun LibraryInlineSyncIndicator(
     visible: Boolean,
     syncManager: com.drliki.MusicLi.data.worker.SyncManager
 ) {
-    // Reserved slot: height follows the scaled label so large fonts cannot
-    // squeeze out the progress bar. The space is reserved whether or not
-    // sync is running, and only the contents fade, so the list never shifts.
-    val labelStyle = MaterialTheme.typography.labelSmall
-    val density = LocalDensity.current
-    val labelHeight = with(density) {
-        (if (labelStyle.lineHeight > labelStyle.fontSize) labelStyle.lineHeight else labelStyle.fontSize).toDp()
-    }
-    // vertical padding (6+6) + gap (4) + progress bar (4)
-    val reservedHeight = labelHeight + 20.dp
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(reservedHeight)
+    AnimatedVisibility(
+        visible = visible,
+        enter = androidx.compose.animation.fadeIn(animationSpec = tween(180)) +
+            androidx.compose.animation.expandVertically(animationSpec = tween(180)),
+        exit = androidx.compose.animation.fadeOut(animationSpec = tween(160)) +
+            androidx.compose.animation.shrinkVertically(animationSpec = tween(160))
     ) {
-        AnimatedVisibility(
-            visible = visible,
-            enter = androidx.compose.animation.fadeIn(animationSpec = tween(180)),
-            exit = androidx.compose.animation.fadeOut(animationSpec = tween(160))
+        val syncProgress by syncManager.syncProgress
+            .collectAsStateWithLifecycle(initialValue = SyncProgress())
+
+        val phaseLabel = when (syncProgress.phase) {
+            SyncProgress.SyncPhase.FETCHING_MEDIASTORE ->
+                stringResource(R.string.sync_scanning)
+            SyncProgress.SyncPhase.PROCESSING_FILES,
+            SyncProgress.SyncPhase.SAVING_TO_DATABASE ->
+                stringResource(R.string.sync_processing)
+            SyncProgress.SyncPhase.SCANNING_LRC ->
+                stringResource(R.string.library_background_sync_lyrics)
+            SyncProgress.SyncPhase.CLEANING_CACHE ->
+                stringResource(R.string.library_background_sync_cache)
+            SyncProgress.SyncPhase.SYNCING_CLOUD ->
+                stringResource(R.string.library_background_sync_cloud)
+            else ->
+                stringResource(R.string.sync_in_progress)
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 6.dp)
         ) {
-            val syncProgress by syncManager.syncProgress
-                .collectAsStateWithLifecycle(initialValue = SyncProgress())
-
-            val phaseLabel = when (syncProgress.phase) {
-                SyncProgress.SyncPhase.FETCHING_MEDIASTORE ->
-                    stringResource(R.string.sync_scanning)
-                SyncProgress.SyncPhase.PROCESSING_FILES,
-                SyncProgress.SyncPhase.SAVING_TO_DATABASE ->
-                    stringResource(R.string.sync_processing)
-                SyncProgress.SyncPhase.SCANNING_LRC ->
-                    stringResource(R.string.library_background_sync_lyrics)
-                SyncProgress.SyncPhase.CLEANING_CACHE ->
-                    stringResource(R.string.library_background_sync_cache)
-                SyncProgress.SyncPhase.SYNCING_CLOUD ->
-                    stringResource(R.string.library_background_sync_cloud)
-                else ->
-                    stringResource(R.string.sync_in_progress)
-            }
-
-            Column(
+            Text(
+                text = phaseLabel,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            LinearWavyProgressIndicator(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 6.dp)
-            ) {
-                Text(
-                    text = phaseLabel,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                LinearWavyProgressIndicator(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(4.dp),
-                    color = MaterialTheme.colorScheme.primary,
-                    trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
-                )
-            }
+                    .height(4.dp),
+                color = MaterialTheme.colorScheme.primary,
+                trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
+            )
         }
     }
 }

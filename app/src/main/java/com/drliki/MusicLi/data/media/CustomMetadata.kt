@@ -34,6 +34,10 @@ data class CustomMetadataChanges(
         get() = rating !is MetadataValueUpdate.Keep ||
             year !is MetadataValueUpdate.Keep ||
             fields.isNotEmpty()
+
+    /** True only when rating or custom key/value fields changed (year is handled by primary writers). */
+    val hasCustomFieldOrRatingChanges: Boolean
+        get() = rating !is MetadataValueUpdate.Keep || fields.isNotEmpty()
 }
 
 enum class MetadataTagFamily {

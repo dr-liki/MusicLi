@@ -56,6 +56,7 @@ class OnlineTagSearchViewModel @Inject constructor(
     val uiState: StateFlow<UiState> = _uiState.asStateFlow()
 
     private var searchJob: Job? = null
+    private var coverFetchJob: Job? = null
 
     fun setLanguageAsGenre(enabled: Boolean) {
         viewModelScope.launch {
@@ -73,6 +74,7 @@ class OnlineTagSearchViewModel @Inject constructor(
 
     fun reset() {
         searchJob?.cancel()
+        coverFetchJob?.cancel()
         _uiState.value = UiState()
     }
 
@@ -129,13 +131,31 @@ class OnlineTagSearchViewModel @Inject constructor(
         candidate: OnlineTagCandidate,
         onComplete: (CoverArtUpdate?) -> Unit,
     ) {
-        if (candidate.artworkUrl.isNullOrBlank() && candidate.artworkFallbackUrl.isNullOrBlank()) {
+        if (candidate.artworkUrl.isNullOrBlank() && candidate.artworkFallbackUrl.isNullOrBlank() && candidate.previewThumbUrl.isNullOrBlank()) {
             onComplete(null)
             return
         }
+        coverFetchJob?.cancel()
         _uiState.update { it.copy(isFetchingCover = true) }
-        viewModelScope.launch {
+        coverFetchJob = viewModelScope.launch {
             val update = runCatching { repository.fetchCoverArt(candidate) }.getOrNull()
+            _uiState.update { it.copy(isFetchingCover = false) }
+            onComplete(update)
+        }
+    }
+
+    fun fetchCoverArtByUrls(
+        urls: List<String>,
+        onComplete: (CoverArtUpdate?) -> Unit,
+    ) {
+        if (urls.all { it.isBlank() }) {
+            onComplete(null)
+            return
+        }
+        coverFetchJob?.cancel()
+        _uiState.update { it.copy(isFetchingCover = true) }
+        coverFetchJob = viewModelScope.launch {
+            val update = runCatching { repository.fetchArtworkFromUrls(urls) }.getOrNull()
             _uiState.update { it.copy(isFetchingCover = false) }
             onComplete(update)
         }

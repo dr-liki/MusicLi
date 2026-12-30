@@ -50,7 +50,6 @@ import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.MusicNote
-import androidx.compose.material.icons.rounded.NewReleases
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PlaylistAdd
@@ -59,7 +58,8 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Shuffle
-import androidx.compose.material.icons.rounded.Whatshot
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
@@ -123,7 +123,6 @@ import coil.compose.AsyncImage
 import com.drliki.MusicLi.R
 import com.drliki.MusicLi.data.explore.ExploreAlbum
 import com.drliki.MusicLi.data.explore.ExploreArtist
-import com.drliki.MusicLi.data.explore.ExploreBrowseCategory
 import com.drliki.MusicLi.data.explore.ExploreDownloadItem
 import com.drliki.MusicLi.data.explore.ExploreDownloadStatus
 import com.drliki.MusicLi.data.explore.ExplorePlaylist
@@ -753,18 +752,6 @@ fun ExploreScreen(
                     }
                 }
 
-                // 2x2 Browse & Discover bento grid
-                item {
-                    val selectedLang = uiState.selectedLanguage
-                        .takeUnless { it.equals("All", ignoreCase = true) }
-                    ExploreBrowseDiscoverGrid(
-                        selectedLanguage = selectedLang,
-                        onCategoryClick = { category, query, filter ->
-                            exploreViewModel.browseCategory(category, query, filter)
-                        },
-                    )
-                }
-
                 // Vertical Recent searches
                 if (uiState.recentSearches.isNotEmpty()) {
                     item {
@@ -866,7 +853,7 @@ fun ExploreScreen(
                             )
                         }
                         item(key = "explore_albums_rail") {
-                            ExploreTintedTileRail(
+                            ExploreVinylMixRail(
                                 items = albumCards,
                                 onItemClick = { index ->
                                     feed.topAlbums.getOrNull(index)?.let(exploreViewModel::openAlbum)
@@ -896,7 +883,7 @@ fun ExploreScreen(
                             )
                         }
                         item(key = "explore_playlists_rail") {
-                            ExploreVinylMixRail(
+                            ExploreTintedTileRail(
                                 items = playlistCards,
                                 onItemClick = { index ->
                                     feed.featuredPlaylists.getOrNull(index)?.let(exploreViewModel::openPlaylist)
@@ -926,7 +913,7 @@ fun ExploreScreen(
                             )
                         }
                         item(key = "explore_popular_playlists_rail") {
-                            ExploreVinylMixRail(
+                            ExploreTintedTileRail(
                                 items = popularCards,
                                 onItemClick = { index ->
                                     feed.popularPlaylists.getOrNull(index)?.let(exploreViewModel::openPlaylist)
@@ -974,8 +961,22 @@ fun ExploreScreen(
                     }
                 }
             } else {
-                // Search Filter Tabs
+                // Search Filter Tabs (hide empty tabs once results have loaded)
                 item {
+                    val res = uiState.searchResults
+                    val visibleTabs = if (uiState.isSearching || uiState.searchError != null) {
+                        ExploreFilterTab.entries
+                    } else {
+                        ExploreFilterTab.entries.filter { tab ->
+                            when (tab) {
+                                ExploreFilterTab.ALL -> true
+                                ExploreFilterTab.SONGS -> res.songs.isNotEmpty()
+                                ExploreFilterTab.ALBUMS -> res.albums.isNotEmpty()
+                                ExploreFilterTab.PLAYLISTS -> res.playlists.isNotEmpty()
+                                ExploreFilterTab.ARTISTS -> res.artists.isNotEmpty()
+                            } || tab == uiState.selectedFilter
+                        }
+                    }
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -983,7 +984,7 @@ fun ExploreScreen(
                             .padding(horizontal = 16.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        ExploreFilterTab.entries.forEach { tab ->
+                        visibleTabs.forEach { tab ->
                             FilterChip(
                                 selected = uiState.selectedFilter == tab,
                                 onClick = { exploreViewModel.selectFilterTab(tab) },
@@ -1071,7 +1072,7 @@ fun ExploreScreen(
                             )
                         }
                         item(key = "search_albums_rail") {
-                            ExploreTintedTileRail(
+                            ExploreVinylMixRail(
                                 items = albumCards,
                                 onItemClick = { index ->
                                     res.albums.getOrNull(index)?.let(exploreViewModel::openAlbum)
@@ -1100,7 +1101,7 @@ fun ExploreScreen(
                             )
                         }
                         item(key = "search_playlists_rail") {
-                            ExploreVinylMixRail(
+                            ExploreTintedTileRail(
                                 items = playlistCards,
                                 onItemClick = { index ->
                                     res.playlists.getOrNull(index)?.let(exploreViewModel::openPlaylist)
@@ -1434,148 +1435,6 @@ private fun ExploreSectionHeader(
                     text = "Shuffle",
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun ExploreBrowseDiscoverGrid(
-    selectedLanguage: String?,
-    onCategoryClick: (category: ExploreBrowseCategory, query: String, filter: ExploreFilterTab) -> Unit,
-) {
-    val langLower = selectedLanguage?.lowercase().orEmpty()
-    val newReleasesQuery = if (selectedLanguage != null) "$selectedLanguage New Releases" else "New Releases"
-    val chartsQuery = if (selectedLanguage != null) "$selectedLanguage Charts" else "Top Charts"
-    val playlistsQuery = if (selectedLanguage != null) "$selectedLanguage Playlists" else "Featured Playlists"
-    val artistsQuery = when (langLower) {
-        "english" -> "The Weeknd"
-        "kannada" -> "Sanjith Hegde"
-        "tamil" -> "Anirudh"
-        "telugu" -> "Sid Sriram"
-        "punjabi" -> "Diljit Dosanjh"
-        else -> "Arijit Singh"
-    }
-
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        ExploreSectionHeader(
-            title = "Browse & Discover",
-            subtitle = "Jump straight into curated feeds",
-        )
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                ExploreBrowseCategoryTile(
-                    title = "New Releases",
-                    subtitle = "Fresh albums & hits",
-                    icon = Icons.Rounded.NewReleases,
-                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    onClick = { onCategoryClick(ExploreBrowseCategory.NEW_RELEASES, newReleasesQuery, ExploreFilterTab.ALBUMS) },
-                    modifier = Modifier.weight(1f),
-                )
-                ExploreBrowseCategoryTile(
-                    title = "Charts",
-                    subtitle = "Trending & viral",
-                    icon = Icons.Rounded.Whatshot,
-                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                    onClick = { onCategoryClick(ExploreBrowseCategory.CHARTS, chartsQuery, ExploreFilterTab.ALL) },
-                    modifier = Modifier.weight(1f),
-                )
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                ExploreBrowseCategoryTile(
-                    title = "Playlists",
-                    subtitle = "Moods & mixes",
-                    icon = Icons.Rounded.QueueMusic,
-                    containerColor = MaterialTheme.colorScheme.tertiaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
-                    onClick = { onCategoryClick(ExploreBrowseCategory.PLAYLISTS, playlistsQuery, ExploreFilterTab.PLAYLISTS) },
-                    modifier = Modifier.weight(1f),
-                )
-                ExploreBrowseCategoryTile(
-                    title = "Artists",
-                    subtitle = "Top voices",
-                    icon = Icons.Rounded.Person,
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    contentColor = MaterialTheme.colorScheme.onSurface,
-                    onClick = { onCategoryClick(ExploreBrowseCategory.ARTISTS, artistsQuery, ExploreFilterTab.ARTISTS) },
-                    modifier = Modifier.weight(1f),
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun ExploreBrowseCategoryTile(
-    title: String,
-    subtitle: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    containerColor: Color,
-    contentColor: Color,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val interactionSource = remember { MutableInteractionSource() }
-    Surface(
-        onClick = onClick,
-        interactionSource = interactionSource,
-        shape = RoundedCornerShape(22.dp),
-        color = containerColor,
-        modifier = modifier
-            .height(78.dp)
-            .hapticPress(interactionSource)
-            .tiltOnPress(interactionSource, maxDegrees = 4f),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Surface(
-                shape = CircleShape,
-                color = contentColor.copy(alpha = 0.14f),
-                modifier = Modifier.size(38.dp),
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        tint = contentColor,
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-            }
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = contentColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = contentColor.copy(alpha = 0.78f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
@@ -2219,41 +2078,73 @@ private fun ExploreDetailSheetContent(
                 val savedQueue = allQueues.firstOrNull {
                     it.queueId == descriptor.queueId && it.trackCount > 0 && it.queueId != activeQueueId
                 }
+                var showFilter by remember(album.id) { mutableStateOf(false) }
                 var filterQuery by remember(album.id) { mutableStateOf("") }
+                val filterFocusRequester = remember(album.id) { FocusRequester() }
                 val filteredSongs = remember(album.songs, filterQuery) {
                     val q = filterQuery.trim()
                     if (q.isEmpty()) album.songs else album.songs.filter {
                         it.title.contains(q, ignoreCase = true) || it.artist.contains(q, ignoreCase = true)
                     }
                 }
+                LaunchedEffect(showFilter) {
+                    if (showFilter) runCatching { filterFocusRequester.requestFocus() }
+                }
                 CollectionDetailHeader(
                     title = album.title,
                     subtitle = "${album.artist}${if (album.year > 0) " • ${album.year}" else ""}",
                     artworkUrl = album.artworkUrl,
+                    isSearchActive = showFilter,
                     onPlayAll = {
                         filteredSongs.firstOrNull()?.let { first ->
                             onStreamSong(filteredSongs, first, album.title, descriptor)
                         }
                     },
+                    onShufflePlay = {
+                        if (filteredSongs.isNotEmpty()) {
+                            onShuffleSongs(filteredSongs, album.title, descriptor)
+                        }
+                    },
+                    onSearchToggle = {
+                        showFilter = !showFilter
+                        if (!showFilter) filterQuery = ""
+                    },
+                    onSaveAsPlaylist = {
+                        if (filteredSongs.isNotEmpty()) {
+                            onSavePlaylist(
+                                ExplorePlaylist(
+                                    id = album.id,
+                                    title = album.title,
+                                    subtitle = album.artist,
+                                    language = album.language,
+                                    songCount = filteredSongs.size,
+                                    artworkUrl = album.artworkUrl,
+                                    songs = filteredSongs,
+                                ),
+                                filteredSongs,
+                            )
+                        }
+                    },
                     onDownloadAll = { onDownloadAll(album.title, filteredSongs) },
                 )
-                if (album.songs.size >= 5) {
+                if (showFilter) {
                     OutlinedTextField(
                         value = filterQuery,
                         onValueChange = { filterQuery = it },
-                        placeholder = { Text("Filter songs…") },
+                        placeholder = { Text(stringResource(R.string.explore_filter_in_collection)) },
                         leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                        trailingIcon = if (filterQuery.isNotEmpty()) {
-                            {
-                                IconButton(onClick = { filterQuery = "" }) {
-                                    Icon(Icons.Rounded.Close, contentDescription = "Clear", modifier = Modifier.size(18.dp))
-                                }
+                        trailingIcon = {
+                            IconButton(onClick = {
+                                if (filterQuery.isNotEmpty()) filterQuery = "" else showFilter = false
+                            }) {
+                                Icon(Icons.Rounded.Close, contentDescription = "Clear", modifier = Modifier.size(18.dp))
                             }
-                        } else null,
+                        },
                         singleLine = true,
                         shape = RoundedCornerShape(16.dp),
                         modifier = Modifier
                             .fillMaxWidth()
+                            .focusRequester(filterFocusRequester)
                             .padding(horizontal = 16.dp, vertical = 6.dp),
                     )
                 }
@@ -2289,7 +2180,9 @@ private fun ExploreDetailSheetContent(
                 val savedQueue = allQueues.firstOrNull {
                     it.queueId == descriptor.queueId && it.trackCount > 0 && it.queueId != activeQueueId
                 }
+                var showFilter by remember(playlist.id) { mutableStateOf(false) }
                 var filterQuery by remember(playlist.id) { mutableStateOf("") }
+                val filterFocusRequester = remember(playlist.id) { FocusRequester() }
                 val filteredSongs = remember(playlist.songs, filterQuery) {
                     val q = filterQuery.trim()
                     if (q.isEmpty()) playlist.songs else playlist.songs.filter {
@@ -2298,40 +2191,53 @@ private fun ExploreDetailSheetContent(
                             it.albumName.contains(q, ignoreCase = true)
                     }
                 }
+                LaunchedEffect(showFilter) {
+                    if (showFilter) runCatching { filterFocusRequester.requestFocus() }
+                }
                 CollectionDetailHeader(
                     title = playlist.title,
                     subtitle = playlist.subtitle,
                     artworkUrl = playlist.artworkUrl,
+                    isSearchActive = showFilter,
                     onPlayAll = {
                         filteredSongs.firstOrNull()?.let { first ->
                             onStreamSong(filteredSongs, first, playlist.title, descriptor)
                         }
                     },
+                    onShufflePlay = {
+                        if (filteredSongs.isNotEmpty()) {
+                            onShuffleSongs(filteredSongs, playlist.title, descriptor)
+                        }
+                    },
+                    onSearchToggle = {
+                        showFilter = !showFilter
+                        if (!showFilter) filterQuery = ""
+                    },
+                    onSaveAsPlaylist = {
+                        if (playlist.songs.isNotEmpty()) {
+                            onSavePlaylist(playlist, filteredSongs)
+                        }
+                    },
                     onDownloadAll = { onDownloadAll(playlist.title, filteredSongs) },
-                    onShufflePlay = if (filteredSongs.isNotEmpty()) {
-                        { onShuffleSongs(filteredSongs, playlist.title, descriptor) }
-                    } else null,
-                    onSaveAsPlaylist = if (playlist.songs.isNotEmpty()) {
-                        { onSavePlaylist(playlist, filteredSongs) }
-                    } else null,
                 )
-                if (playlist.songs.size >= 5) {
+                if (showFilter) {
                     OutlinedTextField(
                         value = filterQuery,
                         onValueChange = { filterQuery = it },
-                        placeholder = { Text("Filter songs…") },
+                        placeholder = { Text(stringResource(R.string.explore_filter_in_collection)) },
                         leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                        trailingIcon = if (filterQuery.isNotEmpty()) {
-                            {
-                                IconButton(onClick = { filterQuery = "" }) {
-                                    Icon(Icons.Rounded.Close, contentDescription = "Clear", modifier = Modifier.size(18.dp))
-                                }
+                        trailingIcon = {
+                            IconButton(onClick = {
+                                if (filterQuery.isNotEmpty()) filterQuery = "" else showFilter = false
+                            }) {
+                                Icon(Icons.Rounded.Close, contentDescription = "Clear", modifier = Modifier.size(18.dp))
                             }
-                        } else null,
+                        },
                         singleLine = true,
                         shape = RoundedCornerShape(16.dp),
                         modifier = Modifier
                             .fillMaxWidth()
+                            .focusRequester(filterFocusRequester)
                             .padding(horizontal = 16.dp, vertical = 6.dp),
                     )
                 }
@@ -2368,11 +2274,19 @@ private fun ExploreDetailSheetContent(
                     it.queueId == descriptor.queueId && it.trackCount > 0 && it.queueId != activeQueueId
                 }
                 var artistSort by remember(artist.id) { mutableStateOf("popular") }
-                val displayedSongs = remember(artist.topSongs, artistSort) {
-                    when (artistSort) {
+                var showFilter by remember(artist.id) { mutableStateOf(false) }
+                var filterQuery by remember(artist.id) { mutableStateOf("") }
+                val filterFocusRequester = remember(artist.id) { FocusRequester() }
+                val displayedSongs = remember(artist.topSongs, artistSort, filterQuery) {
+                    val sorted = when (artistSort) {
                         "title" -> artist.topSongs.sortedBy { it.title.lowercase() }
                         "year" -> artist.topSongs.sortedByDescending { it.year }
                         else -> artist.topSongs
+                    }
+                    val q = filterQuery.trim()
+                    if (q.isEmpty()) sorted else sorted.filter {
+                        it.title.contains(q, ignoreCase = true) ||
+                            it.albumName.contains(q, ignoreCase = true)
                     }
                 }
                 val displayedAlbums = remember(artist.topAlbums, artistSort) {
@@ -2382,17 +2296,67 @@ private fun ExploreDetailSheetContent(
                         else -> artist.topAlbums
                     }
                 }
+                LaunchedEffect(showFilter) {
+                    if (showFilter) runCatching { filterFocusRequester.requestFocus() }
+                }
                 CollectionDetailHeader(
                     title = artist.name,
                     subtitle = artist.role,
                     artworkUrl = artist.artworkUrl,
+                    isSearchActive = showFilter,
                     onPlayAll = {
                         displayedSongs.firstOrNull()?.let { first ->
                             onStreamSong(displayedSongs, first, artist.name, descriptor)
                         }
                     },
+                    onShufflePlay = {
+                        if (displayedSongs.isNotEmpty()) {
+                            onShuffleSongs(displayedSongs, artist.name, descriptor)
+                        }
+                    },
+                    onSearchToggle = {
+                        showFilter = !showFilter
+                        if (!showFilter) filterQuery = ""
+                    },
+                    onSaveAsPlaylist = {
+                        if (displayedSongs.isNotEmpty()) {
+                            onSavePlaylist(
+                                ExplorePlaylist(
+                                    id = artist.id,
+                                    title = artist.name,
+                                    subtitle = artist.role,
+                                    language = "",
+                                    songCount = displayedSongs.size,
+                                    artworkUrl = artist.artworkUrl,
+                                    songs = displayedSongs,
+                                ),
+                                displayedSongs,
+                            )
+                        }
+                    },
                     onDownloadAll = { onDownloadAll(artist.name, displayedSongs) },
                 )
+                if (showFilter) {
+                    OutlinedTextField(
+                        value = filterQuery,
+                        onValueChange = { filterQuery = it },
+                        placeholder = { Text(stringResource(R.string.explore_filter_in_collection)) },
+                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                        trailingIcon = {
+                            IconButton(onClick = {
+                                if (filterQuery.isNotEmpty()) filterQuery = "" else showFilter = false
+                            }) {
+                                Icon(Icons.Rounded.Close, contentDescription = "Clear", modifier = Modifier.size(18.dp))
+                            }
+                        },
+                        singleLine = true,
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .focusRequester(filterFocusRequester)
+                            .padding(horizontal = 16.dp, vertical = 6.dp),
+                    )
+                }
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -2402,17 +2366,17 @@ private fun ExploreDetailSheetContent(
                     FilterChip(
                         selected = artistSort == "popular",
                         onClick = { artistSort = "popular" },
-                        label = { Text("Popular") },
+                        label = { Text(stringResource(R.string.explore_artist_sort_popular)) },
                     )
                     FilterChip(
                         selected = artistSort == "title",
                         onClick = { artistSort = "title" },
-                        label = { Text("A–Z") },
+                        label = { Text(stringResource(R.string.explore_artist_sort_title)) },
                     )
                     FilterChip(
                         selected = artistSort == "year",
                         onClick = { artistSort = "year" },
-                        label = { Text("Year") },
+                        label = { Text(stringResource(R.string.explore_artist_sort_year)) },
                     )
                 }
                 if (savedQueue != null) {
@@ -2451,9 +2415,10 @@ private fun ExploreDetailSheetContent(
                                     title = album.title,
                                     subtitle = album.artist,
                                     artworkUrl = album.artworkUrl,
+                                    badge = album.year.takeIf { it >= 2026 }?.let { "NEW" },
                                 )
                             }
-                            ExploreTintedTileRail(
+                            ExploreVinylMixRail(
                                 items = albumCards,
                                 onItemClick = { index ->
                                     displayedAlbums.getOrNull(index)?.let(onOpenAlbum)
@@ -2472,13 +2437,14 @@ private fun CollectionDetailHeader(
     title: String,
     subtitle: String,
     artworkUrl: String?,
+    isSearchActive: Boolean,
     onPlayAll: () -> Unit,
+    onShufflePlay: () -> Unit,
+    onSearchToggle: () -> Unit,
+    onSaveAsPlaylist: () -> Unit,
     onDownloadAll: () -> Unit,
-    onShufflePlay: (() -> Unit)? = null,
-    onSaveAsPlaylist: (() -> Unit)? = null,
 ) {
     val colors = rememberExploreCardColors(artworkUrl)
-    val showPlaylistActionGrid = onShufflePlay != null || onSaveAsPlaylist != null
     Surface(
         shape = RoundedCornerShape(22.dp),
         color = colors.container,
@@ -2524,119 +2490,97 @@ private fun CollectionDetailHeader(
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    if (!showPlaylistActionGrid) {
-                        Spacer(Modifier.height(8.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(
-                                onClick = onPlayAll,
-                                shape = CircleShape,
-                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
-                                modifier = Modifier.height(36.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = colors.accent,
-                                    contentColor = colors.onAccent,
-                                ),
-                            ) {
-                                Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text("Play")
-                            }
-                            FilledTonalButton(
-                                onClick = onDownloadAll,
-                                shape = CircleShape,
-                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
-                                modifier = Modifier.height(36.dp),
-                                colors = ButtonDefaults.filledTonalButtonColors(
-                                    containerColor = colors.content.copy(alpha = 0.14f),
-                                    contentColor = colors.content,
-                                ),
-                            ) {
-                                Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text(stringResource(R.string.explore_download_all))
-                            }
-                        }
-                    }
                 }
             }
-            if (showPlaylistActionGrid) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+            // Row 1: Play | Shuffle | Search (icon)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Button(
+                    onClick = onPlayAll,
+                    shape = CircleShape,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(40.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = colors.accent,
+                        contentColor = colors.onAccent,
+                    ),
                 ) {
-                    Button(
-                        onClick = onPlayAll,
-                        shape = CircleShape,
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(40.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = colors.accent,
-                            contentColor = colors.onAccent,
-                        ),
-                    ) {
-                        Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Play", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    FilledTonalButton(
-                        onClick = onDownloadAll,
-                        shape = CircleShape,
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(40.dp),
-                        colors = ButtonDefaults.filledTonalButtonColors(
-                            containerColor = colors.content.copy(alpha = 0.14f),
-                            contentColor = colors.content,
-                        ),
-                    ) {
-                        Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(stringResource(R.string.explore_download_all), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
+                    Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Play", maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                FilledTonalButton(
+                    onClick = onShufflePlay,
+                    shape = CircleShape,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(40.dp),
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = colors.content.copy(alpha = 0.14f),
+                        contentColor = colors.content,
+                    ),
                 ) {
-                    if (onShufflePlay != null) {
-                        FilledTonalButton(
-                            onClick = onShufflePlay,
-                            shape = CircleShape,
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(40.dp),
-                            colors = ButtonDefaults.filledTonalButtonColors(
-                                containerColor = colors.content.copy(alpha = 0.14f),
-                                contentColor = colors.content,
-                            ),
-                        ) {
-                            Icon(Icons.Rounded.Shuffle, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(stringResource(R.string.explore_shuffle), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                    }
-                    if (onSaveAsPlaylist != null) {
-                        FilledTonalButton(
-                            onClick = onSaveAsPlaylist,
-                            shape = CircleShape,
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(40.dp),
-                            colors = ButtonDefaults.filledTonalButtonColors(
-                                containerColor = colors.content.copy(alpha = 0.14f),
-                                contentColor = colors.content,
-                            ),
-                        ) {
-                            Icon(Icons.Rounded.PlaylistAdd, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(stringResource(R.string.explore_save_as_playlist), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                    }
+                    Icon(Icons.Rounded.Shuffle, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(stringResource(R.string.explore_shuffle), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                FilledTonalIconButton(
+                    onClick = onSearchToggle,
+                    modifier = Modifier.size(40.dp),
+                    colors = IconButtonDefaults.filledTonalIconButtonColors(
+                        containerColor = if (isSearchActive) colors.accent else colors.content.copy(alpha = 0.14f),
+                        contentColor = if (isSearchActive) colors.onAccent else colors.content,
+                    ),
+                ) {
+                    Icon(
+                        imageVector = if (isSearchActive) Icons.Rounded.Close else Icons.Rounded.Search,
+                        contentDescription = stringResource(R.string.search),
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
+            // Row 2: Save as playlist | Download all
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                FilledTonalButton(
+                    onClick = onSaveAsPlaylist,
+                    shape = CircleShape,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(40.dp),
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = colors.content.copy(alpha = 0.14f),
+                        contentColor = colors.content,
+                    ),
+                ) {
+                    Icon(Icons.Rounded.PlaylistAdd, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(stringResource(R.string.explore_save_as_playlist), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                FilledTonalButton(
+                    onClick = onDownloadAll,
+                    shape = CircleShape,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(40.dp),
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = colors.content.copy(alpha = 0.14f),
+                        contentColor = colors.content,
+                    ),
+                ) {
+                    Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(stringResource(R.string.explore_download_all), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }

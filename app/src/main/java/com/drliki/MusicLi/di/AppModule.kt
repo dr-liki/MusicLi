@@ -590,8 +590,17 @@ object AppModule {
         deezerApiService: DeezerApiService,
         musicDao: MusicDao,
         userPreferencesRepository: UserPreferencesRepository,
-        @ApplicationContext context: Context
+        @ApplicationContext context: Context,
+        jioSaavnApiClient: com.drliki.MusicLi.data.explore.JioSaavnApiClient,
+        okHttpClient: OkHttpClient,
     ): ArtistImageRepository {
-        return ArtistImageRepository(deezerApiService, musicDao, userPreferencesRepository, context)
+        return ArtistImageRepository(
+            deezerApiService = deezerApiService,
+            musicDao = musicDao,
+            userPreferencesRepository = userPreferencesRepository,
+            context = context,
+            jioSaavnApiClient = jioSaavnApiClient,
+            okHttpClient = okHttpClient,
+        )
     }
 }

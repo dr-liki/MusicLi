@@ -6,8 +6,10 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import android.util.LruCache
 import com.drliki.MusicLi.data.database.MusicDao
+import com.drliki.MusicLi.data.explore.JioSaavnApiClient
 import com.drliki.MusicLi.data.network.deezer.DeezerApiService
 import com.drliki.MusicLi.data.preferences.UserPreferencesRepository
+import com.drliki.MusicLi.presentation.components.OnlineArtworkOption
 import com.drliki.MusicLi.utils.AlbumArtUtils
 import com.drliki.MusicLi.utils.FolderArtistArtUtils
 import com.drliki.MusicLi.utils.NetworkRetryUtils
@@ -17,6 +19,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.supervisorScope
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -45,7 +51,9 @@ class ArtistImageRepository @Inject constructor(
     private val deezerApiService: DeezerApiService,
     private val musicDao: MusicDao,
     private val userPreferencesRepository: UserPreferencesRepository,
-    @ApplicationContext private val context: Context
+    @ApplicationContext private val context: Context,
+    private val jioSaavnApiClient: JioSaavnApiClient? = null,
+    private val okHttpClient: OkHttpClient? = null,
 ) {
     companion object {
         private const val TAG = "ArtistImageRepository"
@@ -413,6 +421,139 @@ class ArtistImageRepository @Inject constructor(
      * @param context Application context
      * @param artistId The artist's database row ID
      */
+    data class ArtistImageSearchResult(
+        val options: List<OnlineArtworkOption>,
+        val errorsBySource: Map<String, String>,
+    )
+
+    /**
+     * Searches Deezer and JioSaavn in parallel for artist portraits.
+     */
+    suspend fun searchOnlineArtistImages(query: String): ArtistImageSearchResult = withContext(Dispatchers.IO) {
+        val cleanQuery = query.trim()
+        if (cleanQuery.isEmpty()) return@withContext ArtistImageSearchResult(emptyList(), emptyMap())
+
+        val errors = ConcurrentHashMap<String, String>()
+        supervisorScope {
+            val deezerDeferred = async {
+                runCatching {
+                    val response = deezerApiService.searchArtist(query = cleanQuery, limit = 15)
+                    response.data.mapNotNull { artist ->
+                        val imageUrl = artist.pictureXl?.takeIf { it.isNotBlank() }
+                            ?: artist.pictureBig?.takeIf { it.isNotBlank() }
+                            ?: artist.pictureMedium?.takeIf { it.isNotBlank() }
+                            ?: artist.picture?.takeIf { it.isNotBlank() }
+                            ?: return@mapNotNull null
+                        val upgraded = upgradeToHighResDeezerUrl(imageUrl)
+                        val fallback = artist.pictureBig?.takeIf { it.isNotBlank() } ?: artist.pictureMedium
+                        val resLabel = when {
+                            upgraded.contains("1000x1000") -> "1000×1000"
+                            !artist.pictureBig.isNullOrBlank() -> "500×500"
+                            else -> null
+                        }
+                        val fans = artist.fanCount.takeIf { it > 0 }?.let { "$it fans" }.orEmpty()
+                        OnlineArtworkOption(
+                            id = "deezer_artist:${artist.id}",
+                            sourceLabel = "Deezer",
+                            title = artist.name.trim(),
+                            subtitle = fans,
+                            imageUrl = upgraded,
+                            fallbackImageUrl = fallback,
+                            previewUrl = artist.pictureMedium?.takeIf { it.isNotBlank() } ?: upgraded,
+                            resolutionLabel = resLabel,
+                        )
+                    }
+                }.onFailure { err ->
+                    errors["Deezer"] = err.localizedMessage ?: "Deezer search failed"
+                }.getOrDefault(emptyList())
+            }
+
+            val jioSaavnDeferred = async {
+                val saavnClient = jioSaavnApiClient ?: return@async emptyList()
+                runCatching {
+                    val baseUrl = userPreferencesRepository.exploreApiBaseUrlFlow.first()
+                    val allowMirror = userPreferencesRepository.exploreAllowMirrorFallbackFlow.first()
+                    saavnClient.setAllowMirrorFallback(allowMirror)
+                    val response = saavnClient.searchArtists(baseUrl, cleanQuery, page = 0, limit = 15)
+                    response.data?.results.orEmpty().mapNotNull { artist ->
+                        val images = artist.image.orEmpty()
+                        val best = images.firstOrNull { it.quality?.contains("500") == true }?.url
+                            ?: images.lastOrNull { !it.url.isNullOrBlank() }?.url
+                            ?: return@mapNotNull null
+                        val thumb = images.firstOrNull { it.quality?.contains("150") == true }?.url ?: best
+                        val name = artist.name?.trim().takeIf { !it.isNullOrEmpty() } ?: return@mapNotNull null
+                        OnlineArtworkOption(
+                            id = "saavn_artist:${artist.id ?: name.hashCode()}",
+                            sourceLabel = "JioSaavn",
+                            title = name,
+                            subtitle = artist.role?.trim().orEmpty(),
+                            imageUrl = best,
+                            fallbackImageUrl = thumb,
+                            previewUrl = thumb,
+                            resolutionLabel = if (best.contains("500")) "500×500" else null,
+                        )
+                    }
+                }.onFailure { err ->
+                    errors["JioSaavn"] = err.localizedMessage ?: "JioSaavn search failed"
+                }.getOrDefault(emptyList())
+            }
+
+            val combined = deezerDeferred.await() + jioSaavnDeferred.await()
+            ArtistImageSearchResult(options = combined, errorsBySource = errors.toMap())
+        }
+    }
+
+    /**
+     * Downloads the first reachable image URL and saves it as the artist's custom image
+     * (filesDir/artist_art_<id>.jpg) so backup/restore and theme extraction work identically.
+     */
+    suspend fun setCustomArtistImageFromUrls(
+        context: Context,
+        artistId: Long,
+        urls: List<String>,
+    ): String? = withContext(Dispatchers.IO) {
+        val client = okHttpClient ?: return@withContext null
+        for (url in urls.filter { it.isNotBlank() }.distinct()) {
+            try {
+                val request = Request.Builder().url(url).get().build()
+                val rawBytes = client.newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) return@use null
+                    response.body.bytes().takeIf {
+                        it.isNotEmpty() && it.size.toLong() <= MAX_CUSTOM_IMAGE_SOURCE_BYTES
+                    }
+                } ?: continue
+
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, bounds)
+                if (bounds.outWidth <= 0 || bounds.outHeight <= 0) continue
+                if (bounds.outWidth > MAX_CUSTOM_IMAGE_DIMENSION_PX || bounds.outHeight > MAX_CUSTOM_IMAGE_DIMENSION_PX) continue
+
+                val decodeOptions = BitmapFactory.Options().apply {
+                    inSampleSize = calculateCustomImageSampleSize(bounds.outWidth, bounds.outHeight)
+                    inPreferredConfig = Bitmap.Config.RGB_565
+                }
+                val bitmap = BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, decodeOptions) ?: continue
+                val scaledBitmap = scaleBitmapIfNeeded(bitmap)
+                try {
+                    val destFile = File(context.filesDir, "artist_art_${artistId}.jpg")
+                    FileOutputStream(destFile).use { out ->
+                        scaledBitmap.compress(Bitmap.CompressFormat.JPEG, 90, out)
+                    }
+                    val internalPath = destFile.absolutePath
+                    musicDao.updateArtistCustomImage(artistId, internalPath)
+                    Timber.tag(TAG).d("Custom online artist image saved: $internalPath")
+                    return@withContext internalPath
+                } finally {
+                    if (scaledBitmap !== bitmap) bitmap.recycle()
+                    scaledBitmap.recycle()
+                }
+            } catch (e: Exception) {
+                Timber.tag(TAG).w(e, "Failed downloading artist image candidate from $url")
+            }
+        }
+        null
+    }
+
     suspend fun clearCustomArtistImage(context: Context, artistId: Long) {
         withContext(Dispatchers.IO) {
             try {

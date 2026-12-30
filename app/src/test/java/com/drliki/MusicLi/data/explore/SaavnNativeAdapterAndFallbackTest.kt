@@ -426,51 +426,6 @@ class SaavnNativeAdapterAndFallbackTest {
     }
 
     @Test
-    fun `ExploreRepository browseCategoryFeed uses native endpoints for native URL and searchAll for REST mirrors`() =
-        runTest {
-            val api = mockk<JioSaavnApiClient>()
-            val nativePrefs = mockk<UserPreferencesRepository> {
-                every { exploreApiBaseUrlFlow } returns flowOf("https://www.jiosaavn.com/api.php")
-            }
-            val repo = ExploreRepository(api, nativePrefs)
-
-            coEvery { api.getLaunchData(any(), "english") } returns SaavnLaunchData(
-                charts = listOf(
-                    SaavnPlaylistsSearchResponse.Data.ItemDto(
-                        id = "ch_eng",
-                        name = "Most Searched Songs - English",
-                        songCount = 50,
-                    )
-                ),
-                newAlbums = listOf(SaavnAlbumSearchItemDto(id = "alb_eng", name = "Fresh LP")),
-            )
-            coEvery { api.getNewReleases(any(), "english", 0, 30) } returns SaavnNewReleasesResult(
-                albums = listOf(SaavnAlbumSearchItemDto(id = "alb_rel", name = "Latest Release")),
-            )
-            coEvery { api.getTrendingSongs(any(), "english", any(), 0, 24) } returns SaavnSongSearchResponse(
-                success = true,
-                data = SaavnSongSearchResponse.Data(
-                    results = listOf(SaavnSongDto(id = "s_eng", name = "Believer")),
-                ),
-            )
-
-            val newReleases = repo.browseCategoryFeed(
-                ExploreBrowseCategory.NEW_RELEASES,
-                language = "English",
-                fallbackQuery = "English New Releases",
-            ).getOrThrow()
-            assertEquals(listOf("Latest Release", "Fresh LP"), newReleases.albums.map { it.title })
-
-            val charts = repo.browseCategoryFeed(
-                ExploreBrowseCategory.CHARTS,
-                language = "English",
-                fallbackQuery = "English Charts",
-            ).getOrThrow()
-            assertEquals("Believer", charts.songs.single().title)
-            assertEquals("Most Searched Songs - English", charts.playlists.single().title)
-        }
-
-    @Test
     fun `JioSaavnApiClient auto-detects ODSkyler mirrors and resolves tokens cleanly`() = runTest {
         val encrypted = encryptSaavnUrl("https://aac.saavncdn.com/593/yellow_96.mp4")
         val requestedPaths = mutableListOf<String>()

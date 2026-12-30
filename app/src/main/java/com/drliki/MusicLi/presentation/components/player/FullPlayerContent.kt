@@ -658,7 +658,8 @@ fun FullPlayerContent(
             song = newSong,
             contextSongs = currentPlaybackQueue,
             queueName = currentQueueSourceName,
-            indexInQueue = index
+            indexInQueue = index,
+            queueDescriptor = playerViewModel.activeQueueDescriptorOrNull(),
         )
     }
 

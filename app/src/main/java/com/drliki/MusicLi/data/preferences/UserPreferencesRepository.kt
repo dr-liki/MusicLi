@@ -2327,7 +2327,8 @@ constructor(
 
     val launchTabFlow: Flow<String> =
             dataStore.data.map { preferences ->
-                preferences[PreferencesKeys.LAUNCH_TAB] ?: LaunchTab.HOME
+                val stored = preferences[PreferencesKeys.LAUNCH_TAB] ?: LaunchTab.HOME
+                if (stored == LaunchTab.SEARCH) LaunchTab.LIBRARY else stored
             }
 
     suspend fun setLaunchTab(tab: String) {

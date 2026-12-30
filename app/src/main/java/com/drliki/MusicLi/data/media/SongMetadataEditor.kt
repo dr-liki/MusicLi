@@ -151,7 +151,7 @@ class SongMetadataEditor(
         const val MAX_ALBUM_LENGTH = 500
         const val MAX_ALBUM_ARTIST_LENGTH = 500
         const val MAX_COMPOSER_LENGTH = 500
-        const val MAX_GENRE_LENGTH = 100
+        const val MAX_GENRE_LENGTH = 250
         const val MAX_LYRICS_LENGTH = 50_000
     }
 
@@ -410,7 +410,7 @@ class SongMetadataEditor(
                 val needsExtensionSwap =
                     effectiveExtension != extension && detectedContainer != DetectedContainer.OGG_OPUS
                 val tagFamily = metadataTagFamily(effectiveExtension)
-                if (validatedCustomMetadataChanges.hasChanges && tagFamily == MetadataTagFamily.UNSUPPORTED) {
+                if (validatedCustomMetadataChanges.hasCustomFieldOrRatingChanges && tagFamily == MetadataTagFamily.UNSUPPORTED) {
                     return@writeSong SongMetadataEditResult(
                         success = false,
                         updatedAlbumArtUri = null,
@@ -424,6 +424,8 @@ class SongMetadataEditor(
                 val useJAudioTaggerPrimary = effectiveExtension in setOf("wav", "ogg") || isHighResFlac
                 val fileExists = finalFilePath.isNotBlank() && File(finalFilePath).exists()
 
+                var lastWriteError: MetadataEditError = MetadataEditError.TAGLIB_ERROR
+                var lastWriteErrorMessage = "Failed to write metadata to file"
                 val runPipeline: (String) -> Boolean = { path ->
                     if (useVorbisJavaPrimary) {
                         Timber.tag(TAG).d("METADATA_EDIT: Using VorbisJava Opus writer for $effectiveExtension: $path")
@@ -479,7 +481,7 @@ class SongMetadataEditor(
                             newDiscNumber = newDiscNumber,
                             replayGainTrackUpdate = replayGainTrackUpdate,
                             replayGainAlbumUpdate = replayGainAlbumUpdate,
-                            customMetadataChanges = customMetadataChanges,
+                            customMetadataChanges = validatedCustomMetadataChanges,
                             coverArtUpdate = coverArtUpdate
                         )
                         if (!tagLibSuccess) {
@@ -502,7 +504,7 @@ class SongMetadataEditor(
                                 tagFamily = tagFamily,
                                 coverArtUpdate = coverArtUpdate
                             )
-                        } else if (validatedCustomMetadataChanges.hasChanges) {
+                        } else if (validatedCustomMetadataChanges.hasCustomFieldOrRatingChanges) {
                             updateCustomMetadataWithJAudioTagger(
                                 filePath = path,
                                 customMetadataChanges = validatedCustomMetadataChanges,
@@ -515,7 +517,7 @@ class SongMetadataEditor(
                 }
 
                 val needsTransactionalTempWrite = needsExtensionSwap ||
-                    (validatedCustomMetadataChanges.hasChanges &&
+                    (validatedCustomMetadataChanges.hasCustomFieldOrRatingChanges &&
                         !useVorbisJavaPrimary &&
                         !useJAudioTaggerPrimary)
                 // Without File API write access (scoped storage after MediaStore write consent),
@@ -524,24 +526,35 @@ class SongMetadataEditor(
                 val needsContentResolverWriteBack = fileExists && !File(finalFilePath).canWrite()
                 val fileUpdateSuccess = if (!fileExists) {
                     Timber.tag(TAG).e("METADATA_EDIT: File does not exist: $finalFilePath")
+                    lastWriteError = MetadataEditError.FILE_NOT_FOUND
+                    lastWriteErrorMessage = "Audio file could not be found on storage"
                     false
                 } else if (needsTransactionalTempWrite || needsContentResolverWriteBack) {
                     // TagLib and the container-specific rating/custom-field writer are two separate
                     // commits. Run both against a copy so a failure in the second pass cannot leave
                     // only the standard fields changed in the user's original file.
-                    writeMetadataViaExtensionSwap(songId, finalFilePath, effectiveExtension, runPipeline)
+                    writeMetadataViaExtensionSwap(
+                        songId = songId,
+                        originalPath = finalFilePath,
+                        correctExtension = effectiveExtension,
+                        writer = runPipeline,
+                        onError = { err, msg ->
+                            lastWriteError = err
+                            lastWriteErrorMessage = msg
+                        }
+                    )
                 } else {
                     runPipeline(finalFilePath)
                 }
                 if (fileUpdateSuccess) {
                     null
                 } else {
-                    Timber.tag(TAG).e("Failed to update file metadata for songId: $songId")
+                    Timber.tag(TAG).e("Failed to update file metadata for songId: $songId ($lastWriteError: $lastWriteErrorMessage)")
                     SongMetadataEditResult(
                         success = false,
                         updatedAlbumArtUri = null,
-                        error = MetadataEditError.TAGLIB_ERROR,
-                        errorMessage = "Failed to write metadata to file"
+                        error = lastWriteError,
+                        errorMessage = lastWriteErrorMessage
                     )
                 }
             }
@@ -650,7 +663,8 @@ class SongMetadataEditor(
         songId: Long,
         originalPath: String,
         correctExtension: String,
-        writer: (String) -> Boolean
+        writer: (String) -> Boolean,
+        onError: (MetadataEditError, String) -> Unit = { _, _ -> }
     ): Boolean {
         val originalFile = File(originalPath)
         val song = WriteBackTarget(songId, originalPath)
@@ -668,12 +682,13 @@ class SongMetadataEditor(
             val writeOk = writer(tempFile.absolutePath)
             if (!writeOk) {
                 Timber.tag(TAG).e("METADATA_EDIT: Writer failed on temp file ${tempFile.absolutePath}")
+                onError(MetadataEditError.TAGLIB_ERROR, "Failed to update tags in file copy")
                 return false
             }
             val editedBytes = tempFile.length()
             if (originalFile.canWrite()) {
                 replaceFileContentSafely(tempFile, originalFile, song)
-            } else if (!writeBackViaContentResolver(song, tempFile, originalFile)) {
+            } else if (!writeBackViaContentResolver(song, tempFile, originalFile, onError)) {
                 return false
             }
             Timber.tag(TAG).d(
@@ -682,8 +697,17 @@ class SongMetadataEditor(
             true
         } catch (e: MetadataWriteInterruptedException) {
             throw e
+        } catch (e: SecurityException) {
+            Timber.tag(TAG).e(e, "METADATA_EDIT: Permission denied during temp write for $originalPath")
+            onError(MetadataEditError.NO_WRITE_PERMISSION, "Write permission denied for audio file")
+            false
+        } catch (e: IOException) {
+            Timber.tag(TAG).e(e, "METADATA_EDIT: IO error during temp write for $originalPath")
+            onError(MetadataEditError.IO_ERROR, e.localizedMessage ?: "Storage I/O error while saving metadata")
+            false
         } catch (e: Exception) {
             Timber.tag(TAG).e(e, "METADATA_EDIT: Extension-swap pipeline failed for $originalPath")
+            onError(MetadataEditError.IO_ERROR, e.localizedMessage ?: "Failed to save edited file")
             false
         } finally {
             // Gone already when its bytes were staged as a pending write-back.
@@ -693,20 +717,27 @@ class SongMetadataEditor(
         }
     }
 
-    private fun writeBackViaContentResolver(song: WriteBackTarget, source: File, original: File): Boolean {
+    private fun writeBackViaContentResolver(
+        song: WriteBackTarget,
+        source: File,
+        original: File,
+        onError: (MetadataEditError, String) -> Unit = { _, _ -> }
+    ): Boolean {
         // The row is looked up by the path that was edited and must still be this song's, so the
         // bytes can only go back into the file they were read from.
         val destination = pendingSongAt(song, expectedRowId = song.songId)
         if (destination.row == null) {
             Timber.tag(TAG).e("METADATA_EDIT: Cannot write back: file is not writable and no MediaStore row of song ${song.songId} names it")
+            onError(MetadataEditError.FILE_NOT_FOUND, "No matching MediaStore entry found for this file")
             return false
         }
+        val availableBytes = destination.availableBytes()
         val result = writeBackEditedCopy(
             source = source,
             target = song,
             store = pendingWriteBacks,
             originalLength = original.length(),
-            availableBytes = destination.availableBytes(),
+            availableBytes = availableBytes,
             openDestination = destination::openTruncated
         )
         return when (result) {
@@ -716,6 +747,12 @@ class SongMetadataEditor(
             }
             WriteBackResult.NotStarted -> {
                 Timber.tag(TAG).e("METADATA_EDIT: Could not write back to ${song.path}; original left unchanged")
+                val requiredBytes = source.length() + 1_048_576L
+                if (availableBytes != null && availableBytes + original.length() < requiredBytes) {
+                    onError(MetadataEditError.IO_ERROR, "Not enough free storage space to save updated metadata")
+                } else {
+                    onError(MetadataEditError.NO_WRITE_PERMISSION, "Could not obtain write access to overwrite the audio file")
+                }
                 false
             }
             is WriteBackResult.FailedAfterTruncate -> throw interruptedOrIoException(result, original)
@@ -1135,7 +1172,8 @@ class SongMetadataEditor(
                         val coverSaved = TagLib.savePictures(pictureFd.detachFd(), it)
                         if (!coverSaved) {
                             Timber.tag(TAG)
-                                .w("TAGLIB: Failed to save cover art, but metadata was saved")
+                                .w("TAGLIB: Failed to save cover art; failing TagLib pass so fallback writer can retry")
+                            return false
                         } else {
                             Timber.tag(TAG)
                                 .d("TAGLIB: Successfully ${if (update.isDeletion) "removed" else "embedded"} cover art")
@@ -1274,7 +1312,7 @@ class SongMetadataEditor(
         customMetadataChanges: CustomMetadataChanges,
         tagFamily: MetadataTagFamily
     ): Boolean {
-        if (!customMetadataChanges.hasChanges) return true
+        if (!customMetadataChanges.hasCustomFieldOrRatingChanges) return true
 
         return try {
             java.util.logging.Logger.getLogger("org.jaudiotagger").level = java.util.logging.Level.OFF
@@ -1336,6 +1374,16 @@ class SongMetadataEditor(
             tags.replaceSingleComment("LYRICS", newLyrics)
             tags.replaceSingleComment("TRACKNUMBER", newTrackNumber.takeIf { it > 0 }?.toString())
             tags.replaceSingleComment("DISCNUMBER", newDiscNumber?.takeIf { it > 0 }?.toString())
+            when (val yearUpdate = customMetadataChanges.year) {
+                MetadataValueUpdate.Keep -> Unit
+                MetadataValueUpdate.Clear -> {
+                    tags.removeComments("DATE")
+                    tags.removeComments("YEAR")
+                }
+                is MetadataValueUpdate.Set -> {
+                    tags.replaceSingleComment("DATE", yearUpdate.value.toString())
+                }
+            }
             tags.applyReplayGainUpdate(REPLAYGAIN_TRACK_GAIN_KEY, replayGainTrackUpdate)
             tags.applyReplayGainUpdate(REPLAYGAIN_ALBUM_GAIN_KEY, replayGainAlbumUpdate)
             tags.applyCustomMetadataChanges(customMetadataChanges)
@@ -1405,7 +1453,8 @@ class SongMetadataEditor(
         discNumber: Int?
     ): Boolean {
         return try {
-            val uri = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, songId)
+            val uri = com.drliki.MusicLi.utils.MediaStorePermissionHelper.getMediaStoreUri(context, songId)
+                ?: ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, songId)
 
             val values = ContentValues().apply {
                 put(MediaStore.Audio.Media.TITLE, title)

@@ -4,7 +4,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.drliki.MusicLi.data.explore.ExploreAlbum
 import com.drliki.MusicLi.data.explore.ExploreArtist
-import com.drliki.MusicLi.data.explore.ExploreBrowseCategory
 import com.drliki.MusicLi.data.explore.ExploreConnectionDiagnostics
 import com.drliki.MusicLi.data.explore.ExploreConnectionTestResult
 import com.drliki.MusicLi.data.explore.ExploreDownloadItem
@@ -209,7 +208,42 @@ class ExploreViewModel @Inject constructor(
 
     private var searchJob: Job? = null
     private var detailJob: Job? = null
-    private var activeBrowseCategory: ExploreBrowseCategory? = null
+    private val emptyArtistIds = mutableSetOf<String>()
+    private val probedArtistIds = mutableSetOf<String>()
+    private val multiArtistPattern = Regex("[,;/&]|\\b(?:feat\\.?|ft\\.?|featuring|with|vs\\.?)\\b", RegexOption.IGNORE_CASE)
+
+    private fun isLikelyMultiArtistName(name: String): Boolean = multiArtistPattern.containsMatchIn(name)
+
+    private fun filterKnownEmptyMultiArtists(artists: List<ExploreArtist>): List<ExploreArtist> =
+        artists.filterNot { it.id in emptyArtistIds }
+
+    private fun probeMultiArtistsInBackground(artists: List<ExploreArtist>) {
+        val candidates = artists.filter {
+            it.id.isNotBlank() &&
+                isLikelyMultiArtistName(it.name) &&
+                it.id !in probedArtistIds
+        }
+        if (candidates.isEmpty()) return
+        candidates.forEach { probedArtistIds.add(it.id) }
+        viewModelScope.launch {
+            var removedAny = false
+            for (artist in candidates) {
+                val detail = exploreRepository.getArtistDetail(artist.id).getOrNull() ?: continue
+                if (detail.topSongs.isEmpty() && detail.topAlbums.isEmpty()) {
+                    emptyArtistIds.add(artist.id)
+                    removedAny = true
+                }
+            }
+            if (removedAny) {
+                _uiState.update { state ->
+                    state.copy(
+                        feed = state.feed.copy(topArtists = filterKnownEmptyMultiArtists(state.feed.topArtists)),
+                        searchResults = state.searchResults.copy(artists = filterKnownEmptyMultiArtists(state.searchResults.artists)),
+                    )
+                }
+            }
+        }
+    }
 
     init {
         loadFeed(language = "All")
@@ -245,14 +279,16 @@ class ExploreViewModel @Inject constructor(
             }
             exploreRepository.getHomeFeed(language, forceRefresh)
                 .onSuccess { feed ->
+                    val filteredFeed = feed.copy(topArtists = filterKnownEmptyMultiArtists(feed.topArtists))
                     _uiState.update {
                         it.copy(
                             isLoadingFeed = false,
                             isRefreshingFeed = false,
-                            feed = feed,
+                            feed = filteredFeed,
                             feedError = null,
                         )
                     }
+                    probeMultiArtistsInBackground(filteredFeed.topArtists)
                 }
                 .onFailure { err ->
                     _uiState.update {
@@ -272,16 +308,11 @@ class ExploreViewModel @Inject constructor(
      */
     fun refreshExplore() {
         val currentQuery = _uiState.value.query.trim()
-        val browseCat = activeBrowseCategory
         if (currentQuery.isNotBlank()) {
             searchJob?.cancel()
             searchJob = viewModelScope.launch {
                 _uiState.update { it.copy(isRefreshingFeed = true) }
-                if (browseCat != null) {
-                    executeBrowseCategory(browseCat, currentQuery)
-                } else {
-                    executeSearch(currentQuery)
-                }
+                executeSearch(currentQuery)
                 _uiState.update { it.copy(isRefreshingFeed = false) }
             }
         } else {
@@ -290,7 +321,6 @@ class ExploreViewModel @Inject constructor(
     }
 
     fun onQueryChange(newQuery: String) {
-        activeBrowseCategory = null
         _uiState.update { it.copy(query = newQuery) }
         searchJob?.cancel()
         val trimmed = newQuery.trim()
@@ -308,7 +338,6 @@ class ExploreViewModel @Inject constructor(
         val trimmed = query.trim()
         searchJob?.cancel()
         if (trimmed.isBlank()) return
-        activeBrowseCategory = null
         val updatedHistory = (listOf(trimmed) + _uiState.value.recentSearches.filterNot {
             it.equals(trimmed, ignoreCase = true)
         }).take(10)
@@ -342,31 +371,14 @@ class ExploreViewModel @Inject constructor(
         val trimmed = query.trim()
         searchJob?.cancel()
         if (trimmed.isBlank()) return
-        activeBrowseCategory = null
         _uiState.update { it.copy(query = trimmed, selectedFilter = filter) }
         searchJob = viewModelScope.launch {
             executeSearch(trimmed)
         }
     }
 
-    fun browseCategory(
-        category: ExploreBrowseCategory,
-        displayQuery: String,
-        filter: ExploreFilterTab,
-    ) {
-        val trimmed = displayQuery.trim()
-        searchJob?.cancel()
-        if (trimmed.isBlank()) return
-        activeBrowseCategory = category
-        _uiState.update { it.copy(query = trimmed, selectedFilter = filter) }
-        searchJob = viewModelScope.launch {
-            executeBrowseCategory(category, trimmed)
-        }
-    }
-
     fun clearSearch() {
         searchJob?.cancel()
-        activeBrowseCategory = null
         _uiState.update {
             it.copy(query = "", isSearching = false, searchResults = ExploreSearchResults(), searchError = null)
         }
@@ -376,31 +388,13 @@ class ExploreViewModel @Inject constructor(
         _uiState.update { it.copy(isSearching = true, searchError = null) }
         exploreRepository.searchAll(query)
             .onSuccess { results ->
-                _uiState.update { it.copy(isSearching = false, searchResults = results, searchError = null) }
+                val filteredResults = results.copy(artists = filterKnownEmptyMultiArtists(results.artists))
+                _uiState.update { it.copy(isSearching = false, searchResults = filteredResults, searchError = null) }
+                probeMultiArtistsInBackground(filteredResults.artists)
             }
             .onFailure { err ->
                 _uiState.update {
                     it.copy(isSearching = false, searchError = err.message ?: "Search failed")
-                }
-            }
-    }
-
-    private suspend fun executeBrowseCategory(
-        category: ExploreBrowseCategory,
-        fallbackQuery: String,
-    ) {
-        _uiState.update { it.copy(isSearching = true, searchError = null) }
-        exploreRepository.browseCategoryFeed(
-            category = category,
-            language = _uiState.value.selectedLanguage,
-            fallbackQuery = fallbackQuery,
-        )
-            .onSuccess { results ->
-                _uiState.update { it.copy(isSearching = false, searchResults = results, searchError = null) }
-            }
-            .onFailure { err ->
-                _uiState.update {
-                    it.copy(isSearching = false, searchError = err.message ?: "Unable to load category")
                 }
             }
     }
@@ -434,7 +428,18 @@ class ExploreViewModel @Inject constructor(
         _detailState.value = ExploreDetailState.Loading(artist.name)
         detailJob = viewModelScope.launch {
             exploreRepository.getArtistDetail(artist.id)
-                .onSuccess { detail -> _detailState.value = ExploreDetailState.ArtistDetail(detail) }
+                .onSuccess { detail ->
+                    if (detail.topSongs.isEmpty() && detail.topAlbums.isEmpty() && isLikelyMultiArtistName(detail.name)) {
+                        emptyArtistIds.add(artist.id)
+                        _uiState.update { state ->
+                            state.copy(
+                                feed = state.feed.copy(topArtists = filterKnownEmptyMultiArtists(state.feed.topArtists)),
+                                searchResults = state.searchResults.copy(artists = filterKnownEmptyMultiArtists(state.searchResults.artists)),
+                            )
+                        }
+                    }
+                    _detailState.value = ExploreDetailState.ArtistDetail(detail)
+                }
                 .onFailure { err ->
                     _detailState.value = ExploreDetailState.Error(artist.name, err.message ?: "Failed to load artist")
                 }

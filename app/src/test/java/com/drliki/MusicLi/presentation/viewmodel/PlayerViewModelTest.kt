@@ -128,6 +128,8 @@ class PlayerViewModelTest {
     private val controllerRepeatModeWrites = mutableListOf<Int>()
     private var controllerRepeatMode = Player.REPEAT_MODE_OFF
 
+    private lateinit var testAppScope: kotlinx.coroutines.CoroutineScope
+
     @BeforeEach
     fun setUp() {
         Dispatchers.setMain(testDispatcher)
@@ -314,12 +316,18 @@ class PlayerViewModelTest {
             mockPlaylistSelectionStateHolder,
             sessionToken,
             mockMediaControllerFactory,
-            testDispatchers
+            testDispatchers,
+            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + testDispatchers.io).also {
+                testAppScope = it
+            }
         )
     }
 
     @AfterEach
     fun tearDown() {
+        if (::testAppScope.isInitialized) {
+            testAppScope.coroutineContext[kotlinx.coroutines.Job]?.cancel()
+        }
         Dispatchers.resetMain()
         unmockkAll()
     }

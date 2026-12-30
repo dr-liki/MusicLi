@@ -353,6 +353,12 @@ class DualPlayerEngine @Inject constructor(
     private var preparedWindowStartIndex = 0
     private var preparedPlayerUsesWindowedQueue = false
 
+    @Volatile
+    var isAttachingQueueSegments: Boolean = false
+
+    @Volatile
+    var expectedActiveQueueId: String? = null
+
     private lateinit var playerA: ExoPlayer
     private var playerB: ExoPlayer? = null
 
@@ -715,6 +721,17 @@ class DualPlayerEngine @Inject constructor(
     fun isUsingWindowedQueue(): Boolean = activePlayerUsesWindowedQueue
 
     fun getFullQueue(): List<MediaItem> = ensureQueueSnapshot()
+
+    fun syncQueueMove(fromIndex: Int, toIndex: Int) {
+        val current = queueSnapshot
+        if (current.isEmpty() || fromIndex !in current.indices || toIndex !in current.indices || fromIndex == toIndex) {
+            return
+        }
+        val mutable = current.toMutableList()
+        val moved = mutable.removeAt(fromIndex)
+        mutable.add(toIndex, moved)
+        queueSnapshot = mutable
+    }
 
     fun getCurrentAbsoluteIndex(): Int {
         if (!::playerA.isInitialized) return 0

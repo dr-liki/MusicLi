@@ -333,8 +333,13 @@ class PlayerViewModel @Inject constructor(
     val playlistSelectionStateHolder: PlaylistSelectionStateHolder,
     private val sessionToken: SessionToken,
     private val mediaControllerFactory: com.drliki.MusicLi.data.media.MediaControllerFactory,
-    private val dispatchers: DispatcherProvider
+    private val dispatchers: DispatcherProvider,
+    @com.drliki.MusicLi.di.AppScope private val appScope: kotlinx.coroutines.CoroutineScope,
 ) : ViewModel() {
+
+    private val queueSwitchGeneration = java.util.concurrent.atomic.AtomicLong(0L)
+    private val activeQueueMutationChannel =
+        kotlinx.coroutines.channels.Channel<suspend () -> Unit>(kotlinx.coroutines.channels.Channel.UNLIMITED)
 
     private val _playerUiState = MutableStateFlow(PlayerUiState())
     val playerUiState: StateFlow<PlayerUiState> = _playerUiState.asStateFlow()
@@ -1185,6 +1190,13 @@ class PlayerViewModel @Inject constructor(
                 }
             }
             .launchIn(viewModelScope)
+
+        appScope.launch {
+            for (mutation in activeQueueMutationChannel) {
+                runCatching { mutation() }
+                    .onFailure { e -> Timber.tag("PlayerViewModel").w(e, "Ordered queue mutation persist failed") }
+            }
+        }
 
         multiQueueCoordinator.allQueuesFlow
             .map { queues -> queues.filter { it.isPinned && it.trackCount > 0 }.take(2).map { it.queueId to it.title } }
@@ -2519,7 +2531,19 @@ class PlayerViewModel @Inject constructor(
         }
         val playbackContext =
             if (contextSongs.any { it.id == song.id }) contextSongs else listOf(song)
+        val currentUiState = _playerUiState.value
+        val activeQueueFallbackDescriptor = if (
+            queueDescriptor == null &&
+            currentUiState.currentQueueId.isNotBlank() &&
+            currentUiState.currentPlaybackQueue.isNotEmpty() &&
+            currentUiState.currentPlaybackQueue.matchesSongOrder(playbackContext)
+        ) {
+            activeQueueDescriptorOrNull()
+        } else {
+            null
+        }
         val resolvedDescriptor = queueDescriptor
+            ?: activeQueueFallbackDescriptor
             ?: QueueKey.inferFromSongs(playbackContext, queueName, playlistId)
         val activeCastSession = castStateHolder.castSession.value
         if (activeCastSession != null && activeCastSession.remoteMediaClient != null) {
@@ -2951,6 +2975,7 @@ class PlayerViewModel @Inject constructor(
                 val updatedCurrentIndex = moveQueueIndex(currentIndexBeforeMove, fromIndex, toIndex)
 
                 controller.moveMediaItem(fromIndex, toIndex)
+                dualPlayerEngine.syncQueueMove(fromIndex, toIndex)
                 playNextPointerTracker.onItemMoved(
                     queueId = _playerUiState.value.currentQueueId.ifBlank { "default" },
                     fromIndex = fromIndex,
@@ -4045,36 +4070,40 @@ class PlayerViewModel @Inject constructor(
         startSongId: String,
         preparedSegments: PreparedPlaybackQueueSegments
     ) {
-        if (player.currentMediaItem?.mediaId != startSongId) return
-        if (player.mediaItemCount != 1) return
-        if (player.getMediaItemAt(0).mediaId != startSongId) return
+        try {
+            if (player.currentMediaItem?.mediaId != startSongId) return
+            if (player.mediaItemCount != 1) return
+            if (player.getMediaItemAt(0).mediaId != startSongId) return
 
-        val batchSize = 200
+            val batchSize = 200
 
-        if (preparedSegments.beforeCurrent.isNotEmpty()) {
-            var insertedCount = 0
-            while (insertedCount < preparedSegments.beforeCurrent.size) {
-                val end = (insertedCount + batchSize).coerceAtMost(preparedSegments.beforeCurrent.size)
-                val batch = preparedSegments.beforeCurrent.subList(insertedCount, end)
-                player.addMediaItems(insertedCount, batch)
-                insertedCount = end
-                yield()
+            if (preparedSegments.beforeCurrent.isNotEmpty()) {
+                var insertedCount = 0
+                while (insertedCount < preparedSegments.beforeCurrent.size) {
+                    val end = (insertedCount + batchSize).coerceAtMost(preparedSegments.beforeCurrent.size)
+                    val batch = preparedSegments.beforeCurrent.subList(insertedCount, end)
+                    player.addMediaItems(insertedCount, batch)
+                    insertedCount = end
+                    yield()
+                }
             }
-        }
 
-        if (preparedSegments.afterCurrent.isNotEmpty()) {
-            var insertedCount = 0
-            while (insertedCount < preparedSegments.afterCurrent.size) {
-                val end = (insertedCount + batchSize).coerceAtMost(preparedSegments.afterCurrent.size)
-                val batch = preparedSegments.afterCurrent.subList(insertedCount, end)
-                player.addMediaItems(preparedSegments.beforeCurrent.size + 1 + insertedCount, batch)
-                insertedCount = end
-                yield()
+            if (preparedSegments.afterCurrent.isNotEmpty()) {
+                var insertedCount = 0
+                while (insertedCount < preparedSegments.afterCurrent.size) {
+                    val end = (insertedCount + batchSize).coerceAtMost(preparedSegments.afterCurrent.size)
+                    val batch = preparedSegments.afterCurrent.subList(insertedCount, end)
+                    player.addMediaItems(preparedSegments.beforeCurrent.size + 1 + insertedCount, batch)
+                    insertedCount = end
+                    yield()
+                }
             }
-        }
 
-        playbackStateHolder.updateStablePlayerState {
-            it.copy(currentMediaItemIndex = preparedSegments.currentIndex)
+            playbackStateHolder.updateStablePlayerState {
+                it.copy(currentMediaItemIndex = preparedSegments.currentIndex)
+            }
+        } finally {
+            dualPlayerEngine.isAttachingQueueSegments = false
         }
     }
 
@@ -4130,11 +4159,29 @@ class PlayerViewModel @Inject constructor(
         )
     }
 
+    fun activeQueueDescriptorOrNull(): QueueContextDescriptor? {
+        val state = _playerUiState.value
+        val activeId = state.currentQueueId.takeIf { it.isNotBlank() } ?: return null
+        val summary = activeQueueSummary.value?.takeIf { it.queueId == activeId }
+        return QueueContextDescriptor(
+            queueId = activeId,
+            title = summary?.title ?: state.currentQueueSourceName.ifBlank { "All Songs" },
+            sourceType = summary?.sourceType ?: state.currentQueueSourceType,
+            contextRef = summary?.contextRef,
+            playlistId = summary?.playlistId,
+            defaultSyncMode = summary?.syncMode ?: QueueSyncMode.FROZEN_SNAPSHOT,
+        )
+    }
+
     private fun persistActiveQueueMutationSoon(
         explicitSongs: List<Song>? = null,
         explicitIndex: Int? = null,
     ) {
-        viewModelScope.launch {
+        val capturedGeneration = queueSwitchGeneration.get()
+        val capturedQueueId = _playerUiState.value.currentQueueId
+        activeQueueMutationChannel.trySend {
+            if (queueSwitchGeneration.get() != capturedGeneration) return@trySend
+            if (_playerUiState.value.currentQueueId != capturedQueueId) return@trySend
             snapshotOutgoingActiveQueueNowAndKeepActive(explicitSongs, explicitIndex)
         }
     }
@@ -4216,6 +4263,8 @@ class PlayerViewModel @Inject constructor(
         if (_playerUiState.value.currentQueueId != resolvedDescriptor.queueId) {
             snapshotOutgoingActiveQueueNow()
         }
+        queueSwitchGeneration.incrementAndGet()
+        dualPlayerEngine.expectedActiveQueueId = resolvedDescriptor.queueId
 
         val existingTarget = multiQueueCoordinator.multiQueueRepository.getQueueSummary(resolvedDescriptor.queueId)
         val effectiveRepeatMode = repeatModeOverride
@@ -4301,6 +4350,8 @@ class PlayerViewModel @Inject constructor(
             dualPlayerEngine.cancelNext()
             val enginePlayer = dualPlayerEngine.masterPlayer
 
+            dualPlayerEngine.expectedActiveQueueId = savedSummary.queueId
+            dualPlayerEngine.isAttachingQueueSegments = songsToPlay.size > 1
             enginePlayer.repeatMode = effectiveRepeatMode
             enginePlayer.setMediaItem(startMediaItem, startPositionMs.coerceAtLeast(0L))
             enginePlayer.prepare()
@@ -4310,18 +4361,22 @@ class PlayerViewModel @Inject constructor(
             if (songsToPlay.size > 1) {
                 pendingQueueSegmentsJob?.cancel()
                 pendingQueueSegmentsJob = viewModelScope.launch {
-                    val preparedSegments = preparePlaybackQueueSegments(
-                        songsToPlay = songsToPlay,
-                        startSongId = effectiveStartSong.id,
-                        playlistId = playlistId,
-                        explicitStartIndex = effectiveStartIndex,
-                    )
-                    withContext(Dispatchers.Main.immediate) {
-                        attachPreparedQueueSegmentsIfCurrent(
-                            player = dualPlayerEngine.masterPlayer,
+                    try {
+                        val preparedSegments = preparePlaybackQueueSegments(
+                            songsToPlay = songsToPlay,
                             startSongId = effectiveStartSong.id,
-                            preparedSegments = preparedSegments
+                            playlistId = playlistId,
+                            explicitStartIndex = effectiveStartIndex,
                         )
+                        withContext(Dispatchers.Main.immediate) {
+                            attachPreparedQueueSegmentsIfCurrent(
+                                player = dualPlayerEngine.masterPlayer,
+                                startSongId = effectiveStartSong.id,
+                                preparedSegments = preparedSegments
+                            )
+                        }
+                    } finally {
+                        dualPlayerEngine.isAttachingQueueSegments = false
                     }
                 }
             }
@@ -7184,7 +7239,7 @@ class PlayerViewModel @Inject constructor(
         viewModelScope.launch {
             Timber.tag("PlayerViewModel").e("METADATA_EDIT_VM: Starting editSongMetadata via Holder")
 
-            val songId = song.id.toLongOrNull()
+            val songId = resolveNumericSongId(song)
             if (songId != null && songId > 0 && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
                 val intentSender = com.drliki.MusicLi.utils.MediaStorePermissionHelper
                     .createWriteRequestForSong(context, songId)
@@ -7214,6 +7269,20 @@ class PlayerViewModel @Inject constructor(
                 newTrackNumber, newDiscNumber, newReplayGainTrackGainDb, newReplayGainAlbumGainDb, coverArtUpdate,
                 customMetadataChanges)
         }
+    }
+
+    private fun resolveNumericSongId(song: Song): Long? {
+        song.id.toLongOrNull()?.let { return it }
+        val uriCandidates = buildList {
+            if (song.contentUriString.isNotBlank()) add(song.contentUriString)
+            if (song.id.startsWith("external:")) add(song.id.removePrefix("external:"))
+        }
+        for (rawUri in uriCandidates) {
+            val parsedUri = runCatching { android.net.Uri.parse(rawUri) }.getOrNull() ?: continue
+            if (parsedUri.scheme != "content") continue
+            parsedUri.lastPathSegment?.toLongOrNull()?.let { return it }
+        }
+        return null
     }
 
     /** Called from the UI after the user approves or denies the MediaStore write permission. */

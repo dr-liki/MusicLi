@@ -220,7 +220,8 @@ internal fun UnifiedPlayerSongInfoLayer(
                         playerViewModel.showAndPlaySong(
                             song = liveSong,
                             contextSongs = currentPlaybackQueueProvider(),
-                            queueName = currentQueueSourceNameProvider()
+                            queueName = currentQueueSourceNameProvider(),
+                            queueDescriptor = playerViewModel.activeQueueDescriptorOrNull(),
                         )
                     }
                     onDismissSongInfo()
@@ -393,7 +394,8 @@ internal fun UnifiedPlayerQueueAndSongInfoHost(
                         song = song,
                         contextSongs = latestPlaybackQueue.value,
                         queueName = latestQueueSourceName.value,
-                        indexInQueue = index
+                        indexInQueue = index,
+                        queueDescriptor = playerViewModel.activeQueueDescriptorOrNull(),
                     )
                 }
             }

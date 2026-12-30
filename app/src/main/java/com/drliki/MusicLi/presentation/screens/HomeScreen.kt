@@ -467,7 +467,8 @@ fun HomeScreen(
                                     playerViewModel.showAndPlaySong(
                                         song = song,
                                         contextSongs = currentQueue,
-                                        queueName = playQueueLabel
+                                        queueName = playQueueLabel,
+                                        queueDescriptor = playerViewModel.activeQueueDescriptorOrNull(),
                                     )
                                 }
                             },

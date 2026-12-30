@@ -807,6 +807,23 @@ fun ExploreVinylMixCard(
                         .align(Alignment.TopStart)
                         .padding(6.dp),
                 )
+            } else if (!item.badge.isNullOrBlank()) {
+                Surface(
+                    shape = CircleShape,
+                    color = colors.accent,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(6.dp),
+                ) {
+                    Text(
+                        text = item.badge,
+                        color = colors.onAccent,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Black,
+                        maxLines = 1,
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                    )
+                }
             }
         }
         Spacer(Modifier.height(10.dp))

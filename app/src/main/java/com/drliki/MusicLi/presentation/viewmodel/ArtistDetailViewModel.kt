@@ -12,6 +12,7 @@ import com.drliki.MusicLi.data.model.Song
 import com.drliki.MusicLi.data.preferences.UserPreferencesRepository
 import com.drliki.MusicLi.data.repository.ArtistImageRepository
 import com.drliki.MusicLi.data.repository.MusicRepository
+import com.drliki.MusicLi.presentation.components.OnlineArtworkOption
 import com.drliki.MusicLi.utils.GenreParser
 import com.drliki.MusicLi.utils.LocalArtworkUri
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -94,6 +95,21 @@ class ArtistDetailViewModel @Inject constructor(
      */
     private val _albumExpansionOverrides = MutableStateFlow<Map<String, Boolean>>(emptyMap())
     val albumExpansionOverrides: StateFlow<Map<String, Boolean>> = _albumExpansionOverrides.asStateFlow()
+
+    data class OnlineArtistImageSearchState(
+        val query: String = "",
+        val options: List<OnlineArtworkOption> = emptyList(),
+        val isLoading: Boolean = false,
+        val hasSearched: Boolean = false,
+        val selectedSource: String? = null,
+        val applyingOptionId: String? = null,
+        val errorMessage: String? = null,
+        val sourceErrors: Map<String, String> = emptyMap(),
+    )
+
+    private val _onlineImageSearchState = MutableStateFlow(OnlineArtistImageSearchState())
+    val onlineImageSearchState: StateFlow<OnlineArtistImageSearchState> = _onlineImageSearchState.asStateFlow()
+    private var onlineImageSearchJob: Job? = null
 
     init {
         savedStateHandle.getStateFlow<String?>("artistId", null)
@@ -278,6 +294,91 @@ class ArtistDetailViewModel @Inject constructor(
 
             } catch (e: Exception) {
                 Timber.tag("ArtistDebug").e("Failed to clear custom image: ${e.message}")
+            }
+        }
+    }
+
+    fun updateOnlineImageQuery(query: String) {
+        _onlineImageSearchState.update { it.copy(query = query) }
+    }
+
+    fun selectOnlineImageSource(source: String?) {
+        _onlineImageSearchState.update { it.copy(selectedSource = source) }
+    }
+
+    fun resetOnlineImageSearch() {
+        onlineImageSearchJob?.cancel()
+        _onlineImageSearchState.value = OnlineArtistImageSearchState()
+    }
+
+    fun searchOnlineArtistImages(query: String) {
+        val clean = query.trim()
+        if (clean.isEmpty()) return
+        onlineImageSearchJob?.cancel()
+        _onlineImageSearchState.update {
+            it.copy(
+                query = clean,
+                isLoading = true,
+                hasSearched = true,
+                errorMessage = null,
+            )
+        }
+        onlineImageSearchJob = viewModelScope.launch {
+            val result = artistImageRepository.searchOnlineArtistImages(clean)
+            _onlineImageSearchState.update {
+                it.copy(
+                    isLoading = false,
+                    options = result.options,
+                    sourceErrors = result.errorsBySource,
+                    errorMessage = if (result.options.isEmpty() && result.errorsBySource.isNotEmpty()) {
+                        result.errorsBySource.values.first()
+                    } else {
+                        null
+                    },
+                )
+            }
+        }
+    }
+
+    fun selectOnlineArtistImage(option: OnlineArtworkOption, onComplete: (Boolean) -> Unit) {
+        val artistId = _uiState.value.artist?.id ?: run {
+            onComplete(false)
+            return
+        }
+        val urls = listOfNotNull(
+            option.imageUrl.takeIf { it.isNotBlank() },
+            option.fallbackImageUrl?.takeIf { it.isNotBlank() },
+            option.previewUrl?.takeIf { it.isNotBlank() },
+        )
+        _onlineImageSearchState.update { it.copy(applyingOptionId = option.id, errorMessage = null) }
+        viewModelScope.launch {
+            val internalPath = artistImageRepository.setCustomArtistImageFromUrls(context, artistId, urls)
+            if (!internalPath.isNullOrBlank()) {
+                val oldEffectiveUrl = _uiState.value.effectiveImageUrl
+                if (!oldEffectiveUrl.isNullOrBlank() && oldEffectiveUrl != internalPath) {
+                    themeStateHolder.forceRegenerateColorScheme(oldEffectiveUrl)
+                }
+                val newScheme = runCatching {
+                    themeStateHolder.forceRegenerateColorScheme(internalPath)
+                    themeStateHolder.getOrGenerateColorScheme(internalPath)
+                }.getOrNull()
+                _artistColorScheme.value = newScheme
+                _uiState.update { state ->
+                    state.copy(
+                        effectiveImageUrl = "$internalPath?t=${System.currentTimeMillis()}",
+                        artist = state.artist?.copy(customImageUri = internalPath),
+                    )
+                }
+                _onlineImageSearchState.update { it.copy(applyingOptionId = null) }
+                onComplete(true)
+            } else {
+                _onlineImageSearchState.update {
+                    it.copy(
+                        applyingOptionId = null,
+                        errorMessage = "Could not download the selected artist image.",
+                    )
+                }
+                onComplete(false)
             }
         }
     }
