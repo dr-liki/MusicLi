@@ -3,6 +3,8 @@
 package com.drliki.MusicLi.presentation.screens
 
 import com.drliki.MusicLi.data.model.QueueKey
+import com.drliki.MusicLi.data.model.availablePlaylistSourceTags
+import com.drliki.MusicLi.data.model.resolvePlaylistSourceTag
 import com.drliki.MusicLi.presentation.components.queue.QueueResumePill
 
 import com.drliki.MusicLi.presentation.components.MusicLiDialog
@@ -1076,7 +1078,32 @@ fun LibraryScreen(
                         }
 
                         val playlistUiState by playlistViewModel.uiState.collectAsStateWithLifecycle()
-                        val visiblePlaylists = playlistUiState.playlists
+                        val availablePlaylistSourceTags = remember(
+                            playlistUiState.playlists,
+                            playlistUiState.smartMixPlaylistIds
+                        ) {
+                            availablePlaylistSourceTags(
+                                playlists = playlistUiState.playlists,
+                                smartMixPlaylistIds = playlistUiState.smartMixPlaylistIds
+                            )
+                        }
+                        val visiblePlaylists = remember(
+                            playlistUiState.playlists,
+                            playlistUiState.smartMixPlaylistIds,
+                            playlistUiState.selectedSourceFilter
+                        ) {
+                            val filter = playlistUiState.selectedSourceFilter
+                            if (filter == null) {
+                                playlistUiState.playlists
+                            } else {
+                                playlistUiState.playlists.filter { playlist ->
+                                    resolvePlaylistSourceTag(
+                                        playlist = playlist,
+                                        isSmartMix = playlist.id in playlistUiState.smartMixPlaylistIds
+                                    ) == filter
+                                }.toImmutableList()
+                            }
+                        }
                         val isLibraryLoading by libraryViewModel.isLoadingLibrary.collectAsStateWithLifecycle()
                         val hasCurrentSong by remember(playerViewModel) {
                             playerViewModel.stablePlayerState
@@ -1291,12 +1318,18 @@ fun LibraryScreen(
                                     onFolderClick = { playerViewModel.navigateToFolder(it) },
                                     onNavigateBack = { playerViewModel.navigateBackFolder() },
                                     isShuffleEnabled = isShuffleEnabled,
-                                    showStorageFilterButton = visibleCurrentTabId.hasStorageFilterButton(),
+                                    showStorageFilterButton = if (visibleCurrentTabId == LibraryTabId.PLAYLISTS) {
+                                        availablePlaylistSourceTags.isNotEmpty()
+                                    } else {
+                                        visibleCurrentTabId.hasStorageFilterButton()
+                                    },
                                     currentStorageFilter = playerUiState.currentStorageFilter,
                                     onStorageFilterClick = { playerViewModel.toggleStorageFilter() },
                                     isLikedTab = visibleCurrentTabId == LibraryTabId.LIKED,
                                     likedSourceFilter = libraryViewModel.likedSourceFilter.collectAsStateWithLifecycle().value,
                                     onLikedSourceFilterClick = libraryViewModel::cycleLikedSourceFilter,
+                                    playlistSourceFilter = playlistUiState.selectedSourceFilter,
+                                    onPlaylistSourceFilterClick = playlistViewModel::cyclePlaylistSourceFilter,
                                     showFolderPlayAllButton = visibleCurrentTabId == LibraryTabId.FOLDERS &&
                                         (playerUiState.currentFolder?.totalSongCount ?: 0) > 0,
                                     onFolderPlayAllClick = {

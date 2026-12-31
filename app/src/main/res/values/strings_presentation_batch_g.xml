@@ -502,6 +502,37 @@ Backslash (\) can be used to escape character delimiters.</string>
         <item>Backup, restore, and setup events can no longer be lost during screen rotation.</item>
         <item>Spring cleaning: dead code removed, deprecated APIs migrated, and dependencies updated.</item>
     </string-array>
+    <string-array name="presentation_batch_g_changelog_v190_whats_new">
+        <item>Library Search &amp; Genre Tab: moved Search into an expanding top-bar button (with Back arrow, recent searches, and hidden bottom bar while searching) and promoted Genre to a dedicated Library tab.</item>
+        <item>Playlists &amp; Liked Toolbar Filter Buttons: replaced chip rows with expressive cycling icon buttons left of Sort — Liked cycles All → JioSaavn → Offline → Online → All independently, and Playlists cycles All plus populated source categories (Local, JioSaavn, Navidrome, Jellyfin, Smart, Smart Mix, Mix) while keeping source badges on cards.</item>
+        <item>Upgraded Explore &amp; Custom Languages: added collapsing-header See All (Mosaic ↔ List toggle, search, sort, pagination), multi-select language chips, reorderable Default &quot;All&quot; feed languages setting, dynamic JioSaavn shelves, Moods &amp; Vibes at the bottom, and disk TTL caching.</item>
+        <item>Online Cover Art &amp; Artist Image Pickers: added Online cover art search inside Edit Song (rearranged into a 2×2 Cover art options grid) and fixed direct online artist image picking.</item>
+        <item>Persistent Explore Likes &amp; Playlist Source Badges: Room v12 streamed_favorites persists liked JioSaavn tracks from Explore (with .pxpl backup/restore), and dynamic source tags distinguish Local, JioSaavn, Navidrome, Jellyfin, Smart, Smart Mix, and Mix playlists.</item>
+    </string-array>
+    <string-array name="presentation_batch_g_changelog_v190_improvements">
+        <item>Fixed abrupt-close active queue loss, active-queue reorder forking, Default &quot;All&quot; feed languages dialog crash, online metadata save errors, 9 Explore bugs, empty multi-author Explore artist chips, Library tab height &amp; Shuffle row spacing.</item>
+        <item>Fixed Deezer HTTP 200 error handling and added a playlist-track fallback for geo-blocked regions; removed MusicBrainz from Edit Song tag search (embedded MBIDs and ListenBrainz stay intact).</item>
+        <item>Streamlined Explore top actions into 2 rows (Play / Shuffle / Search and Add to playlist / Download all) using PlaylistBottomSheet; removed Browse &amp; Discover 2×2 buttons, AutoMix / DJ Mix, Animated Artwork / Canvas, Fluid Artwork Background, and Mix Exclusions.</item>
+    </string-array>
+    <string-array name="presentation_batch_g_changelog_v185_whats_new">
+        <item>Online Tag Search &amp; Year Metadata: added multi-source Edit Song metadata search with Save language as genre toggle and dedicated Year tag editing.</item>
+        <item>Explore Enhancements: added Popular Playlists shelf, compact Recent Search chips, live in-album/in-playlist filtering, Artist sort chips, JioSaavn deep links, Start Radio, and non-repeating auto-play replenishment.</item>
+        <item>Upstream Sync: added Bluetooth auto-play, Quick Settings Play tile, custom playlist cover colors, Classic Equalizer shortcut, and SongTapAction support.</item>
+    </string-array>
+    <string-array name="presentation_batch_g_changelog_v185_improvements">
+        <item>Fixed Explore tracks disappearing inside saved and local playlists by persisting streamed snapshots (raised cap to 5,000, exempting playlist-referenced tracks from eviction), backfilling missing metadata, and exporting/restoring snapshots in .pxpl backups.</item>
+        <item>Resolved playable stream URLs before passing Explore tracks to the playlist picker.</item>
+    </string-array>
+    <string-array name="presentation_batch_g_changelog_v180_whats_new">
+        <item>MD3 Expressive Audio Cutter &amp; Effects Editor: trim/cut local and downloaded offline tracks with anti-click fades, preview stereo Cera DSP effects, export M4A 128/320 or FLAC lossless, and preserve tags, cover art, and lyrics.</item>
+        <item>New Now Playing Layouts: added Expressive (full-bleed blurred art &amp; swipe-to-skip), Kinetic, and Studio Dock alongside Classic.</item>
+        <item>Upgraded Synced Video Engine: Flow-based multi-client extraction (PoToken/SABR/Brotli), decoder recovery, Fit / Fill / Zoom resize modes with pinch-to-zoom and double-tap ±10s seek, tiered 4K/8K/HD ranking, and cached 9:16 letterbox crop detection.</item>
+        <item>Explore, Home &amp; Genre Upgrades: expressive Explore motion &amp; tinted cards, Home Play Queue display styles, redesigned Resume queues cards, expanded Genre sorting with badges, unified Play On sheet with one Volume slider, and Android Auto discovery fix.</item>
+    </string-array>
+    <string-array name="presentation_batch_g_changelog_v180_improvements">
+        <item>Fixed Studio Dock minimize/PiP empty-range crashes, unrelated gaming video auto-matches, fullscreen freezes, Discover Carousel cropping, and Saved Queues display mode consistency.</item>
+        <item>Added Romanized-first mini lyrics support, Full-screen player toggle, and dynamic MD3 colors in Listening Stats.</item>
+    </string-array>
     <string-array name="presentation_batch_g_changelog_v170_whats_new">
         <item>Now Playing Mini Lyrics: live 1–2 line synced lyrics with word-level glow directly above the song title; tap anytime to open the full Lyrics sheet, or toggle in Lyrics Settings.</item>
         <item>9:16 Blurred Video Backdrop: tap the 9:16 pill on synced music videos to fill the Now Playing screen with soft bottom blur, white controls, and upper double-tap ±10s seek.</item>

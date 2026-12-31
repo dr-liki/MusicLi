@@ -4,6 +4,8 @@ import com.drliki.MusicLi.data.explore.JioSaavnApiClient
 import com.drliki.MusicLi.data.model.FavoriteProviderFilter
 import com.drliki.MusicLi.data.model.Playlist
 import com.drliki.MusicLi.data.model.PlaylistSourceTag
+import com.drliki.MusicLi.data.model.availablePlaylistSourceTags
+import com.drliki.MusicLi.data.model.nextPlaylistSourceFilter
 import com.drliki.MusicLi.data.model.providerOfSongId
 import com.drliki.MusicLi.data.model.resolvePlaylistSourceTag
 import com.drliki.MusicLi.data.network.deezer.DeezerApiService
@@ -147,5 +149,33 @@ class ProviderSourceAndDeezerFallbackTest {
                 com.drliki.MusicLi.data.model.LikedSourceFilter.ONLINE.next(),
             ),
         )
+    }
+
+    @Test
+    fun `availablePlaylistSourceTags and nextPlaylistSourceFilter cycle only populated tags`() {
+        val playlists = listOf(
+            Playlist("p1", "Local", listOf("100"), source = "LOCAL"),
+            Playlist("p2", "Explore", listOf("saavn_1"), source = "LOCAL"),
+            Playlist("p3", "Mixed", listOf("100", "saavn_2"), source = "LOCAL"),
+            Playlist("p4", "Smart Mix", listOf("100", "saavn_3"), source = "LOCAL"),
+        )
+        val available = availablePlaylistSourceTags(playlists, smartMixPlaylistIds = setOf("p4"))
+        assertEquals(
+            listOf(
+                PlaylistSourceTag.LOCAL,
+                PlaylistSourceTag.JIOSAAVN,
+                PlaylistSourceTag.SMART_MIX,
+                PlaylistSourceTag.MIX,
+            ),
+            available,
+        )
+
+        assertEquals(PlaylistSourceTag.LOCAL, nextPlaylistSourceFilter(null, available))
+        assertEquals(PlaylistSourceTag.JIOSAAVN, nextPlaylistSourceFilter(PlaylistSourceTag.LOCAL, available))
+        assertEquals(PlaylistSourceTag.SMART_MIX, nextPlaylistSourceFilter(PlaylistSourceTag.JIOSAAVN, available))
+        assertEquals(PlaylistSourceTag.MIX, nextPlaylistSourceFilter(PlaylistSourceTag.SMART_MIX, available))
+        assertEquals(null, nextPlaylistSourceFilter(PlaylistSourceTag.MIX, available))
+        assertEquals(null, nextPlaylistSourceFilter(PlaylistSourceTag.JELLYFIN, available))
+        assertEquals(null, nextPlaylistSourceFilter(null, emptyList()))
     }
 }

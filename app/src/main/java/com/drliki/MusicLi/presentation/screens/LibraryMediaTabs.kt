@@ -669,77 +669,20 @@ fun LibraryPlaylistsTab(
     onPlaylistOptionsClick: () -> Unit = {},
     isGridView: Boolean = false
 ) {
-    var selectedSourceFilter by remember { mutableStateOf<com.drliki.MusicLi.data.model.PlaylistSourceTag?>(null) }
-    val sourceTagsById = remember(filteredPlaylists, playlistUiState.smartMixPlaylistIds) {
-        filteredPlaylists.associate { playlist ->
-            playlist.id to com.drliki.MusicLi.data.model.resolvePlaylistSourceTag(
-                playlist = playlist,
-                isSmartMix = playlist.id in playlistUiState.smartMixPlaylistIds,
-            )
-        }
-    }
-    val availableSourceTags = remember(sourceTagsById) {
-        val present = sourceTagsById.values.toSet()
-        com.drliki.MusicLi.data.model.PlaylistSourceTag.entries.filter { it in present }
-    }
-    LaunchedEffect(availableSourceTags, selectedSourceFilter) {
-        if (selectedSourceFilter != null && selectedSourceFilter !in availableSourceTags) {
-            selectedSourceFilter = null
-        }
-    }
-    val displayedPlaylists = remember(filteredPlaylists, sourceTagsById, selectedSourceFilter) {
-        val filter = selectedSourceFilter
-        if (filter == null) filteredPlaylists
-        else filteredPlaylists.filter { sourceTagsById[it.id] == filter }.toImmutableList()
-    }
-
-    Column(modifier = Modifier.fillMaxSize()) {
-        if (availableSourceTags.isNotEmpty()) {
-            androidx.compose.foundation.lazy.LazyRow(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 4.dp),
-                contentPadding = PaddingValues(horizontal = 14.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                item(key = "pl_filter_all") {
-                    androidx.compose.material3.FilterChip(
-                        selected = selectedSourceFilter == null,
-                        onClick = { selectedSourceFilter = null },
-                        label = { Text("All") },
-                    )
-                }
-                items(
-                    count = availableSourceTags.size,
-                    key = { "pl_filter_${availableSourceTags[it].name}" },
-                ) { idx ->
-                    val tag = availableSourceTags[idx]
-                    androidx.compose.material3.FilterChip(
-                        selected = selectedSourceFilter == tag,
-                        onClick = {
-                            selectedSourceFilter = if (selectedSourceFilter == tag) null else tag
-                        },
-                        label = { Text(tag.label) },
-                    )
-                }
-            }
-        }
-
-        PlaylistContainer(
-            playlistUiState = playlistUiState,
-            filteredPlaylists = displayedPlaylists,
-            currentSortOption = playlistUiState.currentPlaylistSortOption,
-            isRefreshing = isRefreshing,
-            onRefresh = onRefresh,
-            bottomBarHeight = bottomBarHeight,
-            navController = navController,
-            playerViewModel = playerViewModel,
-            isSelectionMode = isSelectionMode,
-            selectedPlaylistIds = selectedPlaylistIds,
-            onPlaylistLongPress = onPlaylistLongPress,
-            onPlaylistSelectionToggle = onPlaylistSelectionToggle,
-            isGridView = isGridView,
-            modifier = Modifier.weight(1f),
-        )
-    }
+    PlaylistContainer(
+        playlistUiState = playlistUiState,
+        filteredPlaylists = filteredPlaylists,
+        currentSortOption = playlistUiState.currentPlaylistSortOption,
+        isRefreshing = isRefreshing,
+        onRefresh = onRefresh,
+        bottomBarHeight = bottomBarHeight,
+        navController = navController,
+        playerViewModel = playerViewModel,
+        isSelectionMode = isSelectionMode,
+        selectedPlaylistIds = selectedPlaylistIds,
+        onPlaylistLongPress = onPlaylistLongPress,
+        onPlaylistSelectionToggle = onPlaylistSelectionToggle,
+        isGridView = isGridView,
+        modifier = Modifier.fillMaxSize(),
+    )
 }

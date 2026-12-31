@@ -7,11 +7,14 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.drliki.MusicLi.data.DailyMixManager
 import com.drliki.MusicLi.data.model.Playlist
+import com.drliki.MusicLi.data.model.PlaylistSourceTag
 import com.drliki.MusicLi.data.model.SmartPlaylistRule
 import com.drliki.MusicLi.data.model.Song
 import com.drliki.MusicLi.data.model.SortOption
+import com.drliki.MusicLi.data.model.availablePlaylistSourceTags
 import com.drliki.MusicLi.data.model.fromPlaylistSource
 import com.drliki.MusicLi.data.model.isSmartPlaylist
+import com.drliki.MusicLi.data.model.nextPlaylistSourceFilter
 import com.drliki.MusicLi.data.model.toPlaylistSource
 import com.drliki.MusicLi.data.playlist.M3uManager
 import com.drliki.MusicLi.data.playlist.SmartPlaylistBuilder
@@ -61,6 +64,7 @@ data class PlaylistUiState(
     val playlistSongsOrderMode: PlaylistSongsOrderMode = PlaylistSongsOrderMode.Sorted(SortOption.SongTitleAZ),
     val playlistOrderModes: Map<String, PlaylistSongsOrderMode> = emptyMap(),
     val smartMixPlaylistIds: Set<String> = emptySet(),
+    val selectedSourceFilter: PlaylistSourceTag? = null,
 
 )
 
@@ -133,7 +137,9 @@ class PlaylistViewModel @Inject constructor(
                 val currentSortOption =
                     _uiState.value.currentPlaylistSortOption
                 val sortedPlaylists = sortPlaylistsList(playlists, currentSortOption)
-                _uiState.update { it.copy(playlists = sortedPlaylists.toImmutableList()) }
+                _uiState.update {
+                    it.copy(playlists = sortedPlaylists.toImmutableList()).withValidatedSourceFilter()
+                }
             }
         }
         viewModelScope.launch {
@@ -146,8 +152,23 @@ class PlaylistViewModel @Inject constructor(
         }
         viewModelScope.launch {
             mixPreferences.smartMixPlaylistIdsFlow.collect { ids ->
-                _uiState.update { it.copy(smartMixPlaylistIds = ids) }
+                _uiState.update {
+                    it.copy(smartMixPlaylistIds = ids).withValidatedSourceFilter()
+                }
             }
+        }
+    }
+
+    private fun PlaylistUiState.withValidatedSourceFilter(): PlaylistUiState {
+        val active = selectedSourceFilter ?: return this
+        val available = availablePlaylistSourceTags(playlists, smartMixPlaylistIds)
+        return if (active in available) this else copy(selectedSourceFilter = null)
+    }
+
+    fun cyclePlaylistSourceFilter() {
+        _uiState.update { state ->
+            val available = availablePlaylistSourceTags(state.playlists, state.smartMixPlaylistIds)
+            state.copy(selectedSourceFilter = nextPlaylistSourceFilter(state.selectedSourceFilter, available))
         }
     }
 

@@ -109,3 +109,33 @@ fun resolvePlaylistSourceTag(
         else -> PlaylistSourceTag.LOCAL
     }
 }
+
+/**
+ * Returns the distinct [PlaylistSourceTag] values currently populated by at least one playlist,
+ * in canonical [PlaylistSourceTag.entries] order.
+ */
+fun availablePlaylistSourceTags(
+    playlists: List<Playlist>,
+    smartMixPlaylistIds: Set<String>,
+): List<PlaylistSourceTag> {
+    if (playlists.isEmpty()) return emptyList()
+    val present = playlists.asSequence()
+        .map { resolvePlaylistSourceTag(it, it.id in smartMixPlaylistIds) }
+        .toSet()
+    return PlaylistSourceTag.entries.filter { it in present }
+}
+
+/**
+ * Cycles the Playlists toolbar filter through `All (null)` -> populated tags -> `All (null)`.
+ * If [current] is no longer present in [available], resets to `All (null)`.
+ */
+fun nextPlaylistSourceFilter(
+    current: PlaylistSourceTag?,
+    available: List<PlaylistSourceTag>,
+): PlaylistSourceTag? {
+    if (available.isEmpty()) return null
+    if (current == null) return available.first()
+    val idx = available.indexOf(current)
+    if (idx == -1) return null
+    return available.getOrNull(idx + 1)
+}
