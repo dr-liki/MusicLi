@@ -497,6 +497,43 @@ data class ExploreSearchResults(
     val playlists: List<ExplorePlaylist> = emptyList(),
 )
 
+enum class ExploreSearchSection {
+    SONGS,
+    ALBUMS,
+    ARTISTS,
+    PLAYLISTS,
+}
+
+enum class ExploreSearchSuggestionKind(val label: String) {
+    SONG("Song"),
+    ALBUM("Album"),
+    ARTIST("Artist"),
+    PLAYLIST("Playlist"),
+}
+
+@Immutable
+data class ExploreSearchSuggestion(
+    val id: String,
+    val title: String,
+    val subtitle: String = "",
+    val kind: ExploreSearchSuggestionKind = ExploreSearchSuggestionKind.SONG,
+    val artworkUrl: String? = null,
+)
+
+@Immutable
+data class ExploreSearchUpdate(
+    val results: ExploreSearchResults = ExploreSearchResults(),
+    val pendingSections: Set<ExploreSearchSection> = emptySet(),
+    val firstError: Throwable? = null,
+) {
+    val isComplete: Boolean get() = pendingSections.isEmpty()
+    val hasAnyContent: Boolean
+        get() = results.songs.isNotEmpty() ||
+            results.albums.isNotEmpty() ||
+            results.artists.isNotEmpty() ||
+            results.playlists.isNotEmpty()
+}
+
 @Immutable
 data class ExploreHomeFeed(
     val trendingSongs: List<ExploreSong> = emptyList(),

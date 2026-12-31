@@ -212,6 +212,64 @@ internal object SaavnNativeParser {
             .distinct()
     }
 
+    fun parseAutocompleteSuggestions(
+        rawJson: String,
+        limit: Int = 8,
+    ): List<ExploreSearchSuggestion> {
+        if (limit <= 0 || rawJson.isBlank()) return emptyList()
+        val root = runCatching { JsonParser.parseString(rawJson).asJsonObjectOrNull() }.getOrNull()
+            ?: return emptyList()
+        val out = ArrayList<ExploreSearchSuggestion>(limit)
+        val seenTitles = HashSet<String>()
+
+        fun addItems(sectionKey: String, defaultKind: ExploreSearchSuggestionKind?) {
+            val items = root.objOrNull(sectionKey)?.objArray("data").orEmpty()
+            for (obj in items) {
+                if (out.size >= limit) return
+                val rawTitle = obj.strOrNull("title") ?: obj.strOrNull("name") ?: continue
+                val title = decodeSaavnHtml(rawTitle).trim()
+                if (title.isBlank()) continue
+                val dedupeKey = title.lowercase()
+                if (!seenTitles.add(dedupeKey)) continue
+
+                val kind = defaultKind ?: when (obj.strOrNull("type")?.lowercase()) {
+                    "album" -> ExploreSearchSuggestionKind.ALBUM
+                    "artist" -> ExploreSearchSuggestionKind.ARTIST
+                    "playlist" -> ExploreSearchSuggestionKind.PLAYLIST
+                    else -> ExploreSearchSuggestionKind.SONG
+                }
+                val id = obj.strOrNull("id").orEmpty()
+                val moreInfo = obj.objOrNull("more_info")
+                val rawSubtitle = moreInfo?.strOrNull("singers")
+                    ?: moreInfo?.strOrNull("primary_artists")
+                    ?: obj.strOrNull("description")
+                    ?: obj.strOrNull("subtitle")
+                    ?: kind.label
+                val subtitle = decodeSaavnHtml(rawSubtitle).trim()
+                val images = buildSaavnImages(obj.strOrNull("image"))
+                val artworkUrl = images.firstOrNull { it.quality == "150x150" }?.url
+                    ?: images.firstOrNull()?.url
+
+                out.add(
+                    ExploreSearchSuggestion(
+                        id = id,
+                        title = title,
+                        subtitle = subtitle,
+                        kind = kind,
+                        artworkUrl = artworkUrl,
+                    )
+                )
+            }
+        }
+
+        addItems("topquery", defaultKind = null)
+        addItems("songs", defaultKind = ExploreSearchSuggestionKind.SONG)
+        addItems("artists", defaultKind = ExploreSearchSuggestionKind.ARTIST)
+        addItems("albums", defaultKind = ExploreSearchSuggestionKind.ALBUM)
+        addItems("playlists", defaultKind = ExploreSearchSuggestionKind.PLAYLIST)
+        return out
+    }
+
     fun parseAlbumDetailResponse(rawJson: String): SaavnAlbumDetailResponse {
         val root = JsonParser.parseString(rawJson).asJsonObjectOrNull()
             ?: return SaavnAlbumDetailResponse(success = false)

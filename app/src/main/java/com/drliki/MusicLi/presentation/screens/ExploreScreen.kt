@@ -41,6 +41,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Clear
@@ -81,6 +82,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.InputChip
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -91,6 +93,7 @@ import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -128,6 +131,8 @@ import com.drliki.MusicLi.data.explore.ExploreDownloadItem
 import com.drliki.MusicLi.data.explore.ExploreDownloadStatus
 import com.drliki.MusicLi.data.explore.ExploreMoodItem
 import com.drliki.MusicLi.data.explore.ExplorePlaylist
+import com.drliki.MusicLi.data.explore.ExploreSearchSuggestion
+import com.drliki.MusicLi.data.explore.ExploreSearchSuggestionKind
 import com.drliki.MusicLi.data.explore.ExploreSong
 import com.drliki.MusicLi.data.model.PlaybackQueueSummary
 import com.drliki.MusicLi.data.model.QueueContextDescriptor
@@ -696,6 +701,18 @@ fun ExploreScreen(
                 )
             }
 
+            if (uiState.query.isNotBlank() && uiState.searchSuggestions.isNotEmpty()) {
+                item(key = "explore_search_suggestions") {
+                    ExploreSearchSuggestionsRow(
+                        suggestions = uiState.searchSuggestions,
+                        onSuggestionClick = { suggestion ->
+                            keyboard?.hide()
+                            exploreViewModel.submitSearch(suggestion.title)
+                        },
+                    )
+                }
+            }
+
             if (savedExploreQueue != null) {
                 item(key = "explore_resume_queue_pill") {
                     QueueResumePill(
@@ -1106,7 +1123,7 @@ fun ExploreScreen(
                 // Search Filter Tabs (hide empty tabs once results have loaded)
                 item {
                     val res = uiState.searchResults
-                    val visibleTabs = if (uiState.isSearching || uiState.searchError != null) {
+                    val visibleTabs = if (uiState.isSearching || uiState.isSearchLoadingMoreSections || uiState.searchError != null) {
                         ExploreFilterTab.entries
                     } else {
                         ExploreFilterTab.entries.filter { tab ->
@@ -1144,10 +1161,21 @@ fun ExploreScreen(
                     item {
                         ExploreErrorCard(
                             message = uiState.searchError.orEmpty(),
-                            onRetry = { exploreViewModel.submitSearch() },
+                            onRetry = { exploreViewModel.retrySearch() },
                         )
                     }
                 } else {
+                    if (uiState.isSearchLoadingMoreSections) {
+                        item(key = "explore_search_more_progress") {
+                            LinearProgressIndicator(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp)
+                                    .height(2.dp)
+                                    .clip(RoundedCornerShape(1.dp)),
+                            )
+                        }
+                    }
                     val res = uiState.searchResults
                     val showSongs = uiState.selectedFilter == ExploreFilterTab.ALL || uiState.selectedFilter == ExploreFilterTab.SONGS
                     val showAlbums = uiState.selectedFilter == ExploreFilterTab.ALL || uiState.selectedFilter == ExploreFilterTab.ALBUMS
@@ -1529,6 +1557,46 @@ private fun ExploreSectionHeader(
                     fontWeight = FontWeight.SemiBold,
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun ExploreSearchSuggestionsRow(
+    suggestions: List<ExploreSearchSuggestion>,
+    onSuggestionClick: (ExploreSearchSuggestion) -> Unit,
+) {
+    LazyRow(
+        contentPadding = PaddingValues(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        items(
+            items = suggestions,
+            key = { "${it.kind.name}_${it.id.ifBlank { it.title }}" },
+        ) { suggestion ->
+            val icon = when (suggestion.kind) {
+                ExploreSearchSuggestionKind.SONG -> Icons.Rounded.MusicNote
+                ExploreSearchSuggestionKind.ALBUM -> Icons.Rounded.Album
+                ExploreSearchSuggestionKind.ARTIST -> Icons.Rounded.Person
+                ExploreSearchSuggestionKind.PLAYLIST -> Icons.Rounded.QueueMusic
+            }
+            SuggestionChip(
+                onClick = { onSuggestionClick(suggestion) },
+                icon = {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = suggestion.kind.label,
+                        modifier = Modifier.size(16.dp),
+                    )
+                },
+                label = {
+                    Text(
+                        text = suggestion.title,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
+            )
         }
     }
 }

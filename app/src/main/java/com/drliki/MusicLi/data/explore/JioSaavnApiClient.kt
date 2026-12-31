@@ -3,16 +3,20 @@ package com.drliki.MusicLi.data.explore
 import com.drliki.MusicLi.data.preferences.UserPreferencesRepository
 import com.google.gson.Gson
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.suspendCancellableCoroutine
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.Dns
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Request
+import okhttp3.Response
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 import java.io.IOException
 import java.net.Inet4Address
 import java.net.Inet6Address
@@ -76,6 +80,15 @@ class JioSaavnApiClient @Inject constructor(
             .build()
     }
 
+    // Shares the same connection pool & dispatcher with tighter timeouts for live search / autocomplete.
+    private val searchHttpClient: OkHttpClient by lazy {
+        exploreHttpClient.newBuilder()
+            .connectTimeout(6, TimeUnit.SECONDS)
+            .readTimeout(8, TimeUnit.SECONDS)
+            .writeTimeout(6, TimeUnit.SECONDS)
+            .build()
+    }
+
     fun setAllowMirrorFallback(enabled: Boolean) {
         allowMirrorFallback = enabled
     }
@@ -83,7 +96,7 @@ class JioSaavnApiClient @Inject constructor(
     suspend fun testConnection(baseUrl: String): ExploreConnectionTestResult {
         val cleanUrl = UserPreferencesRepository.normalizeExploreApiBaseUrl(baseUrl)
         val started = System.currentTimeMillis()
-        return runCatching {
+        return runSuspendCatching {
             val response = searchSongsDirect(
                 activeUrl = cleanUrl,
                 query = "Coldplay Yellow",
@@ -170,8 +183,13 @@ class JioSaavnApiClient @Inject constructor(
         page: Int = 0,
         limit: Int = 25,
         languageCookie: String = EXPLORE_ALL_LANGUAGES_COOKIE,
-    ): SaavnSongSearchResponse = executeWithFallback(baseUrl) { activeUrl ->
-        searchSongsDirect(activeUrl, query, page, limit, languageCookie)
+        allowEmptyFallbacks: Boolean = true,
+        useSearchTimeouts: Boolean = false,
+    ): SaavnSongSearchResponse = executeWithFallback(
+        primaryBaseUrl = baseUrl,
+        allowRetries = allowEmptyFallbacks,
+    ) { activeUrl ->
+        searchSongsDirect(activeUrl, query, page, limit, languageCookie, allowEmptyFallbacks, useSearchTimeouts)
     }
 
     suspend fun searchAlbums(
@@ -180,8 +198,13 @@ class JioSaavnApiClient @Inject constructor(
         page: Int = 0,
         limit: Int = 20,
         languageCookie: String = EXPLORE_ALL_LANGUAGES_COOKIE,
-    ): SaavnAlbumsSearchResponse = executeWithFallback(baseUrl) { activeUrl ->
-        searchAlbumsDirect(activeUrl, query, page, limit, languageCookie)
+        allowRetries: Boolean = true,
+        useSearchTimeouts: Boolean = false,
+    ): SaavnAlbumsSearchResponse = executeWithFallback(
+        primaryBaseUrl = baseUrl,
+        allowRetries = allowRetries,
+    ) { activeUrl ->
+        searchAlbumsDirect(activeUrl, query, page, limit, languageCookie, useSearchTimeouts)
     }
 
     suspend fun searchArtists(
@@ -190,7 +213,12 @@ class JioSaavnApiClient @Inject constructor(
         page: Int = 0,
         limit: Int = 20,
         languageCookie: String = EXPLORE_ALL_LANGUAGES_COOKIE,
-    ): SaavnArtistsSearchResponse = executeWithFallback(baseUrl) { activeUrl ->
+        allowRetries: Boolean = true,
+        useSearchTimeouts: Boolean = false,
+    ): SaavnArtistsSearchResponse = executeWithFallback(
+        primaryBaseUrl = baseUrl,
+        allowRetries = allowRetries,
+    ) { activeUrl ->
         if (isNativeSaavnApiUrl(activeUrl)) {
             val raw = getRaw(
                 activeUrl,
@@ -199,6 +227,7 @@ class JioSaavnApiClient @Inject constructor(
                     mapOf("q" to query, "p" to (page + 1).coerceAtLeast(1).toString(), "n" to limit.toString()),
                 ),
                 languageCookie = languageCookie,
+                useSearchTimeouts = useSearchTimeouts,
             )
             SaavnNativeParser.parseArtistsSearchResponse(raw)
         } else {
@@ -217,6 +246,7 @@ class JioSaavnApiClient @Inject constructor(
                         mapOf("q" to query, "p" to (page + 1).coerceAtLeast(1).toString(), "n" to limit.toString()),
                         isNative = false,
                         languageCookie = languageCookie,
+                        useSearchTimeouts = useSearchTimeouts,
                     )
                     SaavnNativeParser.parseArtistsSearchResponse(raw)
                 },
@@ -230,7 +260,12 @@ class JioSaavnApiClient @Inject constructor(
         page: Int = 0,
         limit: Int = 20,
         languageCookie: String = EXPLORE_ALL_LANGUAGES_COOKIE,
-    ): SaavnPlaylistsSearchResponse = executeWithFallback(baseUrl) { activeUrl ->
+        allowRetries: Boolean = true,
+        useSearchTimeouts: Boolean = false,
+    ): SaavnPlaylistsSearchResponse = executeWithFallback(
+        primaryBaseUrl = baseUrl,
+        allowRetries = allowRetries,
+    ) { activeUrl ->
         if (isNativeSaavnApiUrl(activeUrl)) {
             val raw = getRaw(
                 activeUrl,
@@ -239,6 +274,7 @@ class JioSaavnApiClient @Inject constructor(
                     mapOf("q" to query, "p" to (page + 1).coerceAtLeast(1).toString(), "n" to limit.toString()),
                 ),
                 languageCookie = languageCookie,
+                useSearchTimeouts = useSearchTimeouts,
             )
             SaavnNativeParser.parsePlaylistsSearchResponse(raw)
         } else {
@@ -257,11 +293,42 @@ class JioSaavnApiClient @Inject constructor(
                         mapOf("q" to query, "p" to (page + 1).coerceAtLeast(1).toString(), "n" to limit.toString()),
                         isNative = false,
                         languageCookie = languageCookie,
+                        useSearchTimeouts = useSearchTimeouts,
                     )
                     SaavnNativeParser.parsePlaylistsSearchResponse(raw)
                 },
             )
         }
+    }
+
+    /**
+     * Fetches lightweight instant search suggestions via JioSaavn's single `autocomplete.get`
+     * endpoint. Returns an empty list on non-native mirrors or transient errors.
+     */
+    suspend fun autocomplete(
+        baseUrl: String,
+        query: String,
+        languageCookie: String = EXPLORE_ALL_LANGUAGES_COOKIE,
+        limit: Int = 8,
+    ): List<ExploreSearchSuggestion> {
+        val trimmed = query.trim()
+        if (trimmed.isBlank() || !isNativeSaavnApiUrl(baseUrl)) return emptyList()
+        return runSuspendCatching {
+            val raw = getRaw(
+                targetUrl = baseUrl,
+                params = mapOf(
+                    "__call" to "autocomplete.get",
+                    "_format" to "json",
+                    "_marker" to "0",
+                    "ctx" to "web6dot0",
+                    "query" to trimmed,
+                ),
+                languageCookie = languageCookie,
+                isAjaxSearch = true,
+                useSearchTimeouts = true,
+            )
+            SaavnNativeParser.parseAutocompleteSuggestions(raw, limit = limit)
+        }.getOrDefault(emptyList())
     }
 
     internal suspend fun getLaunchData(
@@ -654,6 +721,8 @@ class JioSaavnApiClient @Inject constructor(
         page: Int,
         limit: Int,
         languageCookie: String = EXPLORE_ALL_LANGUAGES_COOKIE,
+        allowEmptyFallbacks: Boolean = true,
+        useSearchTimeouts: Boolean = false,
     ): SaavnSongSearchResponse {
         if (!isNativeSaavnApiUrl(activeUrl)) {
             return executeRestWithOdSkylerAutoDetect(
@@ -671,6 +740,7 @@ class JioSaavnApiClient @Inject constructor(
                         mapOf("q" to query, "p" to (page + 1).coerceAtLeast(1).toString(), "n" to limit.toString()),
                         isNative = false,
                         languageCookie = languageCookie,
+                        useSearchTimeouts = useSearchTimeouts,
                     )
                     SaavnNativeParser.parseSongSearchResponse(raw)
                 },
@@ -684,12 +754,13 @@ class JioSaavnApiClient @Inject constructor(
             params = nativeParams("search.getResults", mapOf("q" to query, "p" to pageStr, "n" to limitStr)),
             languageCookie = languageCookie,
             isAjaxSearch = true,
+            useSearchTimeouts = useSearchTimeouts,
         )
         val parsedWeb = SaavnNativeParser.parseSongSearchResponse(rawWeb)
-        if (!parsedWeb.data?.results.isNullOrEmpty()) return parsedWeb
+        if (!parsedWeb.data?.results.isNullOrEmpty() || !allowEmptyFallbacks) return parsedWeb
 
         // Secondary native attempts on the same JioSaavn host (ctx=android + autocomplete.get)
-        val rawAndroid = runCatching {
+        val rawAndroid = runSuspendCatching {
             getRaw(
                 targetUrl = activeUrl,
                 params = nativeParams(
@@ -698,27 +769,30 @@ class JioSaavnApiClient @Inject constructor(
                 ),
                 languageCookie = languageCookie,
                 isAjaxSearch = true,
+                useSearchTimeouts = useSearchTimeouts,
             )
         }.getOrNull()
         val parsedAndroid = rawAndroid?.let(SaavnNativeParser::parseSongSearchResponse)
         if (parsedAndroid != null && !parsedAndroid.data?.results.isNullOrEmpty()) return parsedAndroid
 
         if (page == 0) {
-            val autoIds = runCatching {
+            val autoIds = runSuspendCatching {
                 val autoRaw = getRaw(
                     targetUrl = activeUrl,
                     params = mapOf("__call" to "autocomplete.get", "_format" to "json", "_marker" to "0", "ctx" to "web6dot0", "query" to query),
                     languageCookie = languageCookie,
                     isAjaxSearch = true,
+                    useSearchTimeouts = useSearchTimeouts,
                 )
                 SaavnNativeParser.parseAutocompleteSongIds(autoRaw)
             }.getOrDefault(emptyList())
             if (autoIds.isNotEmpty()) {
-                val detailsRaw = runCatching {
+                val detailsRaw = runSuspendCatching {
                     getRaw(
                         activeUrl,
                         nativeParams("song.getDetails", mapOf("pids" to autoIds.take(limit).joinToString(","))),
                         languageCookie = languageCookie,
+                        useSearchTimeouts = useSearchTimeouts,
                     )
                 }.getOrNull()
                 val hydrated = detailsRaw?.let(SaavnNativeParser::parseSongResponse)?.data.orEmpty()
@@ -739,6 +813,7 @@ class JioSaavnApiClient @Inject constructor(
         page: Int,
         limit: Int,
         languageCookie: String = EXPLORE_ALL_LANGUAGES_COOKIE,
+        useSearchTimeouts: Boolean = false,
     ): SaavnAlbumsSearchResponse = if (isNativeSaavnApiUrl(activeUrl)) {
         val raw = getRaw(
             targetUrl = activeUrl,
@@ -748,6 +823,7 @@ class JioSaavnApiClient @Inject constructor(
             ),
             languageCookie = languageCookie,
             isAjaxSearch = true,
+            useSearchTimeouts = useSearchTimeouts,
         )
         SaavnNativeParser.parseAlbumsSearchResponse(raw)
     } else {
@@ -765,6 +841,7 @@ class JioSaavnApiClient @Inject constructor(
                     buildRestPath(activeUrl, "albums"),
                     mapOf("q" to query, "p" to (page + 1).coerceAtLeast(1).toString(), "n" to limit.toString()),
                     isNative = false,
+                    useSearchTimeouts = useSearchTimeouts,
                 )
                 SaavnNativeParser.parseAlbumsSearchResponse(raw)
             },
@@ -809,6 +886,7 @@ class JioSaavnApiClient @Inject constructor(
 
     private suspend fun <T> executeWithFallback(
         primaryBaseUrl: String,
+        allowRetries: Boolean = true,
         block: suspend (baseUrl: String) -> T,
     ): T {
         val normalizedPrimary = UserPreferencesRepository.normalizeExploreApiBaseUrl(primaryBaseUrl)
@@ -825,7 +903,7 @@ class JioSaavnApiClient @Inject constructor(
         } catch (ce: CancellationException) {
             throw ce
         } catch (ioErr: IOException) {
-            if (isNativeSaavnApiUrl(normalizedPrimary)) {
+            if (allowRetries && isNativeSaavnApiUrl(normalizedPrimary)) {
                 try {
                     Result.success(block(primaryBaseUrl))
                 } catch (ce: CancellationException) {
@@ -854,7 +932,7 @@ class JioSaavnApiClient @Inject constructor(
 
         val primaryErr = primaryAttempt.exceptionOrNull()!!
         val fallback = UserPreferencesRepository.FALLBACK_EXPLORE_API_BASE_URL
-        if (!allowMirrorFallback || normalizedPrimary.equals(fallback, ignoreCase = true)) {
+        if (!allowRetries || !allowMirrorFallback || normalizedPrimary.equals(fallback, ignoreCase = true)) {
             _diagnostics.value = _diagnostics.value.copy(
                 configuredUrl = normalizedPrimary,
                 endpointKind = primaryKind,
@@ -905,7 +983,8 @@ class JioSaavnApiClient @Inject constructor(
         languageCookie: String = EXPLORE_ALL_LANGUAGES_COOKIE,
         referer: String = "https://www.jiosaavn.com/",
         isAjaxSearch: Boolean = false,
-    ): String = withContext(Dispatchers.IO) {
+        useSearchTimeouts: Boolean = false,
+    ): String {
         val parsed = targetUrl.toHttpUrlOrNull()
             ?: throw IllegalArgumentException("Invalid JioSaavn API URL: $targetUrl")
         val urlBuilder = parsed.newBuilder()
@@ -936,14 +1015,44 @@ class JioSaavnApiClient @Inject constructor(
             }
         }
         val request = requestBuilder.build()
+        val client = if (useSearchTimeouts) searchHttpClient else exploreHttpClient
+        val call = client.newCall(request)
 
-        exploreHttpClient.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) {
-                throw IllegalStateException("JioSaavn API error HTTP ${response.code}")
-            }
-            response.body.string().also { body ->
-                if (body.isBlank()) throw IllegalStateException("Empty JSON response from JioSaavn API")
-            }
+        return suspendCancellableCoroutine { continuation ->
+            continuation.invokeOnCancellation { call.cancel() }
+            call.enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) {
+                    if (continuation.isActive) {
+                        continuation.resumeWithException(e)
+                    }
+                }
+
+                override fun onResponse(call: Call, response: Response) {
+                    response.use { res ->
+                        if (!continuation.isActive) return
+                        if (!res.isSuccessful) {
+                            continuation.resumeWithException(
+                                IllegalStateException("JioSaavn API error HTTP ${res.code}")
+                            )
+                            return
+                        }
+                        val body = try {
+                            res.body.string()
+                        } catch (err: Throwable) {
+                            if (continuation.isActive) continuation.resumeWithException(err)
+                            return
+                        }
+                        if (!continuation.isActive) return
+                        if (body.isBlank()) {
+                            continuation.resumeWithException(
+                                IllegalStateException("Empty JSON response from JioSaavn API")
+                            )
+                        } else {
+                            continuation.resume(body)
+                        }
+                    }
+                }
+            })
         }
     }
 

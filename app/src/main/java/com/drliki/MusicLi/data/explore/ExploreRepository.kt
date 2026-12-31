@@ -1,10 +1,17 @@
 package com.drliki.MusicLi.data.explore
 
 import com.drliki.MusicLi.data.preferences.UserPreferencesRepository
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
@@ -16,9 +23,49 @@ class ExploreRepository @Inject constructor(
     private val userPreferencesRepository: UserPreferencesRepository,
     private val cacheStore: ExploreCacheStore? = null,
 ) {
+    private data class CachedSearchEntry(
+        val savedAtMs: Long,
+        val isFull: Boolean,
+        val results: ExploreSearchResults,
+    )
+
+    private data class CachedSuggestionsEntry(
+        val savedAtMs: Long,
+        val suggestions: List<ExploreSearchSuggestion>,
+    )
+
     private val feedCache = ConcurrentHashMap<String, ExploreHomeFeed>()
     private val feedPageOffsets = ConcurrentHashMap<String, Int>()
+    private val searchCacheLock = Any()
+    private val searchCache = object : LinkedHashMap<String, CachedSearchEntry>(MAX_SEARCH_CACHE_ENTRIES + 4, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CachedSearchEntry>?): Boolean =
+            size > MAX_SEARCH_CACHE_ENTRIES
+    }
+    private val suggestionsCacheLock = Any()
+    private val suggestionsCache = object : LinkedHashMap<String, CachedSuggestionsEntry>(MAX_SUGGESTIONS_CACHE_ENTRIES + 4, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CachedSuggestionsEntry>?): Boolean =
+            size > MAX_SUGGESTIONS_CACHE_ENTRIES
+    }
+    @Volatile
+    private var lastResolvedBaseUrl: String? = null
     private val legacyUrlMigrated = AtomicBoolean(false)
+
+    companion object {
+        internal const val MAX_SEARCH_CACHE_ENTRIES = 40
+        internal const val SEARCH_CACHE_TTL_MS = 10L * 60L * 1000L
+        internal const val MAX_SUGGESTIONS_CACHE_ENTRIES = 30
+        internal const val SUGGESTIONS_CACHE_TTL_MS = 5L * 60L * 1000L
+
+        internal const val LIVE_SEARCH_SONGS_LIMIT = 15
+        internal const val LIVE_SEARCH_ALBUMS_LIMIT = 10
+        internal const val LIVE_SEARCH_ARTISTS_LIMIT = 8
+        internal const val LIVE_SEARCH_PLAYLISTS_LIMIT = 10
+
+        internal const val FULL_SEARCH_SONGS_LIMIT = 30
+        internal const val FULL_SEARCH_ALBUMS_LIMIT = 18
+        internal const val FULL_SEARCH_ARTISTS_LIMIT = 15
+        internal const val FULL_SEARCH_PLAYLISTS_LIMIT = 18
+    }
 
     val connectionDiagnostics: StateFlow<ExploreConnectionDiagnostics>
         get() = api.diagnostics
@@ -26,6 +73,12 @@ class ExploreRepository @Inject constructor(
     fun clearFeedCache() {
         feedCache.clear()
         feedPageOffsets.clear()
+        clearSearchCaches()
+    }
+
+    fun clearSearchCaches() {
+        synchronized(searchCacheLock) { searchCache.clear() }
+        synchronized(suggestionsCacheLock) { suggestionsCache.clear() }
     }
 
     suspend fun clearAllCaches() {
@@ -37,13 +90,61 @@ class ExploreRepository @Inject constructor(
 
     private suspend fun baseUrl(): String {
         if (legacyUrlMigrated.compareAndSet(false, true)) {
-            runCatching { userPreferencesRepository.migrateLegacyExploreUrlIfNeeded() }
+            runSuspendCatching { userPreferencesRepository.migrateLegacyExploreUrlIfNeeded() }
         }
-        runCatching {
+        runSuspendCatching {
             api.setAllowMirrorFallback(userPreferencesRepository.exploreAllowMirrorFallbackFlow.first())
         }
-        return userPreferencesRepository.exploreApiBaseUrlFlow.first()
+        val resolved = userPreferencesRepository.exploreApiBaseUrlFlow.first()
+        val prev = lastResolvedBaseUrl
+        if (prev != null && !prev.equals(resolved, ignoreCase = true)) {
+            clearSearchCaches()
+        }
+        lastResolvedBaseUrl = resolved
+        return resolved
     }
+
+    private fun readSearchCache(
+        key: String,
+        requireFull: Boolean,
+        nowMs: Long = System.currentTimeMillis(),
+    ): ExploreSearchResults? = synchronized(searchCacheLock) {
+        val entry = searchCache[key] ?: return null
+        if (nowMs - entry.savedAtMs !in 0L..SEARCH_CACHE_TTL_MS) {
+            searchCache.remove(key)
+            return null
+        }
+        if (requireFull && !entry.isFull) return null
+        entry.results
+    }
+
+    private fun writeSearchCache(
+        key: String,
+        results: ExploreSearchResults,
+        isFull: Boolean,
+        nowMs: Long = System.currentTimeMillis(),
+    ) {
+        if (
+            results.songs.isEmpty() &&
+            results.albums.isEmpty() &&
+            results.artists.isEmpty() &&
+            results.playlists.isEmpty()
+        ) {
+            return
+        }
+        synchronized(searchCacheLock) {
+            val existing = searchCache[key]
+            if (existing != null && existing.isFull && !isFull &&
+                nowMs - existing.savedAtMs in 0L..SEARCH_CACHE_TTL_MS
+            ) {
+                return
+            }
+            searchCache[key] = CachedSearchEntry(savedAtMs = nowMs, isFull = isFull, results = results)
+        }
+    }
+
+    private fun searchCacheKey(url: String, langCookie: String, page: Int, query: String): String =
+        "$url|$langCookie|$page|${query.trim().lowercase()}"
 
     suspend fun getHomeFeed(language: String = "All", forceRefresh: Boolean = false): Result<ExploreHomeFeed> {
         val parsed = language.split(",").map { it.trim().lowercase() }.filter { it.isNotBlank() && it != "all" }.distinct()
@@ -51,7 +152,7 @@ class ExploreRepository @Inject constructor(
     }
 
     suspend fun getHomeFeed(languages: List<String>, forceRefresh: Boolean = false): Result<ExploreHomeFeed> =
-        runCatching {
+        runSuspendCatching {
             val cleanLangs = languages.map { it.trim().lowercase() }.filter { it.isNotBlank() && it != "all" }.distinct()
             val isAllLanguages = cleanLangs.isEmpty()
             val defaultAllLangs = userPreferencesRepository.exploreDefaultAllLanguagesFlow.first()
@@ -62,12 +163,12 @@ class ExploreRepository @Inject constructor(
             val langKey = if (isAllLanguages) "all:$launchLangCookie" else cleanLangs.sorted().joinToString(",")
 
             if (!forceRefresh) {
-                feedCache[langKey]?.let { return@runCatching it }
+                feedCache[langKey]?.let { return@runSuspendCatching it }
                 cacheStore?.read(langKey)?.let { envelope ->
                     val cached = envelope.feed
                     if (cached != null && cacheStore.isFresh(envelope)) {
                         feedCache[langKey] = cached
-                        return@runCatching cached
+                        return@runSuspendCatching cached
                     }
                 }
             }
@@ -318,11 +419,11 @@ class ExploreRepository @Inject constructor(
                 }
 
                 val popularPlaylistQuery = if (isAllLanguages) "$primaryDisplay popular playlists" else "${cleanLangs.joinToString(" ")} popular playlists"
-                val songsDeferred = async { runCatching { api.searchSongs(url, langQuery, page, 20, languageCookie = launchLangCookie) } }
-                val albumsDeferred = async { runCatching { api.searchAlbums(url, albumQuery, page, 18, languageCookie = launchLangCookie) } }
-                val playlistsDeferred = async { runCatching { api.searchPlaylists(url, playlistQuery, page, 18, languageCookie = launchLangCookie) } }
-                val popularDeferred = async { runCatching { api.searchPlaylists(url, popularPlaylistQuery, page, 18, languageCookie = launchLangCookie) } }
-                val artistsDeferred = async { runCatching { api.searchArtists(url, artistQuery, page, 15, languageCookie = launchLangCookie) } }
+                val songsDeferred = async { runSuspendCatching { api.searchSongs(url, langQuery, page, 20, languageCookie = launchLangCookie) } }
+                val albumsDeferred = async { runSuspendCatching { api.searchAlbums(url, albumQuery, page, 18, languageCookie = launchLangCookie) } }
+                val playlistsDeferred = async { runSuspendCatching { api.searchPlaylists(url, playlistQuery, page, 18, languageCookie = launchLangCookie) } }
+                val popularDeferred = async { runSuspendCatching { api.searchPlaylists(url, popularPlaylistQuery, page, 18, languageCookie = launchLangCookie) } }
+                val artistsDeferred = async { runSuspendCatching { api.searchArtists(url, artistQuery, page, 15, languageCookie = launchLangCookie) } }
 
                 val songsResult = songsDeferred.await()
                 val albumsResult = albumsDeferred.await()
@@ -376,11 +477,13 @@ class ExploreRepository @Inject constructor(
 
             var feed = try {
                 fetchFeedPage(nextPage)
+            } catch (ce: CancellationException) {
+                throw ce
             } catch (err: Exception) {
                 val stale = cacheStore?.read(langKey)?.feed
                 if (stale != null && stale.hasAnyContent) {
                     feedCache[langKey] = stale
-                    return@runCatching stale
+                    return@runSuspendCatching stale
                 }
                 throw err
             }
@@ -395,28 +498,179 @@ class ExploreRepository @Inject constructor(
             feed
         }
 
+    suspend fun fetchSuggestions(
+        query: String,
+        languages: List<String> = emptyList(),
+    ): List<ExploreSearchSuggestion> {
+        val trimmed = query.trim()
+        if (trimmed.length < 2) return emptyList()
+        val url = baseUrl()
+        val langCookie = defaultCookieFor(languages)
+        val key = "$url|$langCookie|${trimmed.lowercase()}"
+        val now = System.currentTimeMillis()
+        synchronized(suggestionsCacheLock) {
+            val cached = suggestionsCache[key]
+            if (cached != null) {
+                if (now - cached.savedAtMs in 0L..SUGGESTIONS_CACHE_TTL_MS) {
+                    return cached.suggestions
+                }
+                suggestionsCache.remove(key)
+            }
+        }
+        val fetched = api.autocomplete(url, trimmed, languageCookie = langCookie)
+        if (fetched.isNotEmpty()) {
+            synchronized(suggestionsCacheLock) {
+                suggestionsCache[key] = CachedSuggestionsEntry(savedAtMs = now, suggestions = fetched)
+            }
+        }
+        return fetched
+    }
+
+    fun searchAllProgressive(
+        query: String,
+        languages: List<String> = emptyList(),
+        page: Int = 0,
+        isLiveTyping: Boolean = false,
+        forceRefresh: Boolean = false,
+    ): Flow<ExploreSearchUpdate> = channelFlow {
+        val trimmed = query.trim()
+        if (trimmed.isBlank()) {
+            send(ExploreSearchUpdate())
+            return@channelFlow
+        }
+        val url = baseUrl()
+        val langCookie = defaultCookieFor(languages)
+        val cacheKey = searchCacheKey(url, langCookie, page, trimmed)
+        if (!forceRefresh) {
+            readSearchCache(cacheKey, requireFull = !isLiveTyping)?.let { cached ->
+                send(ExploreSearchUpdate(results = cached, pendingSections = emptySet()))
+                return@channelFlow
+            }
+        }
+
+        val songsLimit = if (isLiveTyping) LIVE_SEARCH_SONGS_LIMIT else FULL_SEARCH_SONGS_LIMIT
+        val albumsLimit = if (isLiveTyping) LIVE_SEARCH_ALBUMS_LIMIT else FULL_SEARCH_ALBUMS_LIMIT
+        val artistsLimit = if (isLiveTyping) LIVE_SEARCH_ARTISTS_LIMIT else FULL_SEARCH_ARTISTS_LIMIT
+        val playlistsLimit = if (isLiveTyping) LIVE_SEARCH_PLAYLISTS_LIMIT else FULL_SEARCH_PLAYLISTS_LIMIT
+        val allowFallbacks = !isLiveTyping
+
+        val mutex = Mutex()
+        var currentResults = ExploreSearchResults()
+        val pending = mutableSetOf(
+            ExploreSearchSection.SONGS,
+            ExploreSearchSection.ALBUMS,
+            ExploreSearchSection.ARTISTS,
+            ExploreSearchSection.PLAYLISTS,
+        )
+        var firstError: Throwable? = null
+
+        suspend fun publish(
+            section: ExploreSearchSection,
+            error: Throwable? = null,
+            updater: (ExploreSearchResults) -> ExploreSearchResults,
+        ) {
+            val snapshot = mutex.withLock {
+                currentResults = updater(currentResults)
+                pending.remove(section)
+                if (firstError == null && error != null) {
+                    firstError = error
+                }
+                ExploreSearchUpdate(
+                    results = currentResults,
+                    pendingSections = pending.toSet(),
+                    firstError = firstError,
+                )
+            }
+            send(snapshot)
+        }
+
+        val songsJob = launch {
+            val result = runSuspendCatching {
+                api.searchSongs(
+                    baseUrl = url,
+                    query = trimmed,
+                    page = page,
+                    limit = songsLimit,
+                    languageCookie = langCookie,
+                    allowEmptyFallbacks = allowFallbacks,
+                    useSearchTimeouts = true,
+                ).data?.results.orEmpty().mapNotNull { it.toExploreSong() }
+            }
+            publish(ExploreSearchSection.SONGS, result.exceptionOrNull()) {
+                it.copy(songs = result.getOrDefault(emptyList()))
+            }
+        }
+        val albumsJob = launch {
+            val result = runSuspendCatching {
+                api.searchAlbums(
+                    baseUrl = url,
+                    query = trimmed,
+                    page = page,
+                    limit = albumsLimit,
+                    languageCookie = langCookie,
+                    allowRetries = allowFallbacks,
+                    useSearchTimeouts = true,
+                ).data?.results.orEmpty().mapNotNull { it.toExploreAlbum() }
+            }
+            publish(ExploreSearchSection.ALBUMS, result.exceptionOrNull()) {
+                it.copy(albums = result.getOrDefault(emptyList()))
+            }
+        }
+        val artistsJob = launch {
+            val result = runSuspendCatching {
+                api.searchArtists(
+                    baseUrl = url,
+                    query = trimmed,
+                    page = page,
+                    limit = artistsLimit,
+                    languageCookie = langCookie,
+                    allowRetries = allowFallbacks,
+                    useSearchTimeouts = true,
+                ).data?.results.orEmpty().mapNotNull { it.toExploreArtist() }
+            }
+            publish(ExploreSearchSection.ARTISTS, result.exceptionOrNull()) {
+                it.copy(artists = result.getOrDefault(emptyList()))
+            }
+        }
+        val playlistsJob = launch {
+            val result = runSuspendCatching {
+                api.searchPlaylists(
+                    baseUrl = url,
+                    query = trimmed,
+                    page = page,
+                    limit = playlistsLimit,
+                    languageCookie = langCookie,
+                    allowRetries = allowFallbacks,
+                    useSearchTimeouts = true,
+                ).data?.results.orEmpty().mapNotNull { it.toExplorePlaylist() }
+            }
+            publish(ExploreSearchSection.PLAYLISTS, result.exceptionOrNull()) {
+                it.copy(playlists = result.getOrDefault(emptyList()))
+            }
+        }
+
+        joinAll(songsJob, albumsJob, artistsJob, playlistsJob)
+        val finalResults = mutex.withLock { currentResults }
+        writeSearchCache(cacheKey, finalResults, isFull = !isLiveTyping)
+    }
+
     suspend fun searchAll(
         query: String,
         languages: List<String> = emptyList(),
         page: Int = 0,
-    ): Result<ExploreSearchResults> = runCatching {
+    ): Result<ExploreSearchResults> = runSuspendCatching {
         val url = baseUrl()
         val trimmed = query.trim()
-        if (trimmed.isBlank()) return@runCatching ExploreSearchResults()
-        val cleanLangs = languages.map { it.trim().lowercase() }.filter { it.isNotBlank() && it != "all" }.distinct()
-        val langCookie = if (cleanLangs.isEmpty()) {
-            userPreferencesRepository.exploreDefaultAllLanguagesFlow.first()
-                .ifEmpty { DEFAULT_EXPLORE_ALL_LANGUAGES }
-                .joinToString(",")
-        } else {
-            cleanLangs.joinToString(",")
-        }
+        if (trimmed.isBlank()) return@runSuspendCatching ExploreSearchResults()
+        val langCookie = defaultCookieFor(languages)
+        val cacheKey = searchCacheKey(url, langCookie, page, trimmed)
+        readSearchCache(cacheKey, requireFull = true)?.let { return@runSuspendCatching it }
 
-        coroutineScope {
-            val songsDeferred = async { runCatching { api.searchSongs(url, trimmed, page, 30, languageCookie = langCookie) } }
-            val albumsDeferred = async { runCatching { api.searchAlbums(url, trimmed, page, 18, languageCookie = langCookie) } }
-            val artistsDeferred = async { runCatching { api.searchArtists(url, trimmed, page, 15, languageCookie = langCookie) } }
-            val playlistsDeferred = async { runCatching { api.searchPlaylists(url, trimmed, page, 18, languageCookie = langCookie) } }
+        val resolved = coroutineScope {
+            val songsDeferred = async { runSuspendCatching { api.searchSongs(url, trimmed, page, FULL_SEARCH_SONGS_LIMIT, languageCookie = langCookie, useSearchTimeouts = true) } }
+            val albumsDeferred = async { runSuspendCatching { api.searchAlbums(url, trimmed, page, FULL_SEARCH_ALBUMS_LIMIT, languageCookie = langCookie, useSearchTimeouts = true) } }
+            val artistsDeferred = async { runSuspendCatching { api.searchArtists(url, trimmed, page, FULL_SEARCH_ARTISTS_LIMIT, languageCookie = langCookie, useSearchTimeouts = true) } }
+            val playlistsDeferred = async { runSuspendCatching { api.searchPlaylists(url, trimmed, page, FULL_SEARCH_PLAYLISTS_LIMIT, languageCookie = langCookie, useSearchTimeouts = true) } }
 
             val songsResult = songsDeferred.await()
             val albumsResult = albumsDeferred.await()
@@ -445,6 +699,8 @@ class ExploreRepository @Inject constructor(
                 playlists = playlists,
             )
         }
+        writeSearchCache(cacheKey, resolved, isFull = true)
+        resolved
     }
 
     private suspend fun defaultCookieFor(languages: List<String>): String {
@@ -455,24 +711,24 @@ class ExploreRepository @Inject constructor(
             .joinToString(",")
     }
 
-    suspend fun loadMoreShelfSongs(query: String, languages: List<String>, page: Int): Result<List<ExploreSong>> = runCatching {
+    suspend fun loadMoreShelfSongs(query: String, languages: List<String>, page: Int): Result<List<ExploreSong>> = runSuspendCatching {
         val cookie = defaultCookieFor(languages)
-        api.searchSongs(baseUrl(), query, page, 24, languageCookie = cookie).data?.results.orEmpty().mapNotNull { it.toExploreSong() }
+        api.searchSongs(baseUrl(), query, page, 24, languageCookie = cookie, useSearchTimeouts = true).data?.results.orEmpty().mapNotNull { it.toExploreSong() }
     }
 
-    suspend fun loadMoreShelfAlbums(query: String, languages: List<String>, page: Int): Result<List<ExploreAlbum>> = runCatching {
+    suspend fun loadMoreShelfAlbums(query: String, languages: List<String>, page: Int): Result<List<ExploreAlbum>> = runSuspendCatching {
         val cookie = defaultCookieFor(languages)
-        api.searchAlbums(baseUrl(), query, page, 18, languageCookie = cookie).data?.results.orEmpty().mapNotNull { it.toExploreAlbum() }
+        api.searchAlbums(baseUrl(), query, page, 18, languageCookie = cookie, useSearchTimeouts = true).data?.results.orEmpty().mapNotNull { it.toExploreAlbum() }
     }
 
-    suspend fun loadMoreShelfPlaylists(query: String, languages: List<String>, page: Int): Result<List<ExplorePlaylist>> = runCatching {
+    suspend fun loadMoreShelfPlaylists(query: String, languages: List<String>, page: Int): Result<List<ExplorePlaylist>> = runSuspendCatching {
         val cookie = defaultCookieFor(languages)
-        api.searchPlaylists(baseUrl(), query, page, 18, languageCookie = cookie).data?.results.orEmpty().mapNotNull { it.toExplorePlaylist() }
+        api.searchPlaylists(baseUrl(), query, page, 18, languageCookie = cookie, useSearchTimeouts = true).data?.results.orEmpty().mapNotNull { it.toExplorePlaylist() }
     }
 
-    suspend fun loadMoreShelfArtists(query: String, languages: List<String>, page: Int): Result<List<ExploreArtist>> = runCatching {
+    suspend fun loadMoreShelfArtists(query: String, languages: List<String>, page: Int): Result<List<ExploreArtist>> = runSuspendCatching {
         val cookie = defaultCookieFor(languages)
-        api.searchArtists(baseUrl(), query, page, 15, languageCookie = cookie).data?.results.orEmpty().mapNotNull { it.toExploreArtist() }
+        api.searchArtists(baseUrl(), query, page, 15, languageCookie = cookie, useSearchTimeouts = true).data?.results.orEmpty().mapNotNull { it.toExploreArtist() }
     }
 
     private fun defaultExploreMoods(primaryDisplay: String): List<ExploreMoodItem> = listOf(

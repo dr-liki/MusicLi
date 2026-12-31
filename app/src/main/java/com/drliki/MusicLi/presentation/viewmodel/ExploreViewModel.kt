@@ -13,15 +13,20 @@ import com.drliki.MusicLi.data.explore.ExplorePlaylist
 import com.drliki.MusicLi.data.explore.ExploreRecommendationEngine
 import com.drliki.MusicLi.data.explore.ExploreRepository
 import com.drliki.MusicLi.data.explore.ExploreSearchResults
+import com.drliki.MusicLi.data.explore.ExploreSearchSection
+import com.drliki.MusicLi.data.explore.ExploreSearchSuggestion
 import com.drliki.MusicLi.data.explore.ExploreSong
 import com.drliki.MusicLi.data.explore.ExploreTrackDownloader
 import com.drliki.MusicLi.data.preferences.UserPreferencesRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -90,7 +95,10 @@ data class ExploreUiState(
     val feed: ExploreHomeFeed = ExploreHomeFeed(),
     val feedError: String? = null,
     val isSearching: Boolean = false,
+    val isSearchLoadingMoreSections: Boolean = false,
+    val searchPendingSections: Set<ExploreSearchSection> = emptySet(),
     val searchResults: ExploreSearchResults = ExploreSearchResults(),
+    val searchSuggestions: List<ExploreSearchSuggestion> = emptyList(),
     val searchError: String? = null,
     val recentSearches: List<String> = emptyList(),
 ) {
@@ -250,10 +258,17 @@ class ExploreViewModel @Inject constructor(
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), ExploreDownloadsUiState())
 
     private var searchJob: Job? = null
+    private var suggestionsJob: Job? = null
     private var feedJob: Job? = null
     private var detailJob: Job? = null
     private var seeAllJob: Job? = null
     private var lastDetailRetryAction: (() -> Unit)? = null
+
+    companion object {
+        internal const val SEARCH_DEBOUNCE_MS = 250L
+        internal const val SUGGESTIONS_DEBOUNCE_MS = 120L
+        internal const val MIN_AUTO_SEARCH_LENGTH = 2
+    }
 
     private val _seeAllState = MutableStateFlow<ExploreSeeAllState?>(null)
     val seeAllState: StateFlow<ExploreSeeAllState?> = _seeAllState.asStateFlow()
@@ -358,7 +373,11 @@ class ExploreViewModel @Inject constructor(
         val activeQuery = _uiState.value.query.trim()
         if (activeQuery.isNotBlank()) {
             searchJob?.cancel()
-            searchJob = viewModelScope.launch { executeSearch(activeQuery) }
+            suggestionsJob?.cancel()
+            _uiState.update { it.copy(searchSuggestions = emptyList()) }
+            searchJob = viewModelScope.launch {
+                executeSearch(activeQuery, isLiveTyping = false, forceRefresh = false)
+            }
         } else {
             loadFeed(languages = updated)
         }
@@ -398,6 +417,7 @@ class ExploreViewModel @Inject constructor(
                     probeMultiArtistsInBackground(filteredFeed.topArtists)
                 }
                 .onFailure { err ->
+                    if (err is CancellationException) throw err
                     _uiState.update {
                         it.copy(
                             isLoadingFeed = false,
@@ -417,10 +437,15 @@ class ExploreViewModel @Inject constructor(
         val currentQuery = _uiState.value.query.trim()
         if (currentQuery.isNotBlank()) {
             searchJob?.cancel()
+            suggestionsJob?.cancel()
+            _uiState.update { it.copy(searchSuggestions = emptyList()) }
             searchJob = viewModelScope.launch {
                 _uiState.update { it.copy(isRefreshingFeed = true) }
-                executeSearch(currentQuery)
-                _uiState.update { it.copy(isRefreshingFeed = false) }
+                try {
+                    executeSearch(currentQuery, isLiveTyping = false, forceRefresh = true)
+                } finally {
+                    _uiState.update { it.copy(isRefreshingFeed = false) }
+                }
             }
         } else {
             loadFeed(languages = _uiState.value.selectedLanguages, forceRefresh = true)
@@ -430,30 +455,79 @@ class ExploreViewModel @Inject constructor(
     fun onQueryChange(newQuery: String) {
         _uiState.update { it.copy(query = newQuery) }
         searchJob?.cancel()
+        suggestionsJob?.cancel()
         val trimmed = newQuery.trim()
         if (trimmed.isBlank()) {
-            _uiState.update { it.copy(isSearching = false, searchResults = ExploreSearchResults(), searchError = null) }
+            _uiState.update {
+                it.copy(
+                    isSearching = false,
+                    isSearchLoadingMoreSections = false,
+                    searchPendingSections = emptySet(),
+                    searchResults = ExploreSearchResults(),
+                    searchSuggestions = emptyList(),
+                    searchError = null,
+                )
+            }
             return
         }
+        if (trimmed.length < MIN_AUTO_SEARCH_LENGTH) {
+            _uiState.update {
+                it.copy(
+                    isSearching = false,
+                    isSearchLoadingMoreSections = false,
+                    searchPendingSections = emptySet(),
+                    searchSuggestions = emptyList(),
+                    searchError = null,
+                )
+            }
+            return
+        }
+        val activeLanguages = _uiState.value.selectedLanguages
+        suggestionsJob = viewModelScope.launch {
+            delay(SUGGESTIONS_DEBOUNCE_MS)
+            val fetched = exploreRepository.fetchSuggestions(trimmed, languages = activeLanguages)
+            currentCoroutineContext().ensureActive()
+            if (_uiState.value.query.trim() == trimmed) {
+                _uiState.update { it.copy(searchSuggestions = fetched) }
+            }
+        }
         searchJob = viewModelScope.launch {
-            delay(450)
-            executeSearch(trimmed)
+            delay(SEARCH_DEBOUNCE_MS)
+            executeSearch(trimmed, isLiveTyping = true, forceRefresh = false)
         }
     }
 
     fun submitSearch(query: String = _uiState.value.query) {
         val trimmed = query.trim()
         searchJob?.cancel()
+        suggestionsJob?.cancel()
         if (trimmed.isBlank()) return
         val updatedHistory = (listOf(trimmed) + _uiState.value.recentSearches.filterNot {
             it.equals(trimmed, ignoreCase = true)
         }).take(10)
-        _uiState.update { it.copy(query = trimmed, recentSearches = updatedHistory) }
+        _uiState.update {
+            it.copy(
+                query = trimmed,
+                recentSearches = updatedHistory,
+                searchSuggestions = emptyList(),
+            )
+        }
         viewModelScope.launch {
             userPreferencesRepository.saveExploreRecentSearches(updatedHistory)
         }
         searchJob = viewModelScope.launch {
-            executeSearch(trimmed)
+            executeSearch(trimmed, isLiveTyping = false, forceRefresh = false)
+        }
+    }
+
+    fun retrySearch() {
+        val trimmed = _uiState.value.query.trim()
+        if (trimmed.isBlank()) return
+        searchJob?.cancel()
+        suggestionsJob?.cancel()
+        _uiState.update { it.copy(searchSuggestions = emptyList()) }
+        searchJob = viewModelScope.launch {
+            executeSearch(trimmed, isLiveTyping = false, forceRefresh = true)
         }
     }
 
@@ -477,33 +551,127 @@ class ExploreViewModel @Inject constructor(
     fun browseCategory(query: String, filter: ExploreFilterTab) {
         val trimmed = query.trim()
         searchJob?.cancel()
+        suggestionsJob?.cancel()
         if (trimmed.isBlank()) return
-        _uiState.update { it.copy(query = trimmed, selectedFilter = filter) }
+        _uiState.update {
+            it.copy(
+                query = trimmed,
+                selectedFilter = filter,
+                searchSuggestions = emptyList(),
+            )
+        }
         searchJob = viewModelScope.launch {
-            executeSearch(trimmed)
+            executeSearch(trimmed, isLiveTyping = false, forceRefresh = false)
         }
     }
 
     fun clearSearch() {
         searchJob?.cancel()
+        suggestionsJob?.cancel()
         _uiState.update {
-            it.copy(query = "", isSearching = false, searchResults = ExploreSearchResults(), searchError = null)
+            it.copy(
+                query = "",
+                isSearching = false,
+                isSearchLoadingMoreSections = false,
+                searchPendingSections = emptySet(),
+                searchResults = ExploreSearchResults(),
+                searchSuggestions = emptyList(),
+                searchError = null,
+            )
         }
     }
 
-    private suspend fun executeSearch(query: String) {
-        _uiState.update { it.copy(isSearching = true, searchError = null) }
-        exploreRepository.searchAll(query, languages = _uiState.value.selectedLanguages)
-            .onSuccess { results ->
-                val filteredResults = results.copy(artists = filterKnownEmptyMultiArtists(results.artists))
-                _uiState.update { it.copy(isSearching = false, searchResults = filteredResults, searchError = null) }
-                probeMultiArtistsInBackground(filteredResults.artists)
-            }
-            .onFailure { err ->
-                _uiState.update {
-                    it.copy(isSearching = false, searchError = err.message ?: "Search failed")
+    private suspend fun executeSearch(
+        query: String,
+        isLiveTyping: Boolean,
+        forceRefresh: Boolean,
+    ) {
+        val allSections = ExploreSearchSection.entries.toSet()
+        _uiState.update {
+            it.copy(
+                isSearching = true,
+                isSearchLoadingMoreSections = false,
+                searchPendingSections = allSections,
+                searchError = null,
+            )
+        }
+        try {
+            exploreRepository.searchAllProgressive(
+                query = query,
+                languages = _uiState.value.selectedLanguages,
+                page = 0,
+                isLiveTyping = isLiveTyping,
+                forceRefresh = forceRefresh,
+            ).collect { update ->
+                currentCoroutineContext().ensureActive()
+                val filteredResults = update.results.copy(
+                    artists = filterKnownEmptyMultiArtists(update.results.artists),
+                )
+                if (!update.isComplete) {
+                    val hasVisibleContent = filteredResults.songs.isNotEmpty() ||
+                        filteredResults.albums.isNotEmpty() ||
+                        filteredResults.artists.isNotEmpty() ||
+                        filteredResults.playlists.isNotEmpty()
+                    _uiState.update {
+                        if (hasVisibleContent) {
+                            it.copy(
+                                isSearching = false,
+                                isSearchLoadingMoreSections = true,
+                                searchPendingSections = update.pendingSections,
+                                searchResults = filteredResults,
+                                searchError = null,
+                            )
+                        } else {
+                            it.copy(
+                                isSearching = true,
+                                isSearchLoadingMoreSections = false,
+                                searchPendingSections = update.pendingSections,
+                                searchError = null,
+                            )
+                        }
+                    }
+                } else {
+                    val hasVisibleContent = filteredResults.songs.isNotEmpty() ||
+                        filteredResults.albums.isNotEmpty() ||
+                        filteredResults.artists.isNotEmpty() ||
+                        filteredResults.playlists.isNotEmpty()
+                    if (!hasVisibleContent && update.firstError != null) {
+                        if (update.firstError is CancellationException) throw update.firstError
+                        _uiState.update {
+                            it.copy(
+                                isSearching = false,
+                                isSearchLoadingMoreSections = false,
+                                searchPendingSections = emptySet(),
+                                searchResults = ExploreSearchResults(),
+                                searchError = update.firstError.message ?: "Search failed",
+                            )
+                        }
+                    } else {
+                        _uiState.update {
+                            it.copy(
+                                isSearching = false,
+                                isSearchLoadingMoreSections = false,
+                                searchPendingSections = emptySet(),
+                                searchResults = filteredResults,
+                                searchError = null,
+                            )
+                        }
+                        probeMultiArtistsInBackground(filteredResults.artists)
+                    }
                 }
             }
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (err: Throwable) {
+            _uiState.update {
+                it.copy(
+                    isSearching = false,
+                    isSearchLoadingMoreSections = false,
+                    searchPendingSections = emptySet(),
+                    searchError = err.message ?: "Search failed",
+                )
+            }
+        }
     }
 
     fun openSeeAll(state: ExploreSeeAllState) {
@@ -526,7 +694,8 @@ class ExploreViewModel @Inject constructor(
                             )
                         }
                     }
-                    .onFailure {
+                    .onFailure { err ->
+                        if (err is CancellationException) throw err
                         _seeAllState.update { it?.copy(isInitialLoading = false, hasMore = false) }
                     }
             }
