@@ -120,6 +120,7 @@ fun ExploreSeeAllScreen(
     onSongClick: (List<ExploreSong>, ExploreSong) -> Unit,
     onSongDownload: (ExploreSong) -> Unit,
     onSongAddToPlaylist: (ExploreSong) -> Unit,
+    onSongMoreClick: (ExploreSong) -> Unit = onSongAddToPlaylist,
     onShuffleAllSongs: (List<ExploreSong>) -> Unit,
     onDownloadAllSongs: (List<ExploreSong>) -> Unit,
     onAlbumClick: (ExploreAlbum) -> Unit,
@@ -491,7 +492,7 @@ fun ExploreSeeAllScreen(
                         progress = dl?.progress,
                         onClick = { onSongClick(filteredSongs, song) },
                         onDownload = { onSongDownload(song) },
-                        onAddToPlaylist = { onSongAddToPlaylist(song) },
+                        onMoreClick = { onSongMoreClick(song) },
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
                     )
                 }
@@ -925,7 +926,7 @@ private fun SeeAllSongRow(
     progress: Float?,
     onClick: () -> Unit,
     onDownload: () -> Unit,
-    onAddToPlaylist: () -> Unit,
+    onMoreClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = rememberExploreCardColors(song.artworkUrl)
@@ -987,8 +988,8 @@ private fun SeeAllSongRow(
                     Icon(Icons.Rounded.Download, contentDescription = "Download", modifier = Modifier.size(18.dp))
                 }
             }
-            IconButton(onClick = onAddToPlaylist, modifier = Modifier.size(36.dp)) {
-                Icon(Icons.Rounded.MoreVert, contentDescription = "Add to playlist", modifier = Modifier.size(18.dp))
+            IconButton(onClick = onMoreClick, modifier = Modifier.size(36.dp)) {
+                Icon(Icons.Rounded.MoreVert, contentDescription = "More options", modifier = Modifier.size(18.dp))
             }
         }
     }

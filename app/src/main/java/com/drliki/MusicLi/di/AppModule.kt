@@ -34,12 +34,14 @@ import com.drliki.MusicLi.data.database.MIGRATION_7_8
 import com.drliki.MusicLi.data.database.MIGRATION_8_9
 import com.drliki.MusicLi.data.database.MIGRATION_9_10
 import com.drliki.MusicLi.data.database.MIGRATION_10_11
+import com.drliki.MusicLi.data.database.MIGRATION_11_12
 import com.drliki.MusicLi.data.database.MusicDao
 import com.drliki.MusicLi.data.database.OfflineTrackDao
 import com.drliki.MusicLi.data.database.PixelPlayerDatabase
 import com.drliki.MusicLi.data.database.PlaybackQueueDao
 import com.drliki.MusicLi.data.database.SearchHistoryDao
 import com.drliki.MusicLi.data.database.StatsDao
+import com.drliki.MusicLi.data.database.StreamedFavoriteDao
 import com.drliki.MusicLi.data.database.SyncedVideoDao
 import com.drliki.MusicLi.data.database.TransitionDao
 import com.drliki.MusicLi.data.preferences.UserPreferencesRepository
@@ -152,6 +154,7 @@ object AppModule {
                 MIGRATION_8_9,
                 MIGRATION_9_10,
                 MIGRATION_10_11,
+                MIGRATION_11_12,
             )
             .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
 
@@ -166,6 +169,12 @@ object AppModule {
     @Provides
     fun provideAlbumArtThemeDao(database: PixelPlayerDatabase): AlbumArtThemeDao {
         return database.albumArtThemeDao()
+    }
+
+    @Singleton
+    @Provides
+    fun provideStreamedFavoriteDao(database: PixelPlayerDatabase): StreamedFavoriteDao {
+        return database.streamedFavoriteDao()
     }
 
     @Singleton
@@ -345,7 +354,8 @@ object AppModule {
         folderTreeBuilder: FolderTreeBuilder,
         jellyfinRepository: com.drliki.MusicLi.data.jellyfin.JellyfinRepository,
         playbackStatsRepository: com.drliki.MusicLi.data.stats.PlaybackStatsRepository,
-        exploreRepository: com.drliki.MusicLi.data.explore.ExploreRepository
+        exploreRepository: com.drliki.MusicLi.data.explore.ExploreRepository,
+        streamedFavoriteDao: StreamedFavoriteDao
     ): MusicRepository {
         return MusicRepositoryImpl(
             context = context,
@@ -361,7 +371,8 @@ object AppModule {
             folderTreeBuilder = folderTreeBuilder,
             jellyfinRepository = jellyfinRepository,
             playbackStatsRepository = playbackStatsRepository,
-            exploreRepository = exploreRepository
+            exploreRepository = exploreRepository,
+            streamedFavoriteDao = streamedFavoriteDao
         )
 
     }

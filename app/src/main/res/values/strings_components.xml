@@ -72,7 +72,12 @@
     <string name="cd_disc_number_icon">Disc number</string>
     <string name="cd_search_lyrics_lrclib">Search lyrics on lrclib.net</string>
     <string name="edit_song_cover_art_heading">Cover art</string>
+    <string name="edit_song_cover_art_options_heading">Cover art options</string>
     <string name="edit_song_cover_art_hint">Select a square image and fine-tune it so your cover art looks great across the app.</string>
+    <string name="edit_song_cover_art_change_short">Change</string>
+    <string name="edit_song_cover_art_online_short">Online</string>
+    <string name="edit_song_cover_art_export_short">Export</string>
+    <string name="edit_song_cover_art_delete_short">Delete</string>
     <string name="edit_song_change_cover_art">Change cover art</string>
     <string name="edit_song_delete_cover_art">Delete cover art</string>
     <string name="edit_song_export_cover_art">Export cover art</string>

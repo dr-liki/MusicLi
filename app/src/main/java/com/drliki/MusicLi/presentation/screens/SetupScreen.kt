@@ -426,7 +426,6 @@ fun SetupScreen(
                         onSyncedVideoChanged = setupViewModel::setSyncedVideoEnabled,
                         onExploreChanged = setupViewModel::setExploreEnabled,
                         onOnlineTagSearchChanged = setupViewModel::setOnlineTagSearchEnabled,
-                        onAnimatedArtworkChanged = setupViewModel::setAnimatedArtworkEnabled,
                     )
                     SetupPage.Finish -> FinishPage()
                     SetupPage.LibraryLayout -> LibraryLayoutPage(
@@ -1328,7 +1327,6 @@ fun ExternalServicesPage(
     onSyncedVideoChanged: (Boolean) -> Unit,
     onExploreChanged: (Boolean) -> Unit,
     onOnlineTagSearchChanged: (Boolean) -> Unit,
-    onAnimatedArtworkChanged: (Boolean) -> Unit,
 ) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -1397,13 +1395,6 @@ fun ExternalServicesPage(
                 checked = uiState.onlineTagSearchEnabled,
                 onCheckedChange = onOnlineTagSearchChanged,
                 icon = { Icon(Icons.Rounded.Search, null) }
-            )
-            ExternalServiceToggleCard(
-                title = stringResource(R.string.setup_external_animated_artwork_title),
-                description = stringResource(R.string.setup_external_animated_artwork_description),
-                checked = uiState.animatedArtworkEnabled,
-                onCheckedChange = onAnimatedArtworkChanged,
-                icon = { Icon(Icons.Rounded.MotionPhotosOn, null) }
             )
 
             Text(

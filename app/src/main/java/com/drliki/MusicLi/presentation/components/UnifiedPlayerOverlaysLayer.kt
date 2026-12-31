@@ -200,6 +200,8 @@ internal fun UnifiedPlayerSongInfoLayer(
         val effectiveSongs = activeOrPeeked?.songs ?: currentPlaybackQueueProvider()
         val effectiveSongIndex = effectiveSongs.indexOfFirst { it.id == liveSong.id }
 
+        val favoriteSongIds by playerViewModel.favoriteSongIds.collectAsStateWithLifecycle()
+
         MaterialTheme(
             colorScheme = albumColorScheme,
             typography = MaterialTheme.typography,
@@ -207,7 +209,7 @@ internal fun UnifiedPlayerSongInfoLayer(
         ) {
             SongInfoBottomSheet(
                 song = liveSong,
-                isFavorite = liveSong.isFavorite,
+                isFavorite = liveSong.id in favoriteSongIds,
                 onToggleFavorite = { playerViewModel.toggleFavoriteSpecificSong(liveSong) },
                 onDismiss = {
                     showPlaylistBottomSheet = false

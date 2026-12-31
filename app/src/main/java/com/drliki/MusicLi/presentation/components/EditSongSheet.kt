@@ -1445,48 +1445,100 @@ private fun CoverArtEditorCard(
 
             Column(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically)
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                FilledTonalButton(onClick = onPickNewArt) {
-                    Icon(Icons.Rounded.Image, contentDescription = null)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(stringResource(R.string.edit_song_change_cover_art), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
+                Text(
+                    text = stringResource(R.string.edit_song_cover_art_options_heading),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.align(Alignment.CenterHorizontally)
+                )
 
-                if (onSearchOnlineCover != null) {
-                    FilledTonalButton(onClick = onSearchOnlineCover) {
-                        Icon(Icons.Rounded.ImageSearch, contentDescription = null)
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("Online cover", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                }
-
-                if (!isDeleted && (preview != null || albumArtUri != null)) {
-                    FilledTonalButton(onClick = onExport) {
-                        Icon(Icons.Rounded.FileDownload, contentDescription = null)
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(stringResource(R.string.edit_song_export_cover_art), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                }
-
-                if (preview != null || isDeleted) {
-                    TextButton(onClick = onReset) {
-                        Icon(Icons.Rounded.Restore, contentDescription = null)
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(stringResource(R.string.action_reset), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                } else if (albumArtUri != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     FilledTonalButton(
-                        onClick = onDelete,
-                        colors = ButtonDefaults.filledTonalButtonColors(
-                            containerColor = MaterialTheme.colorScheme.errorContainer,
-                            contentColor = MaterialTheme.colorScheme.onErrorContainer
-                        )
+                        onClick = onPickNewArt,
+                        modifier = Modifier.weight(1f)
                     ) {
-                        Icon(Icons.Rounded.Delete, contentDescription = null)
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(stringResource(R.string.edit_song_delete_cover_art), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Icon(Icons.Rounded.Image, contentDescription = null)
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = stringResource(R.string.edit_song_cover_art_change_short),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    FilledTonalButton(
+                        onClick = { onSearchOnlineCover?.invoke() },
+                        enabled = onSearchOnlineCover != null,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Rounded.ImageSearch, contentDescription = null)
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = stringResource(R.string.edit_song_cover_art_online_short),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
+                val hasArt = !isDeleted && (preview != null || albumArtUri != null)
+                val showReset = preview != null || isDeleted
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FilledTonalButton(
+                        onClick = onExport,
+                        enabled = hasArt,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Rounded.FileDownload, contentDescription = null)
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = stringResource(R.string.edit_song_cover_art_export_short),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    if (showReset) {
+                        FilledTonalButton(
+                            onClick = onReset,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Rounded.Restore, contentDescription = null)
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = stringResource(R.string.action_reset),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    } else {
+                        FilledTonalButton(
+                            onClick = onDelete,
+                            enabled = albumArtUri != null,
+                            colors = ButtonDefaults.filledTonalButtonColors(
+                                containerColor = MaterialTheme.colorScheme.errorContainer,
+                                contentColor = MaterialTheme.colorScheme.onErrorContainer
+                            ),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Rounded.Delete, contentDescription = null)
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = stringResource(R.string.edit_song_cover_art_delete_short),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
             }

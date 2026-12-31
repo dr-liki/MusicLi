@@ -20,19 +20,8 @@
     <string name="close">Close</string>
 
     <string name="setup_external_online_tags_title">Online metadata search</string>
-    <string name="setup_external_online_tags_description">Search iTunes, JioSaavn, MusicBrainz, and Deezer inside Edit Song</string>
-    <string name="setup_external_animated_artwork_title">Animated artwork (Canvas)</string>
-    <string name="setup_external_animated_artwork_description">Loop Apple Music Motion covers on Now Playing (Wi-Fi only by default)</string>
+    <string name="setup_external_online_tags_description">Search iTunes, JioSaavn, and Deezer inside Edit Song</string>
 
     <string name="setcat_online_tag_search_title">Online metadata search</string>
-    <string name="setcat_online_tag_search_subtitle">Show Search online in Edit Song (iTunes, JioSaavn, MusicBrainz &amp; Deezer)</string>
-    <string name="setcat_animated_artwork_title">Animated artwork (Canvas)</string>
-    <string name="setcat_animated_artwork_subtitle">Loop Apple Music Motion covers inside Now Playing</string>
-    <string name="setcat_animated_artwork_cellular_title">Allow Canvas on mobile data</string>
-    <string name="setcat_animated_artwork_cellular_subtitle">Off uses Wi-Fi only to save mobile data</string>
-    <string name="setcat_animated_artwork_clear_cache_title">Canvas disk cache</string>
-    <string name="setcat_animated_artwork_clear_cache_subtitle">%1$s cached (150 MB max) · Tap to clear</string>
-    <string name="setcat_animated_artwork_cache_cleared">Canvas cache cleared</string>
-    <string name="setcat_fluid_backdrop_title">Fluid animated backdrop</string>
-    <string name="setcat_fluid_backdrop_subtitle">Offline swirling album-art backdrop behind Now Playing controls</string>
+    <string name="setcat_online_tag_search_subtitle">Show Search online in Edit Song (iTunes, JioSaavn &amp; Deezer)</string>
 </resources>

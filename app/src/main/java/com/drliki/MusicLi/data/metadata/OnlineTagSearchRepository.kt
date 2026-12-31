@@ -6,10 +6,11 @@ import com.drliki.MusicLi.data.explore.JioSaavnApiClient
 import com.drliki.MusicLi.data.explore.SaavnSongDto
 import com.drliki.MusicLi.data.explore.decodeSaavnHtml
 import com.drliki.MusicLi.data.media.CoverArtUpdate
-import com.drliki.MusicLi.data.musicbrainz.MusicBrainzApiService
 import com.drliki.MusicLi.data.network.deezer.DeezerApiService
+import com.drliki.MusicLi.data.network.deezer.DeezerTrack
 import com.drliki.MusicLi.data.preferences.UserPreferencesRepository
 import java.io.ByteArrayOutputStream
+import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -20,6 +21,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import timber.log.Timber
@@ -28,7 +30,6 @@ import timber.log.Timber
 class OnlineTagSearchRepository @Inject constructor(
     private val itunesApi: ItunesSearchApiService,
     private val jioSaavnApiClient: JioSaavnApiClient,
-    private val musicBrainzApi: MusicBrainzApiService,
     private val deezerApi: DeezerApiService,
     private val userPreferencesRepository: UserPreferencesRepository,
     private val okHttpClient: OkHttpClient,
@@ -67,13 +68,6 @@ class OnlineTagSearchRepository @Inject constructor(
                             OnlineTagProvider.JIOSAAVN -> searchJioSaavn(
                                 query = cleanQuery,
                                 expectedTitle = expectedTitle,
-                                expectedArtist = expectedArtist,
-                                expectedAlbum = expectedAlbum,
-                                expectedDurationMs = expectedDurationMs,
-                            )
-
-                            OnlineTagProvider.MUSICBRAINZ -> searchMusicBrainz(
-                                expectedTitle = expectedTitle.ifBlank { cleanQuery },
                                 expectedArtist = expectedArtist,
                                 expectedAlbum = expectedAlbum,
                                 expectedDurationMs = expectedDurationMs,
@@ -155,51 +149,6 @@ class OnlineTagSearchRepository @Inject constructor(
         }
     }
 
-    private suspend fun searchMusicBrainz(
-        expectedTitle: String,
-        expectedArtist: String,
-        expectedAlbum: String?,
-        expectedDurationMs: Long?,
-    ): List<OnlineTagCandidate> {
-        if (expectedTitle.isBlank() || expectedArtist.isBlank()) return emptyList()
-        return musicBrainzApi.searchRecording(
-            title = OnlineTagMatcher.stripNoise(expectedTitle),
-            artist = expectedArtist,
-            album = expectedAlbum,
-            durationMs = expectedDurationMs,
-        ).map { match ->
-            val coverArt = match.releaseId?.let { "https://coverartarchive.org/release/$it/front-500" }
-            val thumbArt = match.releaseId?.let { "https://coverartarchive.org/release/$it/front-250" }
-            val year = match.year.takeIf { it in 1000..2100 }
-            val score = OnlineTagMatcher.computeScore(
-                expectedTitle = expectedTitle,
-                expectedArtist = expectedArtist,
-                expectedAlbum = expectedAlbum,
-                expectedDurationMs = expectedDurationMs,
-                candidateTitle = match.title,
-                candidateArtist = match.artist,
-                candidateAlbum = match.album,
-                candidateDurationMs = match.durationMs,
-                hasArtwork = coverArt != null,
-                hasGenre = false,
-                hasYear = year != null,
-            )
-            OnlineTagCandidate(
-                id = "mb:${match.recordingId}:${match.releaseId.orEmpty()}",
-                provider = OnlineTagProvider.MUSICBRAINZ,
-                title = match.title,
-                artist = match.artist,
-                album = match.album,
-                year = year,
-                durationMs = match.durationMs,
-                artworkUrl = coverArt,
-                previewThumbUrl = thumbArt ?: coverArt,
-                disambiguation = match.disambiguation,
-                matchScore = maxOf(score, (match.score * 0.9f).toInt()),
-            )
-        }
-    }
-
     private suspend fun searchDeezer(
         query: String,
         expectedTitle: String,
@@ -208,41 +157,123 @@ class OnlineTagSearchRepository @Inject constructor(
         expectedDurationMs: Long?,
     ): List<OnlineTagCandidate> {
         val response = deezerApi.searchTracks(query = query, limit = 12)
-        return response.data.mapNotNull { track ->
-            val title = track.title.trim().takeIf { it.isNotEmpty() } ?: return@mapNotNull null
-            val artist = track.artist?.name?.trim().orEmpty()
-            val album = track.album?.title?.trim().orEmpty()
-            val durationMs = track.durationSeconds.takeIf { it > 0 }?.let { it * 1000L }
-            val hiResArt = track.album?.coverXl?.takeIf { it.isNotBlank() }
-                ?: track.album?.coverBig?.takeIf { it.isNotBlank() }
-            val fallbackArt = track.album?.coverBig?.takeIf { it.isNotBlank() }
-            val thumbArt = track.album?.coverMedium?.takeIf { it.isNotBlank() } ?: fallbackArt ?: hiResArt
-            val score = OnlineTagMatcher.computeScore(
+        response.error?.let { err ->
+            throw IOException(err.message ?: "Deezer error ${err.code}")
+        }
+        val directTracks = response.data.orEmpty()
+        if (directTracks.isNotEmpty()) {
+            return directTracks.mapNotNull {
+                mapDeezerTrack(it, expectedTitle, expectedArtist, expectedAlbum, expectedDurationMs)
+            }
+        }
+        // Deezer returns HTTP 200 with empty `data` and non-zero `total` in geo-restricted
+        // regions (`open: false`, e.g. India). Fall back to public playlist tracks, which still
+        // include full album/cover metadata.
+        if (response.total > 0) {
+            val fallbackCandidates = searchDeezerViaPlaylists(
+                query = query,
                 expectedTitle = expectedTitle,
                 expectedArtist = expectedArtist,
                 expectedAlbum = expectedAlbum,
                 expectedDurationMs = expectedDurationMs,
-                candidateTitle = title,
-                candidateArtist = artist,
-                candidateAlbum = album,
-                candidateDurationMs = durationMs,
-                hasArtwork = hiResArt != null,
-                hasGenre = false,
-                hasYear = false,
             )
-            OnlineTagCandidate(
-                id = "deezer:${track.id}",
-                provider = OnlineTagProvider.DEEZER,
-                title = title,
-                artist = artist,
-                album = album,
-                durationMs = durationMs,
-                artworkUrl = hiResArt,
-                artworkFallbackUrl = fallbackArt,
-                previewThumbUrl = thumbArt,
-                matchScore = score,
-            )
+            if (fallbackCandidates.isNotEmpty()) {
+                return fallbackCandidates
+            }
+            throw IOException("Unavailable in your region")
         }
+        return emptyList()
+    }
+
+    private suspend fun searchDeezerViaPlaylists(
+        query: String,
+        expectedTitle: String,
+        expectedArtist: String,
+        expectedAlbum: String?,
+        expectedDurationMs: Long?,
+    ): List<OnlineTagCandidate> = withTimeoutOrNull(DEEZER_PLAYLIST_FALLBACK_TIMEOUT_MS) {
+        val playlistsResponse = deezerApi.searchPlaylists(
+            query = query,
+            limit = DEEZER_FALLBACK_PLAYLIST_LIMIT,
+        )
+        playlistsResponse.error?.let { err ->
+            throw IOException(err.message ?: "Deezer error ${err.code}")
+        }
+        val playlists = playlistsResponse.data.orEmpty().take(DEEZER_FALLBACK_PLAYLIST_LIMIT)
+        if (playlists.isEmpty()) return@withTimeoutOrNull emptyList()
+
+        val tracksById = LinkedHashMap<Long, DeezerTrack>()
+        supervisorScope {
+            val deferred = playlists.map { playlist ->
+                async {
+                    try {
+                        val tracksResp = deezerApi.getPlaylistTracks(
+                            playlistId = playlist.id,
+                            limit = DEEZER_FALLBACK_TRACKS_PER_PLAYLIST,
+                        )
+                        if (tracksResp.error != null) emptyList() else tracksResp.data.orEmpty()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        emptyList()
+                    }
+                }
+            }
+            deferred.forEach { d ->
+                d.await().forEach { track ->
+                    if (track.id > 0L) tracksById.putIfAbsent(track.id, track)
+                }
+            }
+        }
+        tracksById.values
+            .mapNotNull {
+                mapDeezerTrack(it, expectedTitle, expectedArtist, expectedAlbum, expectedDurationMs)
+            }
+            .filter { it.matchScore >= DEEZER_FALLBACK_MIN_SCORE }
+            .sortedByDescending { it.matchScore }
+            .take(12)
+    }.orEmpty()
+
+    private fun mapDeezerTrack(
+        track: DeezerTrack,
+        expectedTitle: String,
+        expectedArtist: String,
+        expectedAlbum: String?,
+        expectedDurationMs: Long?,
+    ): OnlineTagCandidate? {
+        val title = track.title.trim().takeIf { it.isNotEmpty() } ?: return null
+        val artist = track.artist?.name?.trim().orEmpty()
+        val album = track.album?.title?.trim().orEmpty()
+        val durationMs = track.durationSeconds.takeIf { it > 0 }?.let { it * 1000L }
+        val hiResArt = track.album?.coverXl?.takeIf { it.isNotBlank() }
+            ?: track.album?.coverBig?.takeIf { it.isNotBlank() }
+        val fallbackArt = track.album?.coverBig?.takeIf { it.isNotBlank() }
+        val thumbArt = track.album?.coverMedium?.takeIf { it.isNotBlank() } ?: fallbackArt ?: hiResArt
+        val score = OnlineTagMatcher.computeScore(
+            expectedTitle = expectedTitle,
+            expectedArtist = expectedArtist,
+            expectedAlbum = expectedAlbum,
+            expectedDurationMs = expectedDurationMs,
+            candidateTitle = title,
+            candidateArtist = artist,
+            candidateAlbum = album,
+            candidateDurationMs = durationMs,
+            hasArtwork = hiResArt != null,
+            hasGenre = false,
+            hasYear = false,
+        )
+        return OnlineTagCandidate(
+            id = "deezer:${track.id}",
+            provider = OnlineTagProvider.DEEZER,
+            title = title,
+            artist = artist,
+            album = album,
+            durationMs = durationMs,
+            artworkUrl = hiResArt,
+            artworkFallbackUrl = fallbackArt,
+            previewThumbUrl = thumbArt,
+            matchScore = score,
+        )
     }
 
     private fun downloadBytes(url: String): ByteArray? {
@@ -319,6 +350,10 @@ class OnlineTagSearchRepository @Inject constructor(
         private const val MAX_DOWNLOAD_BYTES = 10 * 1024 * 1024
         private const val MAX_ARTWORK_DIMENSION_PX = 1200
         private const val JPEG_QUALITY = 90
+        private const val DEEZER_FALLBACK_PLAYLIST_LIMIT = 3
+        private const val DEEZER_FALLBACK_TRACKS_PER_PLAYLIST = 50
+        private const val DEEZER_PLAYLIST_FALLBACK_TIMEOUT_MS = 5_000L
+        private const val DEEZER_FALLBACK_MIN_SCORE = 48
 
         internal fun mapJioSaavnDto(
             dto: SaavnSongDto,

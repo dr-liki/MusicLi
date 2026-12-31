@@ -288,9 +288,24 @@ interface MusicRepository {
     suspend fun getFavoriteSongIdsOnce(): Set<String>
 
     /**
-     * Reactive stream of favorite song IDs from Room favorites table.
+     * Reactive stream of favorite song IDs from Room favorites table (plus streamed favorites).
      */
     fun getFavoriteSongIdsFlow(): Flow<Set<String>>
+
+    /**
+     * Reactive list of liked streamed tracks (e.g. JioSaavn / Explore).
+     */
+    fun getStreamedFavoritesFlow(): Flow<List<Song>> = kotlinx.coroutines.flow.flowOf(emptyList())
+
+    /**
+     * Snapshot list of liked streamed tracks (e.g. JioSaavn / Explore).
+     */
+    suspend fun getStreamedFavoritesOnce(): List<Song> = emptyList()
+
+    /**
+     * Persists or removes a streamed favorite track with full display metadata.
+     */
+    suspend fun setStreamedFavorite(song: Song, isFavorite: Boolean) {}
 
     /**
      * Returns a specific song by its ID.

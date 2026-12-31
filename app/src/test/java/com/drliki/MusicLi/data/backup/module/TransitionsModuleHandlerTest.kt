@@ -5,7 +5,6 @@ import com.drliki.MusicLi.data.database.MusicDao
 import com.drliki.MusicLi.data.database.SongSummary
 import com.drliki.MusicLi.data.database.TransitionDao
 import com.drliki.MusicLi.data.database.TransitionRuleEntity
-import com.drliki.MusicLi.data.model.MixTransition
 import com.drliki.MusicLi.data.model.TransitionSettings
 import io.mockk.Runs
 import io.mockk.coEvery
@@ -49,11 +48,11 @@ class TransitionsModuleHandlerTest {
     }
 
     @Test
-    fun `mix data survives a backup round trip`() = runTest {
-        val mixJson = MixTransition.toJson(MixTransition(outPointMs = 90_000, windowMs = 16_000, bars = 8))
+    fun `legacy raw mixJson column survives a backup round trip`() = runTest {
+        val rawMixJson = """{"outPointMs":90000,"windowMs":16000,"bars":8}"""
         coEvery { sourceDao.getAllLocalSongSummaries() } returns listOf(summary(1, "One"), summary(2, "Two"))
         coEvery { transitions.getAllRulesOnce() } returns listOf(
-            TransitionRuleEntity(10, "p", "1", "2", TransitionSettings(), mixJson),
+            TransitionRuleEntity(10, "p", "1", "2", TransitionSettings(), rawMixJson),
         )
         val payload = TransitionsModuleHandler(transitions, BackupSongResolver(sourceDao), gson).export()
 
@@ -62,7 +61,7 @@ class TransitionsModuleHandlerTest {
         coEvery { transitions.replaceAllRules(capture(restored)) } just Runs
         TransitionsModuleHandler(transitions, BackupSongResolver(targetDao), gson).restore(payload)
 
-        assertEquals(mixJson, restored.captured.single().mixJson)
+        assertEquals(rawMixJson, restored.captured.single().mixJson)
     }
 
     @Test

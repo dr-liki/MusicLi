@@ -141,7 +141,6 @@ constructor(
         val FAVORITE_SONG_IDS = stringSetPreferencesKey("favorite_song_ids")
         val USER_PLAYLISTS = stringPreferencesKey("user_playlists_json_v1")
         val PLAYLIST_SONG_ORDER_MODES = stringPreferencesKey("playlist_song_order_modes")
-        val MIX_ENABLED_PLAYLIST_IDS = stringSetPreferencesKey("mix_enabled_playlist_ids")
 
         val SONGS_SORT_OPTION = stringPreferencesKey("songs_sort_option")
         val SONGS_SECONDARY_SORT_OPTION = stringPreferencesKey("songs_secondary_sort_option")
@@ -353,9 +352,6 @@ constructor(
         val PIP_SHOW_LYRICS = booleanPreferencesKey("pip_show_lyrics")
         val ONLINE_TAG_SEARCH_ENABLED = booleanPreferencesKey("online_tag_search_enabled")
         val ONLINE_TAG_LANGUAGE_AS_GENRE = booleanPreferencesKey("online_tag_language_as_genre")
-        val ANIMATED_ARTWORK_ENABLED = booleanPreferencesKey("animated_artwork_enabled")
-        val ANIMATED_ARTWORK_CELLULAR_ALLOWED = booleanPreferencesKey("animated_artwork_cellular_allowed")
-        val FLUID_ARTWORK_BACKGROUND_ENABLED = booleanPreferencesKey("fluid_artwork_background_enabled")
 
         val UPDATE_CHANNEL = stringPreferencesKey("update_channel")
         val UPDATE_AUTO_CHECK = booleanPreferencesKey("update_auto_check")
@@ -371,7 +367,6 @@ constructor(
         val EXPLORE_DOWNLOAD_LYRICS = booleanPreferencesKey("explore_download_lyrics")
         val EXPLORE_DOWNLOAD_LANGUAGE_AS_GENRE = booleanPreferencesKey("explore_download_language_as_genre")
         val EXPLORE_AUTO_PLAY_SIMILAR = booleanPreferencesKey("explore_auto_play_similar")
-        val EXPLORE_PROMPT_SAVE_PLAYLIST = booleanPreferencesKey("explore_prompt_save_playlist")
         val EXPLORE_DOWNLOAD_SAF_URI = stringPreferencesKey("explore_download_saf_uri")
         val EXPLORE_RECENT_SEARCHES = stringPreferencesKey("explore_recent_searches")
         val EXPLORE_SELECTED_LANGUAGES = stringPreferencesKey("explore_selected_languages")
@@ -1178,36 +1173,6 @@ constructor(
         }
     }
 
-    val animatedArtworkEnabledFlow: Flow<Boolean> = dataStore.data.map { preferences ->
-        preferences[PreferencesKeys.ANIMATED_ARTWORK_ENABLED] ?: true
-    }
-
-    suspend fun setAnimatedArtworkEnabled(enabled: Boolean) {
-        dataStore.edit { preferences ->
-            preferences[PreferencesKeys.ANIMATED_ARTWORK_ENABLED] = enabled
-        }
-    }
-
-    val animatedArtworkCellularAllowedFlow: Flow<Boolean> = dataStore.data.map { preferences ->
-        preferences[PreferencesKeys.ANIMATED_ARTWORK_CELLULAR_ALLOWED] ?: false
-    }
-
-    suspend fun setAnimatedArtworkCellularAllowed(enabled: Boolean) {
-        dataStore.edit { preferences ->
-            preferences[PreferencesKeys.ANIMATED_ARTWORK_CELLULAR_ALLOWED] = enabled
-        }
-    }
-
-    val fluidArtworkBackgroundEnabledFlow: Flow<Boolean> = dataStore.data.map { preferences ->
-        preferences[PreferencesKeys.FLUID_ARTWORK_BACKGROUND_ENABLED] ?: false
-    }
-
-    suspend fun setFluidArtworkBackgroundEnabled(enabled: Boolean) {
-        dataStore.edit { preferences ->
-            preferences[PreferencesKeys.FLUID_ARTWORK_BACKGROUND_ENABLED] = enabled
-        }
-    }
-
     val pipAutoEnterModeFlow: Flow<PipAutoEnterMode> = dataStore.data.map { preferences ->
         PipAutoEnterMode.fromStorageKey(preferences[PreferencesKeys.PIP_AUTO_ENTER_MODE])
     }
@@ -1639,16 +1604,6 @@ constructor(
         }
     }
 
-    val explorePromptSavePlaylistFlow: Flow<Boolean> = dataStore.data.map { preferences ->
-        preferences[PreferencesKeys.EXPLORE_PROMPT_SAVE_PLAYLIST] ?: false
-    }.distinctUntilChanged()
-
-    suspend fun setExplorePromptSavePlaylist(enabled: Boolean) {
-        dataStore.edit { preferences ->
-            preferences[PreferencesKeys.EXPLORE_PROMPT_SAVE_PLAYLIST] = enabled
-        }
-    }
-
     val chromecastEnabledFlow: Flow<Boolean> = dataStore.data.map { preferences ->
         preferences[PreferencesKeys.CHROMECAST_ENABLED] ?: true
     }.distinctUntilChanged()
@@ -1822,35 +1777,6 @@ constructor(
                             .getOrDefault(emptyMap())
                 }
             }
-
-    /** Ids of the playlists the user turned into a DJ-style mix. */
-    val mixEnabledPlaylistIdsFlow: Flow<Set<String>> =
-            dataStore.data.map { preferences ->
-                preferences[PreferencesKeys.MIX_ENABLED_PLAYLIST_IDS] ?: emptySet()
-            }
-
-    /** Replaces the whole set (backup restore); empty clears it. */
-    suspend fun setMixEnabledPlaylistIds(ids: Set<String>) {
-        dataStore.edit { preferences ->
-            if (ids.isEmpty()) {
-                preferences.remove(PreferencesKeys.MIX_ENABLED_PLAYLIST_IDS)
-            } else {
-                preferences[PreferencesKeys.MIX_ENABLED_PLAYLIST_IDS] = ids
-            }
-        }
-    }
-
-    suspend fun setPlaylistMixEnabled(playlistId: String, enabled: Boolean) {
-        dataStore.edit { preferences ->
-            val current = preferences[PreferencesKeys.MIX_ENABLED_PLAYLIST_IDS] ?: emptySet()
-            val updated = if (enabled) current + playlistId else current - playlistId
-            if (updated.isEmpty()) {
-                preferences.remove(PreferencesKeys.MIX_ENABLED_PLAYLIST_IDS)
-            } else {
-                preferences[PreferencesKeys.MIX_ENABLED_PLAYLIST_IDS] = updated
-            }
-        }
-    }
 
     val legacyUserPlaylistsFlow: Flow<List<Playlist>> =
             dataStore.data.map { preferences ->

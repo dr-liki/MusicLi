@@ -108,6 +108,7 @@ class MusicRepositoryImpl @Inject constructor(
     private val jellyfinRepository: JellyfinRepository? = null,
     private val playbackStatsRepository: PlaybackStatsRepository? = null,
     private val exploreRepository: ExploreRepository? = null,
+    private val streamedFavoriteDao: com.drliki.MusicLi.data.database.StreamedFavoriteDao? = null,
 ) : MusicRepository {
 
     companion object {
@@ -1099,6 +1100,38 @@ class MusicRepositoryImpl @Inject constructor(
     }
 
     override suspend fun setFavoriteStatus(songId: String, isFavorite: Boolean) = withContext(Dispatchers.IO) {
+        if (songId.startsWith(SAAVN_SONG_ID_PREFIX)) {
+            val sDao = streamedFavoriteDao ?: return@withContext
+            if (!isFavorite) {
+                sDao.deleteBySongId(songId)
+                return@withContext
+            }
+            if (sDao.getBySongId(songId) != null) return@withContext
+            val snapshotSong = playbackStatsRepository
+                ?.loadStreamedSongSnapshots()
+                ?.get(songId)
+                ?.toSong()
+                ?: exploreRepository?.resolveSong(songId.removePrefix(SAAVN_SONG_ID_PREFIX))?.getOrNull()
+                    ?.toPlayerSong(320)
+            if (snapshotSong != null) {
+                sDao.upsert(
+                    com.drliki.MusicLi.data.database.StreamedFavoriteEntity(
+                        songId = snapshotSong.id,
+                        provider = com.drliki.MusicLi.data.database.StreamedFavoriteEntity.PROVIDER_JIOSAAVN,
+                        title = snapshotSong.title,
+                        artist = snapshotSong.artist,
+                        albumName = snapshotSong.album,
+                        albumArtUri = snapshotSong.albumArtUriString,
+                        contentUri = snapshotSong.contentUriString,
+                        durationMs = snapshotSong.duration,
+                        year = snapshotSong.year,
+                        genre = snapshotSong.genre,
+                    )
+                )
+            }
+            return@withContext
+        }
+
         val id = songId.toLongOrNull() ?: return@withContext
         val repo = jellyfinRepository
         val jellyfinId = if (id < 0L && repo != null) {
@@ -1149,18 +1182,86 @@ class MusicRepositoryImpl @Inject constructor(
     }
 
     override suspend fun getFavoriteSongIdsOnce(): Set<String> = withContext(Dispatchers.IO) {
-        favoritesDao.getFavoriteSongIdsOnce()
-            .map { it.toString() }
-            .toSet()
+        val localIds = favoritesDao.getFavoriteSongIdsOnce().map { it.toString() }
+        val streamedIds = streamedFavoriteDao?.getSongIdsOnce().orEmpty()
+        (localIds + streamedIds).toSet()
     }
 
     override fun getFavoriteSongIdsFlow(): Flow<Set<String>> {
-        return favoritesDao.getFavoriteSongIds()
-            .map { ids -> ids.asSequence().map(Long::toString).toSet() }
+        val streamedIdsFlow = streamedFavoriteDao?.getSongIdsFlow() ?: flowOf(emptyList())
+        return combine(favoritesDao.getFavoriteSongIds(), streamedIdsFlow) { localIds, streamedIds ->
+            buildSet(localIds.size + streamedIds.size) {
+                localIds.forEach { add(it.toString()) }
+                addAll(streamedIds)
+            }
+        }.distinctUntilChanged()
+    }
+
+    override fun getStreamedFavoritesFlow(): Flow<List<Song>> {
+        val sDao = streamedFavoriteDao ?: return flowOf(emptyList())
+        return sDao.getAllFlow()
+            .map { entities -> entities.map { it.toSong() } }
             .distinctUntilChanged()
+            .flowOn(Dispatchers.IO)
+    }
+
+    override suspend fun getStreamedFavoritesOnce(): List<Song> = withContext(Dispatchers.IO) {
+        streamedFavoriteDao?.getAllOnce().orEmpty().map { it.toSong() }
+    }
+
+    override suspend fun setStreamedFavorite(song: Song, isFavorite: Boolean) = withContext(Dispatchers.IO) {
+        val sDao = streamedFavoriteDao ?: return@withContext
+        if (isFavorite) {
+            sDao.upsert(
+                com.drliki.MusicLi.data.database.StreamedFavoriteEntity(
+                    songId = song.id,
+                    provider = com.drliki.MusicLi.data.database.StreamedFavoriteEntity.PROVIDER_JIOSAAVN,
+                    title = song.title,
+                    artist = song.artist,
+                    albumName = song.album,
+                    albumArtUri = song.albumArtUriString,
+                    contentUri = song.contentUriString,
+                    durationMs = song.duration,
+                    year = song.year,
+                    genre = song.genre,
+                )
+            )
+            runCatching {
+                playbackStatsRepository?.saveStreamedSongSnapshots(
+                    snapshots = listOf(
+                        com.drliki.MusicLi.data.stats.PlaybackStatsRepository.PlayedSongSnapshot(
+                            songId = song.id,
+                            title = song.title,
+                            artist = song.artist,
+                            album = song.album,
+                            albumArtist = song.albumArtist,
+                            genre = song.genre,
+                            albumArtUriString = song.albumArtUriString,
+                            contentUriString = song.contentUriString,
+                            durationMs = song.duration,
+                            year = song.year,
+                            mimeType = song.mimeType,
+                            bitrate = song.bitrate,
+                            sampleRate = song.sampleRate,
+                            updatedAtMs = System.currentTimeMillis(),
+                        )
+                    ),
+                    protectedSongIds = setOf(song.id),
+                )
+            }
+        } else {
+            sDao.deleteBySongId(song.id)
+        }
     }
 
     override suspend fun toggleFavoriteStatus(songId: String): Boolean = withContext(Dispatchers.IO) {
+        if (songId.startsWith(SAAVN_SONG_ID_PREFIX)) {
+            val sDao = streamedFavoriteDao ?: return@withContext false
+            val isFav = sDao.getBySongId(songId) != null
+            val newFav = !isFav
+            setFavoriteStatus(songId, newFav)
+            return@withContext newFav
+        }
         val id = songId.toLongOrNull() ?: return@withContext false
         val isFav = favoritesDao.isFavorite(id) ?: false
         val newFav = !isFav

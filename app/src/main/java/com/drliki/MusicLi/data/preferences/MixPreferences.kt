@@ -13,6 +13,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.decodeFromString
@@ -95,6 +96,9 @@ class MixPreferences internal constructor(
     }
 
     /** Ids of playlists saved from a Smart Mix preview. */
+    val smartMixPlaylistIdsFlow: Flow<Set<String>> =
+        dataStore.data.map { it[Keys.SAVED_PLAYLIST_IDS].orEmpty() }.distinctUntilChanged()
+
     suspend fun smartMixPlaylistIds(): Set<String> =
         dataStore.data.first()[Keys.SAVED_PLAYLIST_IDS].orEmpty()
 

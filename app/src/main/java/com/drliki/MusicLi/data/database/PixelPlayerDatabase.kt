@@ -16,6 +16,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         SongArtistCrossRef::class,
         SongEngagementEntity::class,
         FavoritesEntity::class,
+        StreamedFavoriteEntity::class,
         LyricsEntity::class,
         PlaylistEntity::class,
         PlaylistSongEntity::class,
@@ -32,7 +33,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         PlaybackQueueEntity::class,
         PlaybackQueueItemEntity::class
     ],
-    version = 11,
+    version = 12,
     exportSchema = true
 )
 abstract class PixelPlayerDatabase : RoomDatabase() {
@@ -42,6 +43,7 @@ abstract class PixelPlayerDatabase : RoomDatabase() {
     abstract fun transitionDao(): TransitionDao
     abstract fun engagementDao(): EngagementDao
     abstract fun favoritesDao(): FavoritesDao
+    abstract fun streamedFavoriteDao(): StreamedFavoriteDao
     abstract fun lyricsDao(): LyricsDao
     abstract fun localPlaylistDao(): LocalPlaylistDao
     abstract fun navidromeDao(): NavidromeDao

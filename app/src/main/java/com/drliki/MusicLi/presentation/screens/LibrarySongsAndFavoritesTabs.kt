@@ -53,6 +53,7 @@ import androidx.paging.LoadState
 import androidx.paging.compose.LazyPagingItems
 import androidx.paging.compose.itemContentType
 import com.drliki.MusicLi.R
+import com.drliki.MusicLi.data.model.FavoriteProviderFilter
 import com.drliki.MusicLi.data.model.LibraryTabId
 import com.drliki.MusicLi.data.model.Song
 import com.drliki.MusicLi.data.model.SortOption
@@ -78,6 +79,11 @@ import com.drliki.MusicLi.presentation.utils.getSegmentedItemShape
 @Composable
 fun LibraryFavoritesTab(
     favoriteSongs: LazyPagingItems<Song>,
+    streamedFavorites: List<Song> = emptyList(),
+    selectedProviderFilter: FavoriteProviderFilter = FavoriteProviderFilter.ALL,
+    filteredDbFavorites: List<Song> = emptyList(),
+    availableDbProviders: Set<FavoriteProviderFilter> = emptySet(),
+    onProviderFilterSelected: (FavoriteProviderFilter) -> Unit = {},
     playerViewModel: PlayerViewModel,
     bottomBarHeight: Dp,
     onMoreOptionsClick: (Song) -> Unit,
@@ -205,104 +211,288 @@ fun LibraryFavoritesTab(
         }
     }
 
-    if (favoriteSongs.itemCount == 0 && favoriteSongs.loadState.refresh !is LoadState.Loading) {
-        LibraryExpressiveEmptyState(
-            tabId = LibraryTabId.LIKED,
-            storageFilter = storageFilter,
-            bottomBarHeight = bottomBarHeight
-        )
-    } else {
-        Box(
-            modifier = Modifier.fillMaxSize(),
-            contentAlignment = Alignment.Center
+    val providerChips = remember(availableDbProviders) {
+        buildList {
+            add(FavoriteProviderFilter.ALL)
+            if (FavoriteProviderFilter.LOCAL in availableDbProviders) add(FavoriteProviderFilter.LOCAL)
+            add(FavoriteProviderFilter.JIOSAAVN)
+            if (FavoriteProviderFilter.NAVIDROME in availableDbProviders) add(FavoriteProviderFilter.NAVIDROME)
+            if (FavoriteProviderFilter.JELLYFIN in availableDbProviders) add(FavoriteProviderFilter.JELLYFIN)
+        }
+    }
+    val sortedStreamedFavorites = remember(streamedFavorites, sortOption) {
+        when (sortOption) {
+            SortOption.LikedSongTitleAZ -> streamedFavorites.sortedBy { it.title.lowercase() }
+            SortOption.LikedSongTitleZA -> streamedFavorites.sortedByDescending { it.title.lowercase() }
+            SortOption.LikedSongArtist -> streamedFavorites.sortedBy { it.artist.lowercase() }
+            SortOption.LikedSongAlbum -> streamedFavorites.sortedBy { it.album.lowercase() }
+            else -> streamedFavorites
+        }
+    }
+    val showEmptyState = when (selectedProviderFilter) {
+        FavoriteProviderFilter.ALL ->
+            favoriteSongs.itemCount == 0 && sortedStreamedFavorites.isEmpty() && favoriteSongs.loadState.refresh !is LoadState.Loading
+        FavoriteProviderFilter.JIOSAAVN -> sortedStreamedFavorites.isEmpty()
+        else -> filteredDbFavorites.isEmpty()
+    }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        androidx.compose.foundation.lazy.LazyRow(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 4.dp),
+            contentPadding = PaddingValues(horizontal = 14.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            val songsPullToRefreshState = rememberPullToRefreshState()
-            PullToRefreshBox(
-                isRefreshing = isRefreshing,
-                onRefresh = onRefresh,
-                state = songsPullToRefreshState,
-                modifier = Modifier.fillMaxSize(),
-                indicator = {
-                    PullToRefreshDefaults.LoadingIndicator(
-                        state = songsPullToRefreshState,
-                        isRefreshing = isRefreshing,
-                        modifier = Modifier.align(Alignment.TopCenter)
+            items(providerChips, key = { "fav_chip_${it.name}" }) { chip ->
+                androidx.compose.material3.FilterChip(
+                    selected = selectedProviderFilter == chip,
+                    onClick = { onProviderFilterSelected(chip) },
+                    label = { Text(chip.label) },
+                )
+            }
+        }
+
+        if (showEmptyState) {
+            if (selectedProviderFilter == FavoriteProviderFilter.JIOSAAVN) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .padding(horizontal = 24.dp, vertical = 40.dp),
+                    contentAlignment = Alignment.TopCenter,
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(
+                            painter = painterResource(R.drawable.round_favorite_border_24),
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(48.dp),
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        Text(
+                            text = "No liked JioSaavn songs yet",
+                            style = MaterialTheme.typography.titleMedium,
+                            textAlign = TextAlign.Center,
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = "Open any song's menu in Explore and tap Like to save it here.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+                }
+            } else {
+                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                    LibraryExpressiveEmptyState(
+                        tabId = LibraryTabId.LIKED,
+                        storageFilter = storageFilter,
+                        bottomBarHeight = bottomBarHeight
                     )
                 }
+            }
+        } else {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                contentAlignment = Alignment.Center
             ) {
-                Box(modifier = Modifier.fillMaxSize()) {
-                    LazyColumn(
-                        modifier = Modifier
-                            .align(Alignment.TopCenter)
-                            .padding(start = 12.dp, end = animatedScrollbarInset(LocalShowScrollbar.current && (listState.canScrollForward || listState.canScrollBackward), 22.dp, 12.dp), bottom = 6.dp)
-                            .clip(SegmentedItemShapeDefaults.LibraryContainerShape)
-                            .dragToSelect(
-                                state = dragSelectState,
-                                listState = listState,
-                                itemAt = dragSelectSongAt,
-                                itemKey = Song::id,
-                                selectedKeys = currentSelectedSongIds,
-                                onSelectionChange = onSongDragSelectionChange,
-                                bottomInset = if (hasCurrentSong) bottomBarHeight + MiniPlayerHeight else bottomBarHeight
-                            ),
-                        state = listState,
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                        contentPadding = PaddingValues(bottom = bottomBarHeight + MiniPlayerHeight + 30.dp)
-                    ) {
-                        items(
-                            count = favoriteSongs.itemCount,
-                            key = { index -> favoriteSongs.peek(index)?.id ?: index },
-                            contentType = { "song" }
-                        ) { index ->
-                            val song = favoriteSongs[index]
-                            val itemShape = getSegmentedItemShape(index, favoriteSongs.itemCount)
-                            if (song != null) {
-                                LibraryPlaybackAwareSongItem(
-                                    song = song,
-                                    playerViewModel = playerViewModel,
-                                    customShape = itemShape,
-                                    onMoreOptionsClick = { onMoreOptionsClick(song) },
-                                    isSelected = selectedSongIds.contains(song.id),
-                                    selectionIndex = if (isSelectionMode) getSelectionIndex(song.id) else null,
-                                    isSelectionMode = isSelectionMode,
-                                    onLongPress = {
-                                        onSongLongPress(song)
-                                        dragSelectState.onItemLongPressed(song)
-                                    },
-                                    onClick = {
-                                        if (isSelectionMode) {
-                                            onSongSelectionToggle(song)
+                val songsPullToRefreshState = rememberPullToRefreshState()
+                PullToRefreshBox(
+                    isRefreshing = isRefreshing,
+                    onRefresh = onRefresh,
+                    state = songsPullToRefreshState,
+                    modifier = Modifier.fillMaxSize(),
+                    indicator = {
+                        PullToRefreshDefaults.LoadingIndicator(
+                            state = songsPullToRefreshState,
+                            isRefreshing = isRefreshing,
+                            modifier = Modifier.align(Alignment.TopCenter)
+                        )
+                    }
+                ) {
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        LazyColumn(
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .padding(start = 12.dp, end = animatedScrollbarInset(LocalShowScrollbar.current && (listState.canScrollForward || listState.canScrollBackward), 22.dp, 12.dp), bottom = 6.dp)
+                                .clip(SegmentedItemShapeDefaults.LibraryContainerShape)
+                                .dragToSelect(
+                                    state = dragSelectState,
+                                    listState = listState,
+                                    itemAt = dragSelectSongAt,
+                                    itemKey = Song::id,
+                                    selectedKeys = currentSelectedSongIds,
+                                    onSelectionChange = onSongDragSelectionChange,
+                                    bottomInset = if (hasCurrentSong) bottomBarHeight + MiniPlayerHeight else bottomBarHeight
+                                ),
+                            state = listState,
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            contentPadding = PaddingValues(bottom = bottomBarHeight + MiniPlayerHeight + 30.dp)
+                        ) {
+                            when (selectedProviderFilter) {
+                                FavoriteProviderFilter.JIOSAAVN -> {
+                                    items(
+                                        count = sortedStreamedFavorites.size,
+                                        key = { idx -> "saavn_fav_${sortedStreamedFavorites[idx].id}" },
+                                        contentType = { "song" },
+                                    ) { index ->
+                                        val song = sortedStreamedFavorites[index]
+                                        val itemShape = getSegmentedItemShape(index, sortedStreamedFavorites.size)
+                                        LibraryPlaybackAwareSongItem(
+                                            song = song,
+                                            playerViewModel = playerViewModel,
+                                            customShape = itemShape,
+                                            onMoreOptionsClick = { onMoreOptionsClick(song) },
+                                            isSelected = selectedSongIds.contains(song.id),
+                                            selectionIndex = if (isSelectionMode) getSelectionIndex(song.id) else null,
+                                            isSelectionMode = isSelectionMode,
+                                            onLongPress = {
+                                                onSongLongPress(song)
+                                                dragSelectState.onItemLongPressed(song)
+                                            },
+                                            onClick = {
+                                                if (isSelectionMode) {
+                                                    onSongSelectionToggle(song)
+                                                } else {
+                                                    playerViewModel.showAndPlaySong(
+                                                        song = song,
+                                                        contextSongs = sortedStreamedFavorites,
+                                                        queueName = "JioSaavn Liked",
+                                                    )
+                                                }
+                                            },
+                                        )
+                                    }
+                                }
+                                FavoriteProviderFilter.ALL -> {
+                                    val totalCombined = sortedStreamedFavorites.size + favoriteSongs.itemCount
+                                    items(
+                                        count = sortedStreamedFavorites.size,
+                                        key = { idx -> "saavn_all_${sortedStreamedFavorites[idx].id}" },
+                                        contentType = { "song" },
+                                    ) { index ->
+                                        val song = sortedStreamedFavorites[index]
+                                        val itemShape = getSegmentedItemShape(index, totalCombined)
+                                        LibraryPlaybackAwareSongItem(
+                                            song = song,
+                                            playerViewModel = playerViewModel,
+                                            customShape = itemShape,
+                                            onMoreOptionsClick = { onMoreOptionsClick(song) },
+                                            isSelected = selectedSongIds.contains(song.id),
+                                            selectionIndex = if (isSelectionMode) getSelectionIndex(song.id) else null,
+                                            isSelectionMode = isSelectionMode,
+                                            onLongPress = {
+                                                onSongLongPress(song)
+                                                dragSelectState.onItemLongPressed(song)
+                                            },
+                                            onClick = {
+                                                if (isSelectionMode) {
+                                                    onSongSelectionToggle(song)
+                                                } else {
+                                                    playerViewModel.showAndPlaySong(
+                                                        song = song,
+                                                        contextSongs = sortedStreamedFavorites,
+                                                        queueName = "Liked Songs",
+                                                    )
+                                                }
+                                            },
+                                        )
+                                    }
+                                    items(
+                                        count = favoriteSongs.itemCount,
+                                        key = { index -> favoriteSongs.peek(index)?.id ?: "fav_ph_$index" },
+                                        contentType = { "song" }
+                                    ) { index ->
+                                        val song = favoriteSongs[index]
+                                        val itemShape = getSegmentedItemShape(sortedStreamedFavorites.size + index, totalCombined)
+                                        if (song != null) {
+                                            LibraryPlaybackAwareSongItem(
+                                                song = song,
+                                                playerViewModel = playerViewModel,
+                                                customShape = itemShape,
+                                                onMoreOptionsClick = { onMoreOptionsClick(song) },
+                                                isSelected = selectedSongIds.contains(song.id),
+                                                selectionIndex = if (isSelectionMode) getSelectionIndex(song.id) else null,
+                                                isSelectionMode = isSelectionMode,
+                                                onLongPress = {
+                                                    onSongLongPress(song)
+                                                    dragSelectState.onItemLongPressed(song)
+                                                },
+                                                onClick = {
+                                                    if (isSelectionMode) {
+                                                        onSongSelectionToggle(song)
+                                                    } else {
+                                                        playerViewModel.onSongListTapFromFavorites(song)
+                                                    }
+                                                }
+                                            )
                                         } else {
-                                            playerViewModel.onSongListTapFromFavorites(song)
+                                            EnhancedSongListItem(
+                                                song = Song.emptySong(),
+                                                isPlaying = false,
+                                                isLoading = true,
+                                                customShape = itemShape,
+                                                isCurrentSong = false,
+                                                onMoreOptionsClick = {},
+                                                onClick = {}
+                                            )
                                         }
                                     }
-                                )
-                            } else {
-                                EnhancedSongListItem(
-                                    song = Song.emptySong(),
-                                    isPlaying = false,
-                                    isLoading = true,
-                                    customShape = itemShape,
-                                    isCurrentSong = false,
-                                    onMoreOptionsClick = {},
-                                    onClick = {}
-                                )
+                                }
+                                else -> {
+                                    items(
+                                        count = filteredDbFavorites.size,
+                                        key = { idx -> "db_fav_${filteredDbFavorites[idx].id}" },
+                                        contentType = { "song" },
+                                    ) { index ->
+                                        val song = filteredDbFavorites[index]
+                                        val itemShape = getSegmentedItemShape(index, filteredDbFavorites.size)
+                                        LibraryPlaybackAwareSongItem(
+                                            song = song,
+                                            playerViewModel = playerViewModel,
+                                            customShape = itemShape,
+                                            onMoreOptionsClick = { onMoreOptionsClick(song) },
+                                            isSelected = selectedSongIds.contains(song.id),
+                                            selectionIndex = if (isSelectionMode) getSelectionIndex(song.id) else null,
+                                            isSelectionMode = isSelectionMode,
+                                            onLongPress = {
+                                                onSongLongPress(song)
+                                                dragSelectState.onItemLongPressed(song)
+                                            },
+                                            onClick = {
+                                                if (isSelectionMode) {
+                                                    onSongSelectionToggle(song)
+                                                } else {
+                                                    playerViewModel.showAndPlaySong(
+                                                        song = song,
+                                                        contextSongs = filteredDbFavorites,
+                                                        queueName = "${selectedProviderFilter.label} Liked",
+                                                    )
+                                                }
+                                            },
+                                        )
+                                    }
+                                }
                             }
                         }
+
+                        val bottomPadding = if (hasCurrentSong)
+                            bottomBarHeight + MiniPlayerHeight + 16.dp
+                        else
+                            bottomBarHeight + 16.dp
+
+                        ExpressiveScrollBar(
+                            modifier = Modifier
+                                .align(Alignment.CenterEnd)
+                                .padding(end = 4.dp, top = 16.dp, bottom = bottomPadding),
+                            listState = listState,
+                            dragLabelProvider = favoriteFastScrollLabelProvider
+                        )
                     }
-
-                    val bottomPadding = if (hasCurrentSong)
-                        bottomBarHeight + MiniPlayerHeight + 16.dp
-                    else
-                        bottomBarHeight + 16.dp
-
-                    ExpressiveScrollBar(
-                        modifier = Modifier
-                            .align(Alignment.CenterEnd)
-                            .padding(end = 4.dp, top = 16.dp, bottom = bottomPadding),
-                        listState = listState,
-                        dragLabelProvider = favoriteFastScrollLabelProvider
-                    )
                 }
             }
         }

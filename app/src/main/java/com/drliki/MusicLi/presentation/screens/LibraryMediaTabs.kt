@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -32,7 +33,9 @@ import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -77,6 +80,7 @@ import com.drliki.MusicLi.presentation.utils.SegmentedItemShapeDefaults
 import com.drliki.MusicLi.presentation.utils.getSegmentedGridItemShape
 import com.drliki.MusicLi.presentation.utils.getSegmentedItemShape
 import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.toImmutableList
 
 private val EmptyColorSchemePairFlow: StateFlow<ColorSchemePair?> = MutableStateFlow(null)
 
@@ -665,19 +669,77 @@ fun LibraryPlaylistsTab(
     onPlaylistOptionsClick: () -> Unit = {},
     isGridView: Boolean = false
 ) {
-    PlaylistContainer(
-        playlistUiState = playlistUiState,
-        filteredPlaylists = filteredPlaylists,
-        currentSortOption = playlistUiState.currentPlaylistSortOption,
-        isRefreshing = isRefreshing,
-        onRefresh = onRefresh,
-        bottomBarHeight = bottomBarHeight,
-        navController = navController,
-        playerViewModel = playerViewModel,
-        isSelectionMode = isSelectionMode,
-        selectedPlaylistIds = selectedPlaylistIds,
-        onPlaylistLongPress = onPlaylistLongPress,
-        onPlaylistSelectionToggle = onPlaylistSelectionToggle,
-        isGridView = isGridView
-    )
+    var selectedSourceFilter by remember { mutableStateOf<com.drliki.MusicLi.data.model.PlaylistSourceTag?>(null) }
+    val sourceTagsById = remember(filteredPlaylists, playlistUiState.smartMixPlaylistIds) {
+        filteredPlaylists.associate { playlist ->
+            playlist.id to com.drliki.MusicLi.data.model.resolvePlaylistSourceTag(
+                playlist = playlist,
+                isSmartMix = playlist.id in playlistUiState.smartMixPlaylistIds,
+            )
+        }
+    }
+    val availableSourceTags = remember(sourceTagsById) {
+        val present = sourceTagsById.values.toSet()
+        com.drliki.MusicLi.data.model.PlaylistSourceTag.entries.filter { it in present }
+    }
+    LaunchedEffect(availableSourceTags, selectedSourceFilter) {
+        if (selectedSourceFilter != null && selectedSourceFilter !in availableSourceTags) {
+            selectedSourceFilter = null
+        }
+    }
+    val displayedPlaylists = remember(filteredPlaylists, sourceTagsById, selectedSourceFilter) {
+        val filter = selectedSourceFilter
+        if (filter == null) filteredPlaylists
+        else filteredPlaylists.filter { sourceTagsById[it.id] == filter }.toImmutableList()
+    }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        if (availableSourceTags.isNotEmpty()) {
+            androidx.compose.foundation.lazy.LazyRow(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 4.dp),
+                contentPadding = PaddingValues(horizontal = 14.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                item(key = "pl_filter_all") {
+                    androidx.compose.material3.FilterChip(
+                        selected = selectedSourceFilter == null,
+                        onClick = { selectedSourceFilter = null },
+                        label = { Text("All") },
+                    )
+                }
+                items(
+                    count = availableSourceTags.size,
+                    key = { "pl_filter_${availableSourceTags[it].name}" },
+                ) { idx ->
+                    val tag = availableSourceTags[idx]
+                    androidx.compose.material3.FilterChip(
+                        selected = selectedSourceFilter == tag,
+                        onClick = {
+                            selectedSourceFilter = if (selectedSourceFilter == tag) null else tag
+                        },
+                        label = { Text(tag.label) },
+                    )
+                }
+            }
+        }
+
+        PlaylistContainer(
+            playlistUiState = playlistUiState,
+            filteredPlaylists = displayedPlaylists,
+            currentSortOption = playlistUiState.currentPlaylistSortOption,
+            isRefreshing = isRefreshing,
+            onRefresh = onRefresh,
+            bottomBarHeight = bottomBarHeight,
+            navController = navController,
+            playerViewModel = playerViewModel,
+            isSelectionMode = isSelectionMode,
+            selectedPlaylistIds = selectedPlaylistIds,
+            onPlaylistLongPress = onPlaylistLongPress,
+            onPlaylistSelectionToggle = onPlaylistSelectionToggle,
+            isGridView = isGridView,
+            modifier = Modifier.weight(1f),
+        )
+    }
 }

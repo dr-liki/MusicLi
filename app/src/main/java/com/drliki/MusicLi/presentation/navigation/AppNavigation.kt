@@ -46,7 +46,6 @@ import com.drliki.MusicLi.presentation.screens.YearDetailScreen
 import com.drliki.MusicLi.presentation.screens.ArtistSettingsScreen
 import com.drliki.MusicLi.presentation.screens.DailyMixScreen
 import com.drliki.MusicLi.presentation.screens.EditTransitionScreen
-import com.drliki.MusicLi.presentation.screens.MixEditorScreen
 import com.drliki.MusicLi.presentation.screens.EasterEggScreen
 import com.drliki.MusicLi.presentation.screens.ExperimentalSettingsScreen
 import com.drliki.MusicLi.presentation.screens.ExploreDownloadsScreen
@@ -187,9 +186,6 @@ fun AppNavigation(
                         },
                         onOpenSettings = {
                             navController.navigateSafely(Screen.Settings.route)
-                        },
-                        onOpenPlaylist = { playlistId ->
-                            navController.navigateSafely(Screen.PlaylistDetail.createRoute(playlistId))
                         },
                         pendingArtistRequest = pendingArtistRequest,
                         onConsumeArtistRequest = playerViewModel::consumeExploreArtistNavigation,
@@ -673,23 +669,6 @@ fun AppNavigation(
             ) {
                 ScreenWrapper(navController = navController, playerViewModel = playerViewModel) {
                     EditTransitionScreen(navController = navController)
-                }
-            }
-            composable(
-                route = Screen.MixEditor.route,
-                arguments = listOf("playlistId", "fromId", "toId").map { name ->
-                    navArgument(name) {
-                        type = NavType.StringType
-                        nullable = true
-                    }
-                },
-                enterTransition = { enterTransition() },
-                exitTransition = { exitTransition() },
-                popEnterTransition = { popEnterTransition() },
-                popExitTransition = { popExitTransition() },
-            ) {
-                ScreenWrapper(navController = navController, playerViewModel = playerViewModel) {
-                    MixEditorScreen(navController = navController, playerViewModel = playerViewModel)
                 }
             }
             composable(

@@ -91,8 +91,10 @@ import androidx.media3.common.util.UnstableApi
 import androidx.navigation.NavController
 import com.drliki.MusicLi.R
 import com.drliki.MusicLi.data.model.Playlist
+import com.drliki.MusicLi.data.model.PlaylistSourceTag
 import com.drliki.MusicLi.data.model.Song
 import com.drliki.MusicLi.data.model.SortOption
+import com.drliki.MusicLi.data.model.resolvePlaylistSourceTag
 import com.drliki.MusicLi.presentation.components.subcomps.SineWaveLine
 import com.drliki.MusicLi.presentation.navigation.Screen
 import com.drliki.MusicLi.presentation.utils.SegmentedItemShapeDefaults
@@ -128,10 +130,11 @@ fun PlaylistContainer(
     onPlaylistLongPress: (Playlist) -> Unit = {},
     onPlaylistSelectionToggle: (Playlist) -> Unit = {},
     playlistSelectionStateHolder: PlaylistSelectionStateHolder? = null,
-    isGridView: Boolean = false
+    isGridView: Boolean = false,
+    modifier: Modifier = Modifier,
 ) {
 
-    Column(modifier = Modifier.fillMaxSize()) {
+    Column(modifier = modifier.fillMaxSize()) {
         if (playlistUiState.isLoading && filteredPlaylists.isEmpty()) {
             Box(
                 modifier = Modifier.fillMaxSize(),
@@ -190,6 +193,7 @@ fun PlaylistContainer(
                         navController = navController,
                         playerViewModel = playerViewModel,
                         filteredPlaylists = filteredPlaylists,
+                        smartMixPlaylistIds = playlistUiState.smartMixPlaylistIds,
                         currentSortOption = currentSortOption,
                         isAddingToPlaylist = isAddingToPlaylist,
                         isSelectionMode = isSelectionMode,
@@ -203,6 +207,7 @@ fun PlaylistContainer(
                         navController = navController,
                         playerViewModel = playerViewModel,
                         filteredPlaylists = filteredPlaylists,
+                        smartMixPlaylistIds = playlistUiState.smartMixPlaylistIds,
                         currentSortOption = currentSortOption,
                         isAddingToPlaylist = isAddingToPlaylist,
                         isSelectionMode = isSelectionMode,
@@ -258,6 +263,7 @@ fun PlaylistItems(
     playerViewModel: PlayerViewModel,
     isAddingToPlaylist: Boolean = false,
     filteredPlaylists: ImmutableList<Playlist>,
+    smartMixPlaylistIds: Set<String> = emptySet(),
     currentSortOption: SortOption? = null,
     isSelectionMode: Boolean = false,
     selectedPlaylistIds: Set<String> = emptySet(),
@@ -315,6 +321,7 @@ fun PlaylistItems(
                 }
                 PlaylistItem(
                     playlist = playlist,
+                    sourceTag = resolvePlaylistSourceTag(playlist, playlist.id in smartMixPlaylistIds),
                     playerViewModel = playerViewModel,
                     onClick = {
                         if (isAddingToPlaylist || isSelectionMode) {
@@ -356,6 +363,7 @@ private fun PlaylistGridItems(
     navController: NavController?,
     playerViewModel: PlayerViewModel,
     filteredPlaylists: ImmutableList<Playlist>,
+    smartMixPlaylistIds: Set<String> = emptySet(),
     currentSortOption: SortOption?,
     isAddingToPlaylist: Boolean,
     isSelectionMode: Boolean,
@@ -403,6 +411,7 @@ private fun PlaylistGridItems(
                 }
                 PlaylistGridItem(
                     playlist = playlist,
+                    sourceTag = resolvePlaylistSourceTag(playlist, playlist.id in smartMixPlaylistIds),
                     playerViewModel = playerViewModel,
                     isAddingToPlaylist = isAddingToPlaylist,
                     isSelectionMode = isSelectionMode,
@@ -438,6 +447,7 @@ private fun PlaylistGridItems(
 @Composable
 private fun PlaylistGridItem(
     playlist: Playlist,
+    sourceTag: PlaylistSourceTag = resolvePlaylistSourceTag(playlist, isSmartMix = false),
     playerViewModel: PlayerViewModel,
     isAddingToPlaylist: Boolean,
     isSelectionMode: Boolean,
@@ -510,13 +520,25 @@ private fun PlaylistGridItem(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(horizontal = 4.dp)
                 )
-                Text(
-                    text = formatSongCount(playlist.songIds.size),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
-                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 4.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = formatSongCount(playlist.songIds.size),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    if (!isAddingToPlaylist) {
+                        PlaylistSourceBadge(tag = sourceTag)
+                    }
+                }
             }
             if (isSelected && (isAddingToPlaylist || isSelectionMode)) {
                 Box(
@@ -549,6 +571,37 @@ private fun PlaylistGridItem(
     }
 }
 
+@Composable
+fun PlaylistSourceBadge(
+    tag: PlaylistSourceTag,
+    modifier: Modifier = Modifier,
+) {
+    val (container, content) = when (tag) {
+        PlaylistSourceTag.JIOSAAVN -> MaterialTheme.colorScheme.tertiaryContainer to MaterialTheme.colorScheme.onTertiaryContainer
+        PlaylistSourceTag.MIX,
+        PlaylistSourceTag.SMART_MIX -> MaterialTheme.colorScheme.secondaryContainer to MaterialTheme.colorScheme.onSecondaryContainer
+        PlaylistSourceTag.SMART,
+        PlaylistSourceTag.NAVIDROME,
+        PlaylistSourceTag.JELLYFIN -> MaterialTheme.colorScheme.primaryContainer to MaterialTheme.colorScheme.onPrimaryContainer
+        PlaylistSourceTag.YOUTUBE -> MaterialTheme.colorScheme.errorContainer to MaterialTheme.colorScheme.onErrorContainer
+        PlaylistSourceTag.LOCAL -> MaterialTheme.colorScheme.surfaceContainerHighest to MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    Surface(
+        shape = RoundedCornerShape(6.dp),
+        color = container,
+        modifier = modifier,
+    ) {
+        Text(
+            text = tag.label,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = content,
+            maxLines = 1,
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
+        )
+    }
+}
+
 @androidx.annotation.OptIn(UnstableApi::class)
 @Composable
 fun PlaylistItem(
@@ -556,6 +609,7 @@ fun PlaylistItem(
     playerViewModel: PlayerViewModel,
     onClick: () -> Unit,
     isAddingToPlaylist: Boolean,
+    sourceTag: PlaylistSourceTag = resolvePlaylistSourceTag(playlist, isSmartMix = false),
     isSelectionMode: Boolean = false,
     isSelected: Boolean = false,
     selectionIndex: Int = -1,
@@ -658,20 +712,29 @@ fun PlaylistItem(
                         modifier = Modifier.weight(1f, fill = false)
                     )
                     if (playlist.source == "NAVIDROME") {
-                        Spacer(modifier = Modifier.width(8.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
                         Icon(
                             painter = painterResource(R.drawable.ic_navidrome),
                             contentDescription = stringResource(R.string.cd_navidrome_logo),
                             tint = Color.Unspecified,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(16.dp)
                         )
                     }
                 }
-                Text(
-                    text = formatSongCount(playlist.songIds.size),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.padding(top = 2.dp)
+                ) {
+                    Text(
+                        text = formatSongCount(playlist.songIds.size),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (!isAddingToPlaylist) {
+                        PlaylistSourceBadge(tag = sourceTag)
+                    }
+                }
             }
 
             if (isSelected && isSelectionMode) {

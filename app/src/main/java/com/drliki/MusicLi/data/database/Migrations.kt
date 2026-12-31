@@ -393,3 +393,33 @@ val MIGRATION_10_11 = object : Migration(10, 11) {
     }
 }
 
+/**
+ * v11 -> v12: Persistent favorites table for streamed providers (e.g. JioSaavn / Explore) whose
+ * non-numeric IDs cannot be stored in the `Long`-keyed `favorites` table joined to `songs`.
+ */
+val MIGRATION_11_12 = object : Migration(11, 12) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS `streamed_favorites` (
+                `song_id` TEXT NOT NULL,
+                `provider` TEXT NOT NULL,
+                `title` TEXT NOT NULL,
+                `artist` TEXT NOT NULL,
+                `album_name` TEXT NOT NULL,
+                `album_art_uri` TEXT,
+                `content_uri` TEXT NOT NULL,
+                `duration_ms` INTEGER NOT NULL,
+                `year` INTEGER NOT NULL,
+                `genre` TEXT,
+                `timestamp` INTEGER NOT NULL,
+                PRIMARY KEY(`song_id`)
+            )
+            """.trimIndent()
+        )
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS `index_streamed_favorites_timestamp` ON `streamed_favorites` (`timestamp`)"
+        )
+    }
+}
+

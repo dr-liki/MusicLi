@@ -114,5 +114,4 @@
 
 # Gson models for Deezer track search and online tag metadata.
 -keep class com.drliki.MusicLi.data.network.deezer.** { *; }
--dontwarn androidx.media3.exoplayer.hls.**
 

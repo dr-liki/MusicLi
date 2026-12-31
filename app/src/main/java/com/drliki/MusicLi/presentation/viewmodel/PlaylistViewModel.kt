@@ -15,12 +15,10 @@ import com.drliki.MusicLi.data.model.isSmartPlaylist
 import com.drliki.MusicLi.data.model.toPlaylistSource
 import com.drliki.MusicLi.data.playlist.M3uManager
 import com.drliki.MusicLi.data.playlist.SmartPlaylistBuilder
+import com.drliki.MusicLi.data.preferences.MixPreferences
 import com.drliki.MusicLi.data.preferences.PlaylistPreferencesRepository
 import com.drliki.MusicLi.data.repository.MusicRepository
-import com.drliki.MusicLi.data.repository.TransitionRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -62,6 +60,7 @@ data class PlaylistUiState(
     val currentPlaylistSongsSortOption: SortOption = SortOption.SongTitleAZ,
     val playlistSongsOrderMode: PlaylistSongsOrderMode = PlaylistSongsOrderMode.Sorted(SortOption.SongTitleAZ),
     val playlistOrderModes: Map<String, PlaylistSongsOrderMode> = emptyMap(),
+    val smartMixPlaylistIds: Set<String> = emptySet(),
 
 )
 
@@ -76,26 +75,9 @@ class PlaylistViewModel @Inject constructor(
     private val musicRepository: MusicRepository,
     private val dailyMixManager: DailyMixManager,
     private val m3uManager: M3uManager,
-    private val transitionRepository: TransitionRepository,
+    private val mixPreferences: MixPreferences,
     @ApplicationContext private val context: Context
 ) : ViewModel() {
-
-    /** Whether [playlistId] is a DJ-style mix. */
-    fun isMixEnabled(playlistId: String): Flow<Boolean> = transitionRepository.isMixEnabled(playlistId)
-
-    /** (from, to) song-id pairs of [playlistId] that have a hand-made mix transition. */
-    fun customMixPairs(playlistId: String): Flow<Set<Pair<String, String>>> =
-        transitionRepository.getAllRulesForPlaylist(playlistId).map { rules ->
-            rules.mapNotNull { rule ->
-                val from = rule.fromTrackId
-                val to = rule.toTrackId
-                if (rule.mix != null && from != null && to != null) from to to else null
-            }.toSet()
-        }
-
-    fun setMixEnabled(playlistId: String, enabled: Boolean) {
-        viewModelScope.launch { transitionRepository.setMixEnabled(playlistId, enabled) }
-    }
 
     private val _uiState = MutableStateFlow(PlaylistUiState())
     val uiState: StateFlow<PlaylistUiState> = _uiState.asStateFlow()
@@ -160,6 +142,11 @@ class PlaylistViewModel @Inject constructor(
                 if (_uiState.value.currentPlaylistSortOption != newSortOption) {
                     sortPlaylists(newSortOption)
                 }
+            }
+        }
+        viewModelScope.launch {
+            mixPreferences.smartMixPlaylistIdsFlow.collect { ids ->
+                _uiState.update { it.copy(smartMixPlaylistIds = ids) }
             }
         }
     }
@@ -453,124 +440,6 @@ class PlaylistViewModel @Inject constructor(
             } catch (e: Exception) {
                 Timber.e(e)
                 null
-            }
-        }
-    }
-
-    suspend fun saveRemoteCoverImageToInternalStorage(
-        imageUrl: String?,
-        uniqueId: String,
-    ): String? {
-        val cleanUrl = imageUrl?.trim()?.takeIf { it.startsWith("http://") || it.startsWith("https://") }
-            ?: return null
-        return withContext(Dispatchers.IO) {
-            var connection: java.net.HttpURLConnection? = null
-            try {
-                connection = (java.net.URL(cleanUrl).openConnection() as java.net.HttpURLConnection).apply {
-                    connectTimeout = 10_000
-                    readTimeout = 12_000
-                    instanceFollowRedirects = true
-                }
-                if (connection.responseCode !in 200..299) return@withContext null
-                val originalBitmap = connection.inputStream.use { input ->
-                    android.graphics.BitmapFactory.decodeStream(input)
-                } ?: return@withContext null
-
-                val targetSize = 1024
-                val targetBitmap = Bitmap.createBitmap(targetSize, targetSize, Bitmap.Config.ARGB_8888)
-                val canvas = android.graphics.Canvas(targetBitmap)
-                val bitmapWidth = originalBitmap.width.toFloat()
-                val bitmapHeight = originalBitmap.height.toFloat()
-                val bitmapRatio = bitmapWidth / bitmapHeight
-                val (scaledWidth, scaledHeight) = if (bitmapRatio > 1f) {
-                    targetSize * bitmapRatio to targetSize.toFloat()
-                } else {
-                    targetSize.toFloat() to targetSize / bitmapRatio
-                }
-                val dx = (targetSize - scaledWidth) / 2f
-                val dy = (targetSize - scaledHeight) / 2f
-                val matrix = android.graphics.Matrix().apply {
-                    postScale(scaledWidth / bitmapWidth, scaledHeight / bitmapHeight)
-                    postTranslate(dx, dy)
-                }
-                canvas.drawBitmap(originalBitmap, matrix, null)
-
-                val file = File(context.filesDir, "playlist_cover_$uniqueId.jpg")
-                FileOutputStream(file).use { out ->
-                    targetBitmap.compress(Bitmap.CompressFormat.JPEG, 90, out)
-                }
-                if (originalBitmap != targetBitmap) originalBitmap.recycle()
-                targetBitmap.recycle()
-                file.absolutePath
-            } catch (e: Exception) {
-                Timber.w(e, "Failed to download Explore playlist cover from %s", cleanUrl)
-                null
-            } finally {
-                connection?.disconnect()
-            }
-        }
-    }
-
-    fun saveExplorePlaylist(
-        name: String,
-        artworkUrl: String?,
-        songsToSnapshot: List<Song>,
-        existingPlaylistIdToUpdate: String? = null,
-        mergeWithExisting: Boolean = false,
-        onSaved: (playlistId: String, title: String) -> Unit = { _, _ -> },
-    ) {
-        val trimmedName = name.trim().ifBlank { "Explore Playlist" }
-        val uniqueIds = songsToSnapshot.map { it.id }.distinct()
-        viewModelScope.launch {
-            if (songsToSnapshot.isNotEmpty()) {
-                musicRepository.saveStreamedSongSnapshots(songsToSnapshot)
-            }
-            val savedCoverPath = saveRemoteCoverImageToInternalStorage(
-                imageUrl = artworkUrl,
-                uniqueId = UUID.randomUUID().toString(),
-            )
-            if (existingPlaylistIdToUpdate != null) {
-                val existing = playlistPreferencesRepository.getPlaylistsOnce()
-                    .firstOrNull { it.id == existingPlaylistIdToUpdate && !it.isSmartPlaylist }
-                if (existing != null) {
-                    val resolvedIds = if (mergeWithExisting) {
-                        (existing.songIds + uniqueIds).distinct()
-                    } else {
-                        uniqueIds
-                    }
-                    val updated = existing.copy(
-                        name = trimmedName,
-                        songIds = resolvedIds,
-                        coverImageUri = savedCoverPath ?: existing.coverImageUri,
-                        lastModified = System.currentTimeMillis(),
-                    )
-                    playlistPreferencesRepository.updatePlaylist(updated)
-                    onSaved(updated.id, updated.name)
-                    return@launch
-                }
-            }
-            val created = playlistPreferencesRepository.createPlaylist(
-                name = trimmedName,
-                songIds = uniqueIds,
-                coverImageUri = savedCoverPath,
-                source = "EXPLORE",
-            )
-            _playlistCreationEvent.emit(true)
-            onSaved(created.id, created.name)
-        }
-    }
-
-    fun removeSongsFromPlaylist(playlistId: String, songIdsToRemove: List<String>) {
-        if (isFolderPlaylistId(playlistId) || songIdsToRemove.isEmpty()) return
-        viewModelScope.launch {
-            if (playlistPreferencesRepository.getPlaylistsOnce().any { it.id == playlistId && it.isSmartPlaylist }) {
-                return@launch
-            }
-            songIdsToRemove.forEach { songId ->
-                playlistPreferencesRepository.removeSongFromPlaylist(playlistId, songId)
-            }
-            if (_uiState.value.currentPlaylistDetails?.id == playlistId) {
-                loadPlaylistDetails(playlistId)
             }
         }
     }

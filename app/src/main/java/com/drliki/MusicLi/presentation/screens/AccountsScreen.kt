@@ -55,8 +55,6 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.Tune
-import android.text.format.Formatter
-import com.drliki.MusicLi.presentation.viewmodel.CanvasArtworkViewModel
 import com.drliki.MusicLi.data.preferences.PipAutoEnterMode
 import com.drliki.MusicLi.data.preferences.SyncedVideoRankingMode
 import androidx.compose.material3.AlertDialog
@@ -437,65 +435,6 @@ fun AccountsScreen(
                                 )
                             },
                             modifier = Modifier.settingHighlight("item_online_tag_search", highlightKey)
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        val canvasVm: CanvasArtworkViewModel = hiltViewModel()
-                        val canvasCacheSizeBytes by canvasVm.cacheSizeBytes.collectAsStateWithLifecycle()
-                        val accountsContext = LocalContext.current
-                        LaunchedEffect(Unit) { canvasVm.refreshCacheSize() }
-                        SwitchSettingItem(
-                            title = stringResource(R.string.setcat_animated_artwork_title),
-                            subtitle = stringResource(R.string.setcat_animated_artwork_subtitle),
-                            checked = settingsUiState.animatedArtworkEnabled,
-                            onCheckedChange = settingsViewModel::setAnimatedArtworkEnabled,
-                            leadingIcon = {
-                                Icon(
-                                    Icons.Rounded.MotionPhotosOn,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.secondary
-                                )
-                            },
-                            modifier = Modifier.settingHighlight("item_animated_artwork", highlightKey)
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        SwitchSettingItem(
-                            title = stringResource(R.string.setcat_animated_artwork_cellular_title),
-                            subtitle = stringResource(R.string.setcat_animated_artwork_cellular_subtitle),
-                            checked = settingsUiState.animatedArtworkCellularAllowed,
-                            onCheckedChange = settingsViewModel::setAnimatedArtworkCellularAllowed,
-                            leadingIcon = {
-                                Icon(
-                                    Icons.Rounded.MotionPhotosOn,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.secondary
-                                )
-                            },
-                            enabled = settingsUiState.animatedArtworkEnabled,
-                            modifier = Modifier.settingHighlight("item_animated_artwork_cellular", highlightKey)
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        SettingsItem(
-                            title = stringResource(R.string.setcat_animated_artwork_clear_cache_title),
-                            subtitle = stringResource(
-                                R.string.setcat_animated_artwork_clear_cache_subtitle,
-                                Formatter.formatShortFileSize(accountsContext, canvasCacheSizeBytes)
-                            ),
-                            leadingIcon = {
-                                Icon(
-                                    Icons.Rounded.DeleteSweep,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.secondary
-                                )
-                            },
-                            modifier = Modifier.settingHighlight("item_animated_artwork_cache", highlightKey),
-                            onClick = {
-                                canvasVm.clearCache()
-                                Toast.makeText(
-                                    accountsContext,
-                                    accountsContext.getString(R.string.setcat_animated_artwork_cache_cleared),
-                                    Toast.LENGTH_SHORT
-                                ).show()
-                            }
                         )
                         Spacer(modifier = Modifier.height(2.dp))
                         ThemeSelectorItem(

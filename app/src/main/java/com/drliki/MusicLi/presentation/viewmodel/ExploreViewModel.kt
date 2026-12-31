@@ -116,7 +116,6 @@ data class ExploreOptionsState(
     val downloadLyrics: Boolean = true,
     val downloadLanguageAsGenre: Boolean = true,
     val autoPlaySimilar: Boolean = true,
-    val promptSavePlaylist: Boolean = false,
     val apiBaseUrl: String = UserPreferencesRepository.DEFAULT_EXPLORE_API_BASE_URL,
     val allowMirrorFallback: Boolean = true,
 )
@@ -156,9 +155,8 @@ class ExploreViewModel @Inject constructor(
             userPreferencesRepository.exploreDownloadQualityFlow,
             userPreferencesRepository.exploreDownloadSafUriFlow,
             userPreferencesRepository.exploreAutoPlaySimilarFlow,
-            userPreferencesRepository.explorePromptSavePlaylistFlow,
-        ) { streamQ, dlQ, safUri, autoPlaySimilar, promptSave ->
-            listOf<Any?>(streamQ, dlQ, safUri, autoPlaySimilar, promptSave)
+        ) { streamQ, dlQ, safUri, autoPlaySimilar ->
+            listOf<Any?>(streamQ, dlQ, safUri, autoPlaySimilar)
         },
         combine(
             userPreferencesRepository.exploreDownloadSubfoldersFlow,
@@ -181,7 +179,6 @@ class ExploreViewModel @Inject constructor(
             downloadQualityKbps = first[1] as Int,
             downloadSafUri = first[2] as String?,
             autoPlaySimilar = first[3] as Boolean,
-            promptSavePlaylist = first[4] as Boolean,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), ExploreOptionsState())
 
@@ -730,12 +727,6 @@ class ExploreViewModel @Inject constructor(
     fun setAutoPlaySimilar(enabled: Boolean) {
         viewModelScope.launch {
             userPreferencesRepository.setExploreAutoPlaySimilar(enabled)
-        }
-    }
-
-    fun setPromptSavePlaylist(enabled: Boolean) {
-        viewModelScope.launch {
-            userPreferencesRepository.setExplorePromptSavePlaylist(enabled)
         }
     }
 

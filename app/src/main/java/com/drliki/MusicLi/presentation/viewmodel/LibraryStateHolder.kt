@@ -199,9 +199,61 @@ class LibraryStateHolder @Inject constructor(
         .flowOn(Dispatchers.IO)
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-    val favoriteSongCountFlow: kotlinx.coroutines.flow.Flow<Int> = effectiveStorageFilter
-        .flatMapLatest { filter -> musicRepository.getFavoriteSongCountFlow(filter) }
-        .flowOn(Dispatchers.IO)
+    val favoriteSongCountFlow: kotlinx.coroutines.flow.Flow<Int> = kotlinx.coroutines.flow.combine(
+        effectiveStorageFilter.flatMapLatest { filter -> musicRepository.getFavoriteSongCountFlow(filter) },
+        musicRepository.getStreamedFavoritesFlow(),
+    ) { dbCount, streamed ->
+        dbCount + streamed.size
+    }.flowOn(Dispatchers.IO)
+
+    val streamedFavoritesFlow: kotlinx.coroutines.flow.Flow<List<Song>> =
+        musicRepository.getStreamedFavoritesFlow()
+
+    val favoriteProviderFilter = kotlinx.coroutines.flow.MutableStateFlow(
+        com.drliki.MusicLi.data.model.FavoriteProviderFilter.ALL
+    )
+
+    fun setFavoriteProviderFilter(filter: com.drliki.MusicLi.data.model.FavoriteProviderFilter) {
+        favoriteProviderFilter.value = filter
+    }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    val filteredDbFavoritesFlow: kotlinx.coroutines.flow.Flow<List<Song>> =
+        kotlinx.coroutines.flow.combine(
+            effectiveStorageFilter,
+            favoriteProviderFilter,
+            _currentFavoriteSortOption,
+        ) { storage, provider, sort ->
+            Triple(storage, provider, sort)
+        }.flatMapLatest { (storage, provider, sort) ->
+            kotlinx.coroutines.flow.flow {
+                if (provider == com.drliki.MusicLi.data.model.FavoriteProviderFilter.JIOSAAVN ||
+                    provider == com.drliki.MusicLi.data.model.FavoriteProviderFilter.ALL
+                ) {
+                    emit(emptyList())
+                } else {
+                    val all = musicRepository.getFavoriteSongsOnce(storage)
+                    val filtered = all.filter { com.drliki.MusicLi.data.model.providerOfSong(it) == provider }
+                    val sorted = when (sort) {
+                        SortOption.LikedSongTitleAZ -> filtered.sortedBy { it.title.lowercase() }
+                        SortOption.LikedSongTitleZA -> filtered.sortedByDescending { it.title.lowercase() }
+                        SortOption.LikedSongArtist -> filtered.sortedBy { it.artist.lowercase() }
+                        SortOption.LikedSongAlbum -> filtered.sortedBy { it.album.lowercase() }
+                        else -> filtered
+                    }
+                    emit(sorted)
+                }
+            }
+        }.flowOn(Dispatchers.IO)
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    val availableDbFavoriteProvidersFlow: kotlinx.coroutines.flow.Flow<Set<com.drliki.MusicLi.data.model.FavoriteProviderFilter>> =
+        favoriteSongCountFlow.flatMapLatest {
+            kotlinx.coroutines.flow.flow {
+                val all = musicRepository.getFavoriteSongsOnce(com.drliki.MusicLi.data.model.StorageFilter.ALL)
+                emit(all.mapTo(mutableSetOf()) { com.drliki.MusicLi.data.model.providerOfSong(it) })
+            }
+        }.flowOn(Dispatchers.IO)
 
     // Genre already carries its colors and song count, so equal lists can be dropped here.
     val genres: kotlinx.coroutines.flow.Flow<ImmutableList<Genre>> =

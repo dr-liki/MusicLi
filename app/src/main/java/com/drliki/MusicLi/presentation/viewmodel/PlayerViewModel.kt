@@ -1889,15 +1889,37 @@ class PlayerViewModel @Inject constructor(
         }
     }
 
-    fun shuffleFavoriteSongs() {
-        Timber.tag("ShuffleDebug").d("shuffleFavoriteSongs called.")
+    fun shuffleFavoriteSongs(
+        providerFilter: com.drliki.MusicLi.data.model.FavoriteProviderFilter = com.drliki.MusicLi.data.model.FavoriteProviderFilter.ALL
+    ) {
+        Timber.tag("ShuffleDebug").d("shuffleFavoriteSongs called (filter=%s).", providerFilter)
 
         viewModelScope.launch {
-            val favSongs = musicRepository.getFavoriteSongsOnce(playerUiState.value.currentStorageFilter)
+            val dbFavs = if (providerFilter == com.drliki.MusicLi.data.model.FavoriteProviderFilter.JIOSAAVN) {
+                emptyList()
+            } else {
+                val allDb = musicRepository.getFavoriteSongsOnce(playerUiState.value.currentStorageFilter)
+                if (providerFilter == com.drliki.MusicLi.data.model.FavoriteProviderFilter.ALL) allDb
+                else allDb.filter { com.drliki.MusicLi.data.model.providerOfSong(it) == providerFilter }
+            }
+            val streamedFavs = if (
+                providerFilter == com.drliki.MusicLi.data.model.FavoriteProviderFilter.ALL ||
+                providerFilter == com.drliki.MusicLi.data.model.FavoriteProviderFilter.JIOSAAVN
+            ) {
+                musicRepository.getStreamedFavoritesOnce()
+            } else {
+                emptyList()
+            }
+            val favSongs = dbFavs + streamedFavs
             if (favSongs.isNotEmpty()) {
+                val queueTitle = if (providerFilter == com.drliki.MusicLi.data.model.FavoriteProviderFilter.ALL) {
+                    context.getString(R.string.queue_name_liked_songs_shuffled)
+                } else {
+                    "${providerFilter.label} Liked"
+                }
                 playSongsShuffled(
                     favSongs,
-                    context.getString(R.string.queue_name_liked_songs_shuffled),
+                    queueTitle,
                     startAtZero = true
                 )
             }
@@ -4486,13 +4508,23 @@ class PlayerViewModel @Inject constructor(
         viewModelScope.launch {
             val favoriteSongId = resolveFavoriteSongId(currentSong) ?: return@launch
             val currentlyFavorite = favoriteSongIds.value.contains(favoriteSongId)
-            setFavoriteStatusEverywhere(favoriteSongId, !currentlyFavorite)
+            if (favoriteSongId.startsWith(com.drliki.MusicLi.data.explore.SAAVN_SONG_ID_PREFIX)) {
+                musicRepository.setStreamedFavorite(currentSong, !currentlyFavorite)
+            } else {
+                setFavoriteStatusEverywhere(favoriteSongId, !currentlyFavorite)
+            }
         }
     }
 
     fun toggleFavoriteExploreSong(song: Song) {
-        listeningStatsTracker.recordStreamedSongSnapshot(song)
-        toggleFavoriteSpecificSong(song)
+        viewModelScope.launch {
+            val currentlyFavorite = favoriteSongIds.value.contains(song.id)
+            val target = !currentlyFavorite
+            if (target) {
+                listeningStatsTracker.recordStreamedSongSnapshot(song)
+            }
+            musicRepository.setStreamedFavorite(song, target)
+        }
     }
 
     fun toggleFavoriteSpecificSong(song: Song, removing: Boolean = false) {
@@ -4500,12 +4532,19 @@ class PlayerViewModel @Inject constructor(
             val favoriteSongId = resolveFavoriteSongId(song) ?: return@launch
             val currentlyFavorite = favoriteSongIds.value.contains(favoriteSongId)
             val targetFavoriteState = if (removing) false else !currentlyFavorite
-            setFavoriteStatusEverywhere(favoriteSongId, targetFavoriteState)
+            if (favoriteSongId.startsWith(com.drliki.MusicLi.data.explore.SAAVN_SONG_ID_PREFIX)) {
+                musicRepository.setStreamedFavorite(song, targetFavoriteState)
+            } else {
+                setFavoriteStatusEverywhere(favoriteSongId, targetFavoriteState)
+            }
         }
     }
 
     private suspend fun resolveFavoriteSongId(song: Song?): String? {
         song ?: return null
+        if (song.id.startsWith(com.drliki.MusicLi.data.explore.SAAVN_SONG_ID_PREFIX)) {
+            return song.id
+        }
         if (song.id.toLongOrNull() != null) {
             return song.id
         }

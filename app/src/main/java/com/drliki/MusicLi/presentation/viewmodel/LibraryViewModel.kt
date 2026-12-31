@@ -21,5 +21,17 @@ class LibraryViewModel @Inject constructor(
 
     val favoriteSongCountFlow = libraryStateHolder.favoriteSongCountFlow
 
+    val streamedFavoritesFlow = libraryStateHolder.streamedFavoritesFlow
+
+    val favoriteProviderFilter = libraryStateHolder.favoriteProviderFilter
+
+    val filteredDbFavoritesFlow = libraryStateHolder.filteredDbFavoritesFlow
+
+    val availableDbFavoriteProvidersFlow = libraryStateHolder.availableDbFavoriteProvidersFlow
+
+    fun setFavoriteProviderFilter(filter: com.drliki.MusicLi.data.model.FavoriteProviderFilter) {
+        libraryStateHolder.setFavoriteProviderFilter(filter)
+    }
+
     val isLoadingLibrary = libraryStateHolder.isLoadingLibrary
 }

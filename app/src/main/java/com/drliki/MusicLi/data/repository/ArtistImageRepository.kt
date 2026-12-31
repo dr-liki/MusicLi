@@ -186,7 +186,10 @@ class ArtistImageRepository @Inject constructor(
                 val response = withNetworkRetry("deezer_search:$artistName") {
                     deezerApiService.searchArtist(artistName, limit = 1)
                 }
-                val deezerArtist = response.data.firstOrNull()
+                response.error?.let { err ->
+                    throw java.io.IOException(err.message ?: "Deezer error ${err.code}")
+                }
+                val deezerArtist = response.data.orEmpty().firstOrNull()
 
                 if (deezerArtist != null) {
                     val imageUrl = (
@@ -438,7 +441,10 @@ class ArtistImageRepository @Inject constructor(
             val deezerDeferred = async {
                 runCatching {
                     val response = deezerApiService.searchArtist(query = cleanQuery, limit = 15)
-                    response.data.mapNotNull { artist ->
+                    response.error?.let { err ->
+                        throw java.io.IOException(err.message ?: "Deezer error ${err.code}")
+                    }
+                    response.data.orEmpty().mapNotNull { artist ->
                         val imageUrl = artist.pictureXl?.takeIf { it.isNotBlank() }
                             ?: artist.pictureBig?.takeIf { it.isNotBlank() }
                             ?: artist.pictureMedium?.takeIf { it.isNotBlank() }

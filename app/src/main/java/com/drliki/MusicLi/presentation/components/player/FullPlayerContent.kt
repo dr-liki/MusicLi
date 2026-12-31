@@ -145,9 +145,6 @@ import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.SmartDisplay
 import com.drliki.MusicLi.presentation.pip.LocalEnterPictureInPicture
 import com.drliki.MusicLi.presentation.pip.LocalIsInPictureInPictureMode
-import com.drliki.MusicLi.data.canvas.CanvasArtwork
-import com.drliki.MusicLi.presentation.canvas.CanvasArtworkOverlay
-import com.drliki.MusicLi.presentation.viewmodel.CanvasArtworkViewModel
 import com.drliki.MusicLi.presentation.video.SyncedVideoViewModel
 import com.drliki.MusicLi.presentation.video.SyncedCoverVideoPlayer
 import com.drliki.MusicLi.presentation.video.SyncedVideoDialog
@@ -174,7 +171,6 @@ import com.drliki.MusicLi.presentation.components.LyricsSheet
 import com.drliki.MusicLi.presentation.components.scoped.rememberSmoothProgress
 import com.drliki.MusicLi.presentation.components.subcomps.FetchLyricsDialog
 import com.drliki.MusicLi.presentation.viewmodel.LyricsSearchUiState
-import com.drliki.MusicLi.presentation.viewmodel.MixPlaybackViewModel
 import com.drliki.MusicLi.presentation.viewmodel.PlayerSheetState
 import com.drliki.MusicLi.presentation.viewmodel.PlayerViewModel
 import com.drliki.MusicLi.ui.theme.RoundedSans
@@ -308,10 +304,6 @@ fun FullPlayerContent(
     val playlistUiState by playlistViewModel.uiState.collectAsStateWithLifecycle()
     val bookmarksViewModel: AudioBookmarksViewModel = hiltViewModel()
     val syncedVideoViewModel: SyncedVideoViewModel = hiltViewModel()
-    val canvasArtworkViewModel: CanvasArtworkViewModel = hiltViewModel()
-    val animatedArtworkEnabled by canvasArtworkViewModel.animatedArtworkEnabled.collectAsStateWithLifecycle()
-    val canvasCellularAllowed by canvasArtworkViewModel.cellularAllowed.collectAsStateWithLifecycle()
-    val currentCanvasArtwork by canvasArtworkViewModel.currentCanvas.collectAsStateWithLifecycle()
     val exploreViewModel: ExploreViewModel = hiltViewModel()
     val exploreDownloads by exploreViewModel.downloads.collectAsStateWithLifecycle()
     val exploreDownloadedIds by exploreViewModel.downloadedSongIds.collectAsStateWithLifecycle()
@@ -359,29 +351,6 @@ fun FullPlayerContent(
             isVideoFullscreen ||
             (isLifecycleStarted && isInPip && isSyncedVideoActive)
         )
-    val shouldShowCanvasArtwork = animatedArtworkEnabled &&
-        !isSyncedVideoActive &&
-        !isInPip &&
-        isLifecycleStarted &&
-        isSheetVisibleForVideo
-
-    LaunchedEffect(
-        song.id,
-        song.title,
-        song.displayArtist,
-        song.album,
-        shouldShowCanvasArtwork,
-        canvasCellularAllowed,
-    ) {
-        canvasArtworkViewModel.resolveForTrack(
-            trackId = song.id,
-            title = song.title,
-            artist = song.displayArtist,
-            album = song.album,
-            enabled = shouldShowCanvasArtwork,
-            allowCellular = canvasCellularAllowed,
-        )
-    }
 
     LaunchedEffect(isVideoHostVisible) {
         syncedVideoViewModel.setHostVisibility(isVideoHostVisible)
@@ -875,11 +844,6 @@ fun FullPlayerContent(
                 forceFullWidthSquare = nowPlayingLayout == NowPlayingLayout.STUDIO_DOCK &&
                     !isPortraitFullBleedVideo &&
                     !useTwoPaneLayout,
-                canvasArtwork = if (shouldShowCanvasArtwork && nowPlayingLayout != NowPlayingLayout.EXPRESSIVE) {
-                    currentCanvasArtwork
-                } else {
-                    null
-                },
                 requestedScrollIndex = pendingCarouselIndex,
                 onSongSelected = onAlbumSongSelected,
                 onAlbumClick = { albumSong ->
@@ -1460,8 +1424,6 @@ fun FullPlayerContent(
                     syncedVideoEnabled = syncedVideoEnabled,
                     isSyncedVideoActive = isSyncedVideoActive,
                     videoAspectRatio = videoAspectRatio,
-                    canvasArtwork = currentCanvasArtwork,
-                    showCanvasArtwork = shouldShowCanvasArtwork,
                     isBuffering = stablePlayerState.isBuffering,
                     isPlayingProvider = isPlayingProvider,
                     isFavoriteProvider = isFavoriteProvider,
@@ -1668,7 +1630,6 @@ private fun FullPlayerAlbumCoverSection(
     albumArtQuality: AlbumArtQuality,
     fitCarouselToHeight: Boolean,
     forceFullWidthSquare: Boolean = false,
-    canvasArtwork: CanvasArtwork? = null,
     requestedScrollIndex: Int?,
     onSongSelected: (Song, Int) -> Unit,
     onAlbumClick: (Song) -> Unit,
@@ -1742,46 +1703,27 @@ private fun FullPlayerAlbumCoverSection(
                 }
             }
         ) {
-            Box(contentAlignment = Alignment.Center) {
-                AlbumCarouselSection(
-                    currentSong = song,
-                    queue = currentPlaybackQueue,
-                    expansionFraction = 1f,
-                    currentMediaItemIndex = currentMediaItemIndex,
-                    requestedScrollIndex = requestedScrollIndex,
-                    onSongSelected = { newSong, index ->
-                        if (newSong.id != song.id || index != currentMediaItemIndex) {
-                            onSongSelected(newSong, index)
-                        }
+            AlbumCarouselSection(
+                currentSong = song,
+                queue = currentPlaybackQueue,
+                expansionFraction = 1f,
+                currentMediaItemIndex = currentMediaItemIndex,
+                requestedScrollIndex = requestedScrollIndex,
+                onSongSelected = { newSong, index ->
+                    if (newSong.id != song.id || index != currentMediaItemIndex) {
+                        onSongSelected(newSong, index)
+                    }
+                },
+                onAlbumClick = onAlbumClick,
+                carouselStyle = effectiveCarouselStyle,
+                modifier = Modifier
+                    .height(carouselHeight)
+                    .graphicsLayer {
+                        scaleX = albumArtScale
+                        scaleY = albumArtScale
                     },
-                    onAlbumClick = onAlbumClick,
-                    carouselStyle = effectiveCarouselStyle,
-                    modifier = Modifier
-                        .height(carouselHeight)
-                        .graphicsLayer {
-                            scaleX = albumArtScale
-                            scaleY = albumArtScale
-                        },
-                    albumArtQuality = albumArtQuality
-                )
-                if (canvasArtwork != null && !isSheetDragGestureActive && currentSheetState == PlayerSheetState.EXPANDED) {
-                    val artSide = minOf(carouselHeight, carouselWidth)
-                    val cornerRadius = if (effectiveCarouselStyle == CarouselStyle.NO_PEEK) 24.dp else 18.dp
-                    CanvasArtworkOverlay(
-                        canvas = canvasArtwork,
-                        isPlaying = isPlayingProvider(),
-                        preferTall = false,
-                        modifier = Modifier
-                            .size(artSide)
-                            .graphicsLayer {
-                                scaleX = albumArtScale
-                                scaleY = albumArtScale
-                                shape = RoundedCornerShape(cornerRadius)
-                                clip = true
-                            },
-                    )
-                }
-            }
+                albumArtQuality = albumArtQuality
+            )
         }
     }
 }
@@ -2626,21 +2568,12 @@ private fun PlayerProgressBarSection(
             displayAudioMetaLabel = null
         }
     }
-    // In a mix playlist the part of the song used for mixing isn't part of the bar: the bar is
-    // the song up to the mix point, and the next song's cover and bar take over from there.
-    val mixPlaybackViewModel: MixPlaybackViewModel = hiltViewModel()
-    val scheduledMixes by mixPlaybackViewModel.mixes.collectAsStateWithLifecycle()
-    val mixStartMs = scheduledMixes
-        .firstOrNull { it.songId == songId }
-        ?.takeIf { it.outPointMs in 1 until displayDurationValue }
-        ?.outPointMs
-    val barDurationValue = mixStartMs ?: displayDurationValue
-    val durationForCalc = barDurationValue.coerceAtLeast(1L)
+    val durationForCalc = displayDurationValue.coerceAtLeast(1L)
 
     val (smoothProgressState, _) = rememberSmoothProgress(
         isPlayingProvider = isPlayingProvider,
         currentPositionProvider = currentPositionProvider,
-        totalDuration = barDurationValue,
+        totalDuration = displayDurationValue,
         sampleWhilePlayingMs = if (shouldRunRealtimeUpdates && isExpanded) 180L else 500L,
         sampleWhilePausedMs = 800L,
         isVisible = shouldSampleProgress
@@ -2684,10 +2617,10 @@ private fun PlayerProgressBarSection(
         }
     }
 
-    val effectivePositionState = remember(durationForCalc, animatedProgressState, isVisible, barDurationValue) {
+    val effectivePositionState = remember(durationForCalc, animatedProgressState, isVisible, displayDurationValue) {
         derivedStateOf {
              val progress = animatedProgressState.value
-             (progress * durationForCalc).roundToLong().coerceIn(0L, barDurationValue)
+             (progress * durationForCalc).roundToLong().coerceIn(0L, displayDurationValue)
         }
     }
 
@@ -2755,7 +2688,7 @@ private fun PlayerProgressBarSection(
             val fallbackMetaLabel = LocalFallbackAudioMetaLabel.current
             EfficientTimeLabels(
                 positionState = effectivePositionState,
-                duration = barDurationValue,
+                duration = displayDurationValue,
                 isVisible = isVisible,
                 textColor = timeTextColor,
                 audioMetaLabel = displayAudioMetaLabel ?: fallbackMetaLabel,

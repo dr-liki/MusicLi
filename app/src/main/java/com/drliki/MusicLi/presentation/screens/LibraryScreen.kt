@@ -1265,7 +1265,9 @@ fun LibraryScreen(
                                     onMainActionClick = {
                                         when (visibleCurrentTabId) {
                                             LibraryTabId.PLAYLISTS -> showPlaylistCreationTypeDialog = true
-                                            LibraryTabId.LIKED -> playerViewModel.shuffleFavoriteSongs()
+                                            LibraryTabId.LIKED -> playerViewModel.shuffleFavoriteSongs(
+                                                libraryViewModel.favoriteProviderFilter.value
+                                            )
                                             LibraryTabId.ALBUMS -> playerViewModel.playRandomAlbum()
                                             LibraryTabId.ARTISTS -> playerViewModel.shuffleRandomArtist()
                                             LibraryTabId.GENRES -> playerViewModel.shuffleRandomGenre()
@@ -1760,8 +1762,17 @@ fun LibraryScreen(
 
                                     LibraryTabId.LIKED -> {
                                         val favoritePagingItems = libraryViewModel.favoritesPagingFlow.collectAsLazyPagingItems()
+                                        val streamedFavorites by libraryViewModel.streamedFavoritesFlow.collectAsStateWithLifecycle(initialValue = emptyList())
+                                        val favoriteProviderFilter by libraryViewModel.favoriteProviderFilter.collectAsStateWithLifecycle()
+                                        val filteredDbFavorites by libraryViewModel.filteredDbFavoritesFlow.collectAsStateWithLifecycle(initialValue = emptyList())
+                                        val availableDbProviders by libraryViewModel.availableDbFavoriteProvidersFlow.collectAsStateWithLifecycle(initialValue = emptySet())
                                         LibraryFavoritesTab(
                                             favoriteSongs = favoritePagingItems,
+                                            streamedFavorites = streamedFavorites,
+                                            selectedProviderFilter = favoriteProviderFilter,
+                                            filteredDbFavorites = filteredDbFavorites,
+                                            availableDbProviders = availableDbProviders,
+                                            onProviderFilterSelected = libraryViewModel::setFavoriteProviderFilter,
                                             playerViewModel = playerViewModel,
                                             bottomBarHeight = bottomBarHeightDp,
                                             onMoreOptionsClick = stableOnMoreOptionsClick,

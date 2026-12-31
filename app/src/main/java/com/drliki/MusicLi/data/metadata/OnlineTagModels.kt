@@ -8,7 +8,6 @@ import kotlin.math.abs
 enum class OnlineTagProvider(val displayName: String) {
     ITUNES("iTunes"),
     JIOSAAVN("JioSaavn"),
-    MUSICBRAINZ("MusicBrainz"),
     DEEZER("Deezer"),
 }
 

@@ -2,12 +2,19 @@ package com.drliki.MusicLi.data.network.deezer
 
 import com.google.gson.annotations.SerializedName
 
+data class DeezerError(
+    @SerializedName("type") val type: String? = null,
+    @SerializedName("message") val message: String? = null,
+    @SerializedName("code") val code: Int = 0,
+)
+
 /**
  * Response from Deezer artist search API.
  */
 data class DeezerSearchResponse(
-    @SerializedName("data") val data: List<DeezerArtist> = emptyList(),
-    @SerializedName("total") val total: Int = 0
+    @SerializedName("data") val data: List<DeezerArtist>? = null,
+    @SerializedName("total") val total: Int = 0,
+    @SerializedName("error") val error: DeezerError? = null,
 )
 
 /**
@@ -27,11 +34,24 @@ data class DeezerArtist(
 )
 
 /**
- * Response from Deezer track search API (`GET /search`).
+ * Response from Deezer track search API (`GET /search`) and playlist tracks (`GET /playlist/{id}/tracks`).
  */
 data class DeezerTrackSearchResponse(
-    @SerializedName("data") val data: List<DeezerTrack> = emptyList(),
-    @SerializedName("total") val total: Int = 0
+    @SerializedName("data") val data: List<DeezerTrack>? = null,
+    @SerializedName("total") val total: Int = 0,
+    @SerializedName("error") val error: DeezerError? = null,
+)
+
+data class DeezerPlaylistSearchResponse(
+    @SerializedName("data") val data: List<DeezerPlaylist>? = null,
+    @SerializedName("total") val total: Int = 0,
+    @SerializedName("error") val error: DeezerError? = null,
+)
+
+data class DeezerPlaylist(
+    @SerializedName("id") val id: Long,
+    @SerializedName("title") val title: String = "",
+    @SerializedName("nb_tracks") val trackCount: Int = 0,
 )
 
 data class DeezerTrack(
