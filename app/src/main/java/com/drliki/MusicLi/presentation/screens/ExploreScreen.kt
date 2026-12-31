@@ -976,31 +976,6 @@ fun ExploreScreen(
                         }
                     }
 
-                    // 4-C: Mornye-style colored Moods & Vibes grid
-                    if (feed.moods.isNotEmpty()) {
-                        item(key = "explore_moods_header") {
-                            ExploreShelfHeader(
-                                title = stringResource(R.string.explore_moods_title),
-                                subtitle = stringResource(R.string.explore_moods_subtitle),
-                            )
-                        }
-                        item(key = "explore_moods_grid") {
-                            ExploreMoodsGrid(
-                                moods = feed.moods,
-                                onMoodClick = { mood ->
-                                    exploreViewModel.openSeeAll(
-                                        ExploreSeeAllState(
-                                            title = mood.title,
-                                            subtitle = mood.subtitle,
-                                            kind = ExploreSeeAllKind.MOOD,
-                                            paginationQuery = mood.query,
-                                        )
-                                    )
-                                },
-                            )
-                        }
-                    }
-
                     // 4-B: Dynamic JioSaavn launch modules (deduplicated against core shelves)
                     feed.dynamicShelves.forEach { shelf ->
                         item(key = "dyn_hdr_${shelf.id}") {
@@ -1090,6 +1065,31 @@ fun ExploreScreen(
                                     onItemClick = { idx -> shelf.artists.getOrNull(idx)?.let(exploreViewModel::openArtist) },
                                 )
                             }
+                        }
+                    }
+
+                    // 4-C: Mornye-style colored Moods & Vibes grid (bottom of Explore feed)
+                    if (feed.moods.isNotEmpty()) {
+                        item(key = "explore_moods_header") {
+                            ExploreShelfHeader(
+                                title = stringResource(R.string.explore_moods_title),
+                                subtitle = stringResource(R.string.explore_moods_subtitle),
+                            )
+                        }
+                        item(key = "explore_moods_grid") {
+                            ExploreMoodsGrid(
+                                moods = feed.moods,
+                                onMoodClick = { mood ->
+                                    exploreViewModel.openSeeAll(
+                                        ExploreSeeAllState(
+                                            title = mood.title,
+                                            subtitle = mood.subtitle,
+                                            kind = ExploreSeeAllKind.MOOD,
+                                            paginationQuery = mood.query,
+                                        )
+                                    )
+                                },
+                            )
                         }
                     }
 
