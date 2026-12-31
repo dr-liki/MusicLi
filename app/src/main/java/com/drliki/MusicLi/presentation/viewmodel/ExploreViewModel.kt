@@ -30,6 +30,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -118,6 +119,7 @@ data class ExploreOptionsState(
     val autoPlaySimilar: Boolean = true,
     val apiBaseUrl: String = UserPreferencesRepository.DEFAULT_EXPLORE_API_BASE_URL,
     val allowMirrorFallback: Boolean = true,
+    val defaultAllLanguages: List<String> = com.drliki.MusicLi.data.explore.DEFAULT_EXPLORE_ALL_LANGUAGES,
 )
 
 data class ExploreConnectionTestUiState(
@@ -155,8 +157,9 @@ class ExploreViewModel @Inject constructor(
             userPreferencesRepository.exploreDownloadQualityFlow,
             userPreferencesRepository.exploreDownloadSafUriFlow,
             userPreferencesRepository.exploreAutoPlaySimilarFlow,
-        ) { streamQ, dlQ, safUri, autoPlaySimilar ->
-            listOf<Any?>(streamQ, dlQ, safUri, autoPlaySimilar)
+            userPreferencesRepository.exploreDefaultAllLanguagesFlow,
+        ) { streamQ, dlQ, safUri, autoPlaySimilar, defaultAllLangs ->
+            listOf<Any?>(streamQ, dlQ, safUri, autoPlaySimilar, defaultAllLangs)
         },
         combine(
             userPreferencesRepository.exploreDownloadSubfoldersFlow,
@@ -174,11 +177,16 @@ class ExploreViewModel @Inject constructor(
             )
         },
     ) { first, second ->
+        @Suppress("UNCHECKED_CAST")
+        val defaultLangs = (first[4] as? List<String>)
+            ?.takeIf { it.isNotEmpty() }
+            ?: com.drliki.MusicLi.data.explore.DEFAULT_EXPLORE_ALL_LANGUAGES
         second.copy(
             streamQualityKbps = first[0] as Int,
             downloadQualityKbps = first[1] as Int,
             downloadSafUri = first[2] as String?,
             autoPlaySimilar = first[3] as Boolean,
+            defaultAllLanguages = defaultLangs,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), ExploreOptionsState())
 
@@ -305,8 +313,29 @@ class ExploreViewModel @Inject constructor(
             loadFeed(languages = savedLangs)
         }
         viewModelScope.launch {
+            userPreferencesRepository.exploreDefaultAllLanguagesFlow
+                .drop(1)
+                .collect {
+                    if (_uiState.value.selectedLanguages.isEmpty()) {
+                        loadFeed(languages = emptyList(), forceRefresh = true)
+                    }
+                }
+        }
+        viewModelScope.launch {
             userPreferencesRepository.exploreRecentSearchesFlow.collect { history ->
                 _uiState.update { it.copy(recentSearches = history) }
+            }
+        }
+    }
+
+    fun setDefaultAllLanguages(languages: List<String>) {
+        val clean = languages.map { it.trim().lowercase() }.filter { it.isNotBlank() && it != "all" }.distinct()
+        if (clean.isEmpty()) return
+        viewModelScope.launch {
+            userPreferencesRepository.setExploreDefaultAllLanguages(clean)
+            exploreRepository.clearAllCaches()
+            if (_uiState.value.selectedLanguages.isEmpty()) {
+                loadFeed(languages = emptyList(), forceRefresh = true)
             }
         }
     }

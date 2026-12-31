@@ -54,10 +54,12 @@ class ExploreRepository @Inject constructor(
         runCatching {
             val cleanLangs = languages.map { it.trim().lowercase() }.filter { it.isNotBlank() && it != "all" }.distinct()
             val isAllLanguages = cleanLangs.isEmpty()
-            val effectiveLangs = if (isAllLanguages) DEFAULT_EXPLORE_ALL_LANGUAGES else cleanLangs
+            val defaultAllLangs = userPreferencesRepository.exploreDefaultAllLanguagesFlow.first()
+                .ifEmpty { DEFAULT_EXPLORE_ALL_LANGUAGES }
+            val effectiveLangs = if (isAllLanguages) defaultAllLangs else cleanLangs
             val primaryLang = effectiveLangs.first()
             val launchLangCookie = effectiveLangs.joinToString(",")
-            val langKey = if (isAllLanguages) "all" else cleanLangs.sorted().joinToString(",")
+            val langKey = if (isAllLanguages) "all:$launchLangCookie" else cleanLangs.sorted().joinToString(",")
 
             if (!forceRefresh) {
                 feedCache[langKey]?.let { return@runCatching it }
@@ -402,7 +404,13 @@ class ExploreRepository @Inject constructor(
         val trimmed = query.trim()
         if (trimmed.isBlank()) return@runCatching ExploreSearchResults()
         val cleanLangs = languages.map { it.trim().lowercase() }.filter { it.isNotBlank() && it != "all" }.distinct()
-        val langCookie = if (cleanLangs.isEmpty()) EXPLORE_ALL_LANGUAGES_COOKIE else cleanLangs.joinToString(",")
+        val langCookie = if (cleanLangs.isEmpty()) {
+            userPreferencesRepository.exploreDefaultAllLanguagesFlow.first()
+                .ifEmpty { DEFAULT_EXPLORE_ALL_LANGUAGES }
+                .joinToString(",")
+        } else {
+            cleanLangs.joinToString(",")
+        }
 
         coroutineScope {
             val songsDeferred = async { runCatching { api.searchSongs(url, trimmed, page, 30, languageCookie = langCookie) } }
@@ -439,23 +447,31 @@ class ExploreRepository @Inject constructor(
         }
     }
 
+    private suspend fun defaultCookieFor(languages: List<String>): String {
+        val clean = languages.map { it.trim().lowercase() }.filter { it.isNotBlank() && it != "all" }.distinct()
+        return if (clean.isNotEmpty()) clean.joinToString(",")
+        else userPreferencesRepository.exploreDefaultAllLanguagesFlow.first()
+            .ifEmpty { DEFAULT_EXPLORE_ALL_LANGUAGES }
+            .joinToString(",")
+    }
+
     suspend fun loadMoreShelfSongs(query: String, languages: List<String>, page: Int): Result<List<ExploreSong>> = runCatching {
-        val cookie = languages.filter { it.isNotBlank() && it != "all" }.joinToString(",").ifBlank { EXPLORE_ALL_LANGUAGES_COOKIE }
+        val cookie = defaultCookieFor(languages)
         api.searchSongs(baseUrl(), query, page, 24, languageCookie = cookie).data?.results.orEmpty().mapNotNull { it.toExploreSong() }
     }
 
     suspend fun loadMoreShelfAlbums(query: String, languages: List<String>, page: Int): Result<List<ExploreAlbum>> = runCatching {
-        val cookie = languages.filter { it.isNotBlank() && it != "all" }.joinToString(",").ifBlank { EXPLORE_ALL_LANGUAGES_COOKIE }
+        val cookie = defaultCookieFor(languages)
         api.searchAlbums(baseUrl(), query, page, 18, languageCookie = cookie).data?.results.orEmpty().mapNotNull { it.toExploreAlbum() }
     }
 
     suspend fun loadMoreShelfPlaylists(query: String, languages: List<String>, page: Int): Result<List<ExplorePlaylist>> = runCatching {
-        val cookie = languages.filter { it.isNotBlank() && it != "all" }.joinToString(",").ifBlank { EXPLORE_ALL_LANGUAGES_COOKIE }
+        val cookie = defaultCookieFor(languages)
         api.searchPlaylists(baseUrl(), query, page, 18, languageCookie = cookie).data?.results.orEmpty().mapNotNull { it.toExplorePlaylist() }
     }
 
     suspend fun loadMoreShelfArtists(query: String, languages: List<String>, page: Int): Result<List<ExploreArtist>> = runCatching {
-        val cookie = languages.filter { it.isNotBlank() && it != "all" }.joinToString(",").ifBlank { EXPLORE_ALL_LANGUAGES_COOKIE }
+        val cookie = defaultCookieFor(languages)
         api.searchArtists(baseUrl(), query, page, 15, languageCookie = cookie).data?.results.orEmpty().mapNotNull { it.toExploreArtist() }
     }
 

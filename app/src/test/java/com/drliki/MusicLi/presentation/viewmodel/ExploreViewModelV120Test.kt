@@ -31,6 +31,7 @@ class ExploreViewModelV120Test {
     ): ExploreViewModel {
         every { userPreferencesRepository.exploreRecentSearchesFlow } returns recentSearchesFlow
         every { userPreferencesRepository.exploreSelectedLanguagesFlow } returns flowOf(emptyList())
+        every { userPreferencesRepository.exploreDefaultAllLanguagesFlow } returns flowOf(com.drliki.MusicLi.data.explore.DEFAULT_EXPLORE_ALL_LANGUAGES)
         every { userPreferencesRepository.exploreDownloadQualityFlow } returns flowOf(320)
         every { userPreferencesRepository.exploreStreamQualityFlow } returns flowOf(320)
         every { userPreferencesRepository.exploreDownloadSafUriFlow } returns flowOf(null)

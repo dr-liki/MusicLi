@@ -20,7 +20,6 @@ class SongInfoBottomSheetViewModelTest {
         musicBrainzRepository = mockk(relaxed = true),
         exploreTrackDownloader = downloader,
         exploreRepository = exploreRepository,
-        mixPreferences = mockk(relaxed = true),
         appContext = mockk(relaxed = true),
     )
 

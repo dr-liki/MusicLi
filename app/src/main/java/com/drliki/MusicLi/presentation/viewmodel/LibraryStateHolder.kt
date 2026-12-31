@@ -191,16 +191,14 @@ class LibraryStateHolder @Inject constructor(
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     val favoritesPagingFlow: kotlinx.coroutines.flow.Flow<androidx.paging.PagingData<Song>> =
-        kotlinx.coroutines.flow.combine(_currentFavoriteSortOption, effectiveStorageFilter) { sort, filter ->
-            sort to filter
-        }.flatMapLatest { (sortOption, storageFilter) ->
-            musicRepository.getPaginatedFavoriteSongs(sortOption, storageFilter)
+        _currentFavoriteSortOption.flatMapLatest { sortOption ->
+            musicRepository.getPaginatedFavoriteSongs(sortOption, com.drliki.MusicLi.data.model.StorageFilter.ALL)
         }
         .flowOn(Dispatchers.IO)
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     val favoriteSongCountFlow: kotlinx.coroutines.flow.Flow<Int> = kotlinx.coroutines.flow.combine(
-        effectiveStorageFilter.flatMapLatest { filter -> musicRepository.getFavoriteSongCountFlow(filter) },
+        musicRepository.getFavoriteSongCountFlow(com.drliki.MusicLi.data.model.StorageFilter.ALL),
         musicRepository.getStreamedFavoritesFlow(),
     ) { dbCount, streamed ->
         dbCount + streamed.size
@@ -209,31 +207,34 @@ class LibraryStateHolder @Inject constructor(
     val streamedFavoritesFlow: kotlinx.coroutines.flow.Flow<List<Song>> =
         musicRepository.getStreamedFavoritesFlow()
 
-    val favoriteProviderFilter = kotlinx.coroutines.flow.MutableStateFlow(
-        com.drliki.MusicLi.data.model.FavoriteProviderFilter.ALL
+    val likedSourceFilter = kotlinx.coroutines.flow.MutableStateFlow(
+        com.drliki.MusicLi.data.model.LikedSourceFilter.ALL
     )
 
-    fun setFavoriteProviderFilter(filter: com.drliki.MusicLi.data.model.FavoriteProviderFilter) {
-        favoriteProviderFilter.value = filter
+    fun cycleLikedSourceFilter() {
+        likedSourceFilter.value = likedSourceFilter.value.next()
     }
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     val filteredDbFavoritesFlow: kotlinx.coroutines.flow.Flow<List<Song>> =
         kotlinx.coroutines.flow.combine(
-            effectiveStorageFilter,
-            favoriteProviderFilter,
+            likedSourceFilter,
             _currentFavoriteSortOption,
-        ) { storage, provider, sort ->
-            Triple(storage, provider, sort)
-        }.flatMapLatest { (storage, provider, sort) ->
+        ) { filter, sort ->
+            filter to sort
+        }.flatMapLatest { (filter, sort) ->
             kotlinx.coroutines.flow.flow {
-                if (provider == com.drliki.MusicLi.data.model.FavoriteProviderFilter.JIOSAAVN ||
-                    provider == com.drliki.MusicLi.data.model.FavoriteProviderFilter.ALL
+                if (filter == com.drliki.MusicLi.data.model.LikedSourceFilter.JIOSAAVN ||
+                    filter == com.drliki.MusicLi.data.model.LikedSourceFilter.ALL
                 ) {
                     emit(emptyList())
                 } else {
-                    val all = musicRepository.getFavoriteSongsOnce(storage)
-                    val filtered = all.filter { com.drliki.MusicLi.data.model.providerOfSong(it) == provider }
+                    val storage = when (filter) {
+                        com.drliki.MusicLi.data.model.LikedSourceFilter.OFFLINE -> com.drliki.MusicLi.data.model.StorageFilter.OFFLINE
+                        com.drliki.MusicLi.data.model.LikedSourceFilter.ONLINE -> com.drliki.MusicLi.data.model.StorageFilter.ONLINE
+                        else -> com.drliki.MusicLi.data.model.StorageFilter.ALL
+                    }
+                    val filtered = musicRepository.getFavoriteSongsOnce(storage)
                     val sorted = when (sort) {
                         SortOption.LikedSongTitleAZ -> filtered.sortedBy { it.title.lowercase() }
                         SortOption.LikedSongTitleZA -> filtered.sortedByDescending { it.title.lowercase() }
@@ -243,15 +244,6 @@ class LibraryStateHolder @Inject constructor(
                     }
                     emit(sorted)
                 }
-            }
-        }.flowOn(Dispatchers.IO)
-
-    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-    val availableDbFavoriteProvidersFlow: kotlinx.coroutines.flow.Flow<Set<com.drliki.MusicLi.data.model.FavoriteProviderFilter>> =
-        favoriteSongCountFlow.flatMapLatest {
-            kotlinx.coroutines.flow.flow {
-                val all = musicRepository.getFavoriteSongsOnce(com.drliki.MusicLi.data.model.StorageFilter.ALL)
-                emit(all.mapTo(mutableSetOf()) { com.drliki.MusicLi.data.model.providerOfSong(it) })
             }
         }.flowOn(Dispatchers.IO)
 

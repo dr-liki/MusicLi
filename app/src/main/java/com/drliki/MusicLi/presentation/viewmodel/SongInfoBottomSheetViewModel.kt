@@ -30,7 +30,6 @@ import com.drliki.MusicLi.data.musicbrainz.MusicBrainzMatch
 import com.drliki.MusicLi.data.musicbrainz.MusicBrainzRepository
 import com.drliki.MusicLi.data.offline.CloudOfflineRepository
 import com.drliki.MusicLi.data.offline.OfflineDownload
-import com.drliki.MusicLi.data.preferences.MixPreferences
 import com.drliki.MusicLi.utils.AudioMeta
 import com.drliki.MusicLi.utils.AudioMetaUtils
 import com.drliki.MusicLi.utils.splitStreamingArtistNames
@@ -60,7 +59,6 @@ class SongInfoBottomSheetViewModel @Inject constructor(
     private val musicBrainzRepository: MusicBrainzRepository,
     private val exploreTrackDownloader: ExploreTrackDownloader,
     private val exploreRepository: ExploreRepository,
-    private val mixPreferences: MixPreferences,
     @ApplicationContext private val appContext: Context,
 ) : ViewModel() {
 
@@ -97,14 +95,6 @@ class SongInfoBottomSheetViewModel @Inject constructor(
     private val _isExploreDownloaded = MutableStateFlow(false)
     private val _resolvedExploreSong = MutableStateFlow<ExploreSong?>(null)
     private val _musicBrainzState = MutableStateFlow<MusicBrainzUiState>(MusicBrainzUiState.Idle)
-    val excludedSongIds: StateFlow<Set<String>> = mixPreferences.excludedSongIdsFlow
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
-
-    fun toggleSongMixExclusion(song: Song) {
-        viewModelScope.launch {
-            mixPreferences.toggleSongExcludedFromMix(song.id)
-        }
-    }
     private var offlineObservationJob: Job? = null
     private var exploreObservationJob: Job? = null
     private var exploreResolveJob: Job? = null

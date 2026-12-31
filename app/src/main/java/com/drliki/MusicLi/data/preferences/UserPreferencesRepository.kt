@@ -370,6 +370,7 @@ constructor(
         val EXPLORE_DOWNLOAD_SAF_URI = stringPreferencesKey("explore_download_saf_uri")
         val EXPLORE_RECENT_SEARCHES = stringPreferencesKey("explore_recent_searches")
         val EXPLORE_SELECTED_LANGUAGES = stringPreferencesKey("explore_selected_languages")
+        val EXPLORE_DEFAULT_ALL_LANGUAGES = stringPreferencesKey("explore_default_all_languages")
         val CHROMECAST_ENABLED = booleanPreferencesKey("chromecast_enabled")
         val ANDROID_AUTO_ENABLED = booleanPreferencesKey("android_auto_enabled")
         val ANDROID_AUTO_OFFLINE_ONLY = booleanPreferencesKey("android_auto_offline_only")
@@ -1444,6 +1445,31 @@ constructor(
                 preferences.remove(PreferencesKeys.EXPLORE_SELECTED_LANGUAGES)
             } else {
                 preferences[PreferencesKeys.EXPLORE_SELECTED_LANGUAGES] = clean.joinToString(",")
+            }
+        }
+    }
+
+    val exploreDefaultAllLanguagesFlow: Flow<List<String>> = dataStore.data.map { preferences ->
+        val raw = preferences[PreferencesKeys.EXPLORE_DEFAULT_ALL_LANGUAGES]
+        val parsed = raw
+            ?.split(",")
+            ?.map { it.trim().lowercase() }
+            ?.filter { it.isNotBlank() && it != "all" }
+            ?.distinct()
+            .orEmpty()
+        parsed.ifEmpty { com.drliki.MusicLi.data.explore.DEFAULT_EXPLORE_ALL_LANGUAGES }
+    }.distinctUntilChanged()
+
+    suspend fun setExploreDefaultAllLanguages(languages: List<String>) {
+        val clean = languages
+            .map { it.trim().lowercase() }
+            .filter { it.isNotBlank() && it != "all" }
+            .distinct()
+        dataStore.edit { preferences ->
+            if (clean.isEmpty() || clean == com.drliki.MusicLi.data.explore.DEFAULT_EXPLORE_ALL_LANGUAGES) {
+                preferences.remove(PreferencesKeys.EXPLORE_DEFAULT_ALL_LANGUAGES)
+            } else {
+                preferences[PreferencesKeys.EXPLORE_DEFAULT_ALL_LANGUAGES] = clean.joinToString(",")
             }
         }
     }

@@ -35,12 +35,15 @@ import androidx.compose.material.icons.rounded.Error
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.HighQuality
 import androidx.compose.material.icons.rounded.HourglassTop
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import com.drliki.MusicLi.presentation.components.MusicLiDialog
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -466,6 +469,38 @@ fun ExploreDownloadsScreen(
                         },
                 )
 
+                var showDefaultAllLangsDialog by remember { mutableStateOf(false) }
+                val defaultLangSummary = remember(optionsState.defaultAllLanguages) {
+                    optionsState.defaultAllLanguages.joinToString(", ") {
+                        it.replaceFirstChar { ch -> ch.uppercase() }
+                    }
+                }
+                ListItem(
+                    headlineContent = { Text("Default \"All\" feed languages") },
+                    supportingContent = {
+                        Text(
+                            defaultLangSummary,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    },
+                    leadingContent = { Icon(Icons.Rounded.Public, null) },
+                    modifier = Modifier
+                        .settingHighlight("item_explore_default_all_languages", highlightKey)
+                        .clip(RoundedCornerShape(14.dp))
+                        .clickable { showDefaultAllLangsDialog = true },
+                )
+                if (showDefaultAllLangsDialog) {
+                    DefaultExploreLanguagesDialog(
+                        currentOrder = optionsState.defaultAllLanguages,
+                        onDismiss = { showDefaultAllLangsDialog = false },
+                        onSave = { updatedOrder ->
+                            viewModel.setDefaultAllLanguages(updatedOrder)
+                            showDefaultAllLangsDialog = false
+                        },
+                    )
+                }
+
                 val endpointStatus = when {
                     diagnostics.usedFallback -> stringResource(
                         R.string.presentation_batch_g_explore_status_fallback,
@@ -719,4 +754,137 @@ private fun ExploreDownloadRowCard(
             }
         }
     }
+}
+
+@Composable
+private fun DefaultExploreLanguagesDialog(
+    currentOrder: List<String>,
+    onDismiss: () -> Unit,
+    onSave: (List<String>) -> Unit,
+) {
+    val allAvailable = remember {
+        com.drliki.MusicLi.data.explore.EXPLORE_LANGUAGE_OPTIONS
+            .filterNot { it.equals("All", ignoreCase = true) }
+            .map { it.lowercase() }
+    }
+    var enabledOrder by remember(currentOrder) {
+        mutableStateOf(
+            currentOrder.filter { it in allAvailable }.ifEmpty {
+                com.drliki.MusicLi.data.explore.DEFAULT_EXPLORE_ALL_LANGUAGES
+            }
+        )
+    }
+    val disabledList = remember(enabledOrder, allAvailable) {
+        allAvailable.filterNot { it in enabledOrder }
+    }
+
+    MusicLiDialog(
+        onDismissRequest = onDismiss,
+        title = "Default \"All\" feed languages",
+        confirmText = "Save",
+        onConfirm = { if (enabledOrder.isNotEmpty()) onSave(enabledOrder) },
+        confirmEnabled = enabledOrder.isNotEmpty(),
+        dismissText = "Cancel",
+        onDismiss = onDismiss,
+        neutralText = "Reset",
+        onNeutral = {
+            enabledOrder = com.drliki.MusicLi.data.explore.DEFAULT_EXPLORE_ALL_LANGUAGES
+        },
+        content = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = "Checked languages feed \"All\" on Home and Search in this exact order.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(bottom = 6.dp),
+                )
+                enabledOrder.forEachIndexed { index, lang ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable(enabled = enabledOrder.size > 1) {
+                                if (enabledOrder.size > 1) {
+                                    enabledOrder = enabledOrder.filterNot { it == lang }
+                                }
+                            }
+                            .padding(vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Checkbox(
+                            checked = true,
+                            onCheckedChange = { checked ->
+                                if (!checked && enabledOrder.size > 1) {
+                                    enabledOrder = enabledOrder.filterNot { it == lang }
+                                }
+                            },
+                            enabled = enabledOrder.size > 1,
+                        )
+                        Text(
+                            text = "${index + 1}. ${lang.replaceFirstChar { it.uppercase() }}",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.weight(1f),
+                        )
+                        IconButton(
+                            onClick = {
+                                if (index > 0) {
+                                    val mutable = enabledOrder.toMutableList()
+                                    val item = mutable.removeAt(index)
+                                    mutable.add(index - 1, item)
+                                    enabledOrder = mutable
+                                }
+                            },
+                            enabled = index > 0,
+                            modifier = Modifier.size(36.dp),
+                        ) {
+                            Icon(Icons.Rounded.KeyboardArrowUp, contentDescription = "Move up")
+                        }
+                        IconButton(
+                            onClick = {
+                                if (index < enabledOrder.lastIndex) {
+                                    val mutable = enabledOrder.toMutableList()
+                                    val item = mutable.removeAt(index)
+                                    mutable.add(index + 1, item)
+                                    enabledOrder = mutable
+                                }
+                            },
+                            enabled = index < enabledOrder.lastIndex,
+                            modifier = Modifier.size(36.dp),
+                        ) {
+                            Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Move down")
+                        }
+                    }
+                }
+                disabledList.forEach { lang ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { enabledOrder = enabledOrder + lang }
+                            .padding(vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Checkbox(
+                            checked = false,
+                            onCheckedChange = { checked ->
+                                if (checked) enabledOrder = enabledOrder + lang
+                            },
+                        )
+                        Text(
+                            text = lang.replaceFirstChar { it.uppercase() },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+            }
+        },
+    )
 }

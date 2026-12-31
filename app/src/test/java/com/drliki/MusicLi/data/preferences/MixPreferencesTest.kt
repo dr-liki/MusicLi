@@ -49,22 +49,4 @@ class MixPreferencesTest {
         assertTrue(prefs.recentMixRequests().isEmpty())
         assertEquals(setOf("playlist-1"), prefs.smartMixPlaylistIds())
     }
-
-    @Test
-    fun `mix exclusions toggle persist and survive clearing history`() = runBlocking {
-        val store = MemoryStore()
-        val prefs = MixPreferences(store)
-        assertTrue(prefs.toggleSongExcludedFromMix("song-1"))
-        assertTrue(prefs.toggleAlbumExcludedFromMix(42L))
-        assertEquals(setOf("song-1"), prefs.excludedSongIdsFlow.first())
-        assertEquals(setOf(42L), prefs.excludedAlbumIdsFlow.first())
-        assertEquals(MixExclusions(setOf("song-1"), setOf(42L)), MixPreferences(store).mixExclusions())
-
-        prefs.clearSmartMixHistory()
-        assertEquals(setOf("song-1"), prefs.mixExclusions().songIds)
-
-        assertFalse(prefs.toggleSongExcludedFromMix("song-1"))
-        prefs.setAlbumExcludedFromMix(42L, false)
-        assertEquals(MixExclusions(), prefs.mixExclusions())
-    }
 }

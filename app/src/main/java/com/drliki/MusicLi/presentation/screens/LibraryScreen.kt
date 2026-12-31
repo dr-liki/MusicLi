@@ -1266,7 +1266,7 @@ fun LibraryScreen(
                                         when (visibleCurrentTabId) {
                                             LibraryTabId.PLAYLISTS -> showPlaylistCreationTypeDialog = true
                                             LibraryTabId.LIKED -> playerViewModel.shuffleFavoriteSongs(
-                                                libraryViewModel.favoriteProviderFilter.value
+                                                libraryViewModel.likedSourceFilter.value
                                             )
                                             LibraryTabId.ALBUMS -> playerViewModel.playRandomAlbum()
                                             LibraryTabId.ARTISTS -> playerViewModel.shuffleRandomArtist()
@@ -1294,6 +1294,9 @@ fun LibraryScreen(
                                     showStorageFilterButton = visibleCurrentTabId.hasStorageFilterButton(),
                                     currentStorageFilter = playerUiState.currentStorageFilter,
                                     onStorageFilterClick = { playerViewModel.toggleStorageFilter() },
+                                    isLikedTab = visibleCurrentTabId == LibraryTabId.LIKED,
+                                    likedSourceFilter = libraryViewModel.likedSourceFilter.collectAsStateWithLifecycle().value,
+                                    onLikedSourceFilterClick = libraryViewModel::cycleLikedSourceFilter,
                                     showFolderPlayAllButton = visibleCurrentTabId == LibraryTabId.FOLDERS &&
                                         (playerUiState.currentFolder?.totalSongCount ?: 0) > 0,
                                     onFolderPlayAllClick = {
@@ -1641,7 +1644,7 @@ fun LibraryScreen(
                                 state = pagerState,
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .padding(top = 2.dp),
+                                    .padding(top = 6.dp),
                                 pageSpacing = 0.dp,
                                 beyondViewportPageCount = 1,
                                 key = { it }
@@ -1763,16 +1766,13 @@ fun LibraryScreen(
                                     LibraryTabId.LIKED -> {
                                         val favoritePagingItems = libraryViewModel.favoritesPagingFlow.collectAsLazyPagingItems()
                                         val streamedFavorites by libraryViewModel.streamedFavoritesFlow.collectAsStateWithLifecycle(initialValue = emptyList())
-                                        val favoriteProviderFilter by libraryViewModel.favoriteProviderFilter.collectAsStateWithLifecycle()
+                                        val likedSourceFilter by libraryViewModel.likedSourceFilter.collectAsStateWithLifecycle()
                                         val filteredDbFavorites by libraryViewModel.filteredDbFavoritesFlow.collectAsStateWithLifecycle(initialValue = emptyList())
-                                        val availableDbProviders by libraryViewModel.availableDbFavoriteProvidersFlow.collectAsStateWithLifecycle(initialValue = emptySet())
                                         LibraryFavoritesTab(
                                             favoriteSongs = favoritePagingItems,
                                             streamedFavorites = streamedFavorites,
-                                            selectedProviderFilter = favoriteProviderFilter,
+                                            selectedLikedFilter = likedSourceFilter,
                                             filteredDbFavorites = filteredDbFavorites,
-                                            availableDbProviders = availableDbProviders,
-                                            onProviderFilterSelected = libraryViewModel::setFavoriteProviderFilter,
                                             playerViewModel = playerViewModel,
                                             bottomBarHeight = bottomBarHeightDp,
                                             onMoreOptionsClick = stableOnMoreOptionsClick,

@@ -168,8 +168,6 @@ fun SongInfoBottomSheet(
     val isExploreDownloaded by songInfoViewModel.isExploreDownloaded.collectAsStateWithLifecycle()
     val resolvedExploreSong by songInfoViewModel.resolvedExploreSong.collectAsStateWithLifecycle()
     val musicBrainzState by songInfoViewModel.musicBrainzState.collectAsStateWithLifecycle()
-    val excludedSongIds by songInfoViewModel.excludedSongIds.collectAsStateWithLifecycle()
-    val isExcludedFromMix = song.id in excludedSongIds
     val isCloudSong = remember(song.contentUriString) { CloudOfflineRepository.isCloudSong(song) }
     val isExploreStream = remember(song.id) { song.isExploreStream }
     val offlineFilePath = offlineDownload?.takeIf {
@@ -790,40 +788,6 @@ fun SongInfoBottomSheet(
                                                         }
                                                     }
                                                 }
-                                            }
-                                        }
-
-                                        item {
-                                            FilledTonalButton(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .heightIn(min = 66.dp),
-                                                colors = if (isExcludedFromMix) {
-                                                    ButtonDefaults.filledTonalButtonColors(
-                                                        containerColor = MaterialTheme.colorScheme.errorContainer,
-                                                        contentColor = MaterialTheme.colorScheme.onErrorContainer
-                                                    )
-                                                } else {
-                                                    ButtonDefaults.filledTonalButtonColors(
-                                                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer
-                                                    )
-                                                },
-                                                shape = CircleShape,
-                                                onClick = { songInfoViewModel.toggleSongMixExclusion(song) }
-                                            ) {
-                                                Icon(
-                                                    Icons.Rounded.Block,
-                                                    contentDescription = stringResource(
-                                                        if (isExcludedFromMix) R.string.mix_include_song else R.string.mix_exclude_song
-                                                    )
-                                                )
-                                                Spacer(Modifier.width(8.dp))
-                                                Text(
-                                                    stringResource(
-                                                        if (isExcludedFromMix) R.string.mix_include_song else R.string.mix_exclude_song
-                                                    )
-                                                )
                                             }
                                         }
 

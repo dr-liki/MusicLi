@@ -14,6 +14,24 @@ enum class FavoriteProviderFilter(val label: String) {
 }
 
 /**
+ * Independent filter cycle for the Liked tab toolbar button (left of Sort):
+ * All -> JioSaavn -> Offline -> Online -> All.
+ */
+enum class LikedSourceFilter(val label: String) {
+    ALL("All"),
+    JIOSAAVN("JioSaavn"),
+    OFFLINE("Offline"),
+    ONLINE("Online");
+
+    fun next(): LikedSourceFilter = when (this) {
+        ALL -> JIOSAAVN
+        JIOSAAVN -> OFFLINE
+        OFFLINE -> ONLINE
+        ONLINE -> ALL
+    }
+}
+
+/**
  * Derived display source tag shown on playlist cards and used by Playlists tab filter chips.
  * Stored `Playlist.source` is intentionally left untouched so M3U sync and backup keep working.
  */

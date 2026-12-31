@@ -132,5 +132,20 @@ class ProviderSourceAndDeezerFallbackTest {
 
         val emptyExplore = Playlist("p4", "Saved", emptyList(), source = "EXPLORE")
         assertEquals(PlaylistSourceTag.JIOSAAVN, resolvePlaylistSourceTag(emptyExplore, isSmartMix = false))
+
+        assertEquals(
+            listOf(
+                com.drliki.MusicLi.data.model.LikedSourceFilter.JIOSAAVN,
+                com.drliki.MusicLi.data.model.LikedSourceFilter.OFFLINE,
+                com.drliki.MusicLi.data.model.LikedSourceFilter.ONLINE,
+                com.drliki.MusicLi.data.model.LikedSourceFilter.ALL,
+            ),
+            listOf(
+                com.drliki.MusicLi.data.model.LikedSourceFilter.ALL.next(),
+                com.drliki.MusicLi.data.model.LikedSourceFilter.JIOSAAVN.next(),
+                com.drliki.MusicLi.data.model.LikedSourceFilter.OFFLINE.next(),
+                com.drliki.MusicLi.data.model.LikedSourceFilter.ONLINE.next(),
+            ),
+        )
     }
 }

@@ -1890,21 +1890,23 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun shuffleFavoriteSongs(
-        providerFilter: com.drliki.MusicLi.data.model.FavoriteProviderFilter = com.drliki.MusicLi.data.model.FavoriteProviderFilter.ALL
+        likedFilter: com.drliki.MusicLi.data.model.LikedSourceFilter = com.drliki.MusicLi.data.model.LikedSourceFilter.ALL
     ) {
-        Timber.tag("ShuffleDebug").d("shuffleFavoriteSongs called (filter=%s).", providerFilter)
+        Timber.tag("ShuffleDebug").d("shuffleFavoriteSongs called (filter=%s).", likedFilter)
 
         viewModelScope.launch {
-            val dbFavs = if (providerFilter == com.drliki.MusicLi.data.model.FavoriteProviderFilter.JIOSAAVN) {
-                emptyList()
-            } else {
-                val allDb = musicRepository.getFavoriteSongsOnce(playerUiState.value.currentStorageFilter)
-                if (providerFilter == com.drliki.MusicLi.data.model.FavoriteProviderFilter.ALL) allDb
-                else allDb.filter { com.drliki.MusicLi.data.model.providerOfSong(it) == providerFilter }
+            val dbFavs = when (likedFilter) {
+                com.drliki.MusicLi.data.model.LikedSourceFilter.JIOSAAVN -> emptyList()
+                com.drliki.MusicLi.data.model.LikedSourceFilter.OFFLINE ->
+                    musicRepository.getFavoriteSongsOnce(com.drliki.MusicLi.data.model.StorageFilter.OFFLINE)
+                com.drliki.MusicLi.data.model.LikedSourceFilter.ONLINE ->
+                    musicRepository.getFavoriteSongsOnce(com.drliki.MusicLi.data.model.StorageFilter.ONLINE)
+                com.drliki.MusicLi.data.model.LikedSourceFilter.ALL ->
+                    musicRepository.getFavoriteSongsOnce(com.drliki.MusicLi.data.model.StorageFilter.ALL)
             }
             val streamedFavs = if (
-                providerFilter == com.drliki.MusicLi.data.model.FavoriteProviderFilter.ALL ||
-                providerFilter == com.drliki.MusicLi.data.model.FavoriteProviderFilter.JIOSAAVN
+                likedFilter == com.drliki.MusicLi.data.model.LikedSourceFilter.ALL ||
+                likedFilter == com.drliki.MusicLi.data.model.LikedSourceFilter.JIOSAAVN
             ) {
                 musicRepository.getStreamedFavoritesOnce()
             } else {
@@ -1912,10 +1914,10 @@ class PlayerViewModel @Inject constructor(
             }
             val favSongs = dbFavs + streamedFavs
             if (favSongs.isNotEmpty()) {
-                val queueTitle = if (providerFilter == com.drliki.MusicLi.data.model.FavoriteProviderFilter.ALL) {
+                val queueTitle = if (likedFilter == com.drliki.MusicLi.data.model.LikedSourceFilter.ALL) {
                     context.getString(R.string.queue_name_liked_songs_shuffled)
                 } else {
-                    "${providerFilter.label} Liked"
+                    "${likedFilter.label} Liked"
                 }
                 playSongsShuffled(
                     favSongs,

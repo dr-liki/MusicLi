@@ -87,6 +87,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.drliki.MusicLi.R
+import com.drliki.MusicLi.data.model.LikedSourceFilter
 import com.drliki.MusicLi.data.model.MusicFolder
 import com.drliki.MusicLi.data.model.StorageFilter
 import com.drliki.MusicLi.ui.theme.RoundedSans
@@ -111,6 +112,8 @@ private data class LibraryToolbarContent(
     val folderRootPath: String,
     val folderRootLabel: String,
     val currentStorageFilter: StorageFilter,
+    val isLikedTab: Boolean,
+    val likedSourceFilter: LikedSourceFilter,
     val iconRotation: Float,
     val showFolderPlayAllButton: Boolean
 ) {
@@ -144,6 +147,9 @@ fun LibraryActionRow(
     showStorageFilterButton: Boolean = false,
     currentStorageFilter: StorageFilter = StorageFilter.ALL,
     onStorageFilterClick: () -> Unit = {},
+    isLikedTab: Boolean = false,
+    likedSourceFilter: LikedSourceFilter = LikedSourceFilter.ALL,
+    onLikedSourceFilterClick: () -> Unit = {},
     showFolderPlayAllButton: Boolean = false,
     onFolderPlayAllClick: () -> Unit = {}
 ) {
@@ -160,6 +166,8 @@ fun LibraryActionRow(
             folderRootPath = folderRootPath,
             folderRootLabel = folderRootLabel,
             currentStorageFilter = currentStorageFilter,
+            isLikedTab = isLikedTab,
+            likedSourceFilter = likedSourceFilter,
             iconRotation = iconRotation,
             showFolderPlayAllButton = showFolderPlayAllButton
         ),
@@ -184,6 +192,7 @@ fun LibraryActionRow(
             onFolderClick = onFolderClick,
             onNavigateBack = onNavigateBack,
             onStorageFilterClick = onStorageFilterClick,
+            onLikedSourceFilterClick = onLikedSourceFilterClick,
             onFolderPlayAllClick = onFolderPlayAllClick
         )
     }
@@ -200,6 +209,7 @@ private fun LibraryActionRowContent(
     onFolderClick: (String) -> Unit,
     onNavigateBack: () -> Unit,
     onStorageFilterClick: () -> Unit,
+    onLikedSourceFilterClick: () -> Unit,
     onFolderPlayAllClick: () -> Unit
 ) {
     val isPlaylistTab = content.isPlaylistTab
@@ -454,15 +464,22 @@ private fun LibraryActionRowContent(
                     enter = slideInHorizontally(initialOffsetX = { it / 2 }) + fadeIn(),
                     exit = slideOutHorizontally(targetOffsetX = { it / 2 }) + fadeOut()
                 ) {
-                     val finalIcon = when(currentStorageFilter) {
-                         StorageFilter.ALL -> Icons.Rounded.Dataset
-                         StorageFilter.ONLINE -> Icons.Rounded.Cloud
-                         StorageFilter.OFFLINE -> Icons.Rounded.PhoneAndroid
-                     }
-                     val tooltipText = when(currentStorageFilter) {
-                         StorageFilter.ALL -> stringResource(R.string.library_storage_filter_all_songs)
-                         StorageFilter.ONLINE -> stringResource(R.string.library_storage_filter_online)
-                         StorageFilter.OFFLINE -> stringResource(R.string.library_storage_filter_offline)
+                     val isLikedMode = content.isLikedTab
+                     val likedFilter = content.likedSourceFilter
+                     val filterStateKey = if (isLikedMode) "liked_${likedFilter.name}" else "storage_${currentStorageFilter.name}"
+                     val tooltipText = if (isLikedMode) {
+                         when (likedFilter) {
+                             LikedSourceFilter.ALL -> stringResource(R.string.library_storage_filter_all_songs)
+                             LikedSourceFilter.JIOSAAVN -> "JioSaavn"
+                             LikedSourceFilter.OFFLINE -> stringResource(R.string.library_storage_filter_offline)
+                             LikedSourceFilter.ONLINE -> stringResource(R.string.library_storage_filter_online)
+                         }
+                     } else {
+                         when (currentStorageFilter) {
+                             StorageFilter.ALL -> stringResource(R.string.library_storage_filter_all_songs)
+                             StorageFilter.ONLINE -> stringResource(R.string.library_storage_filter_online)
+                             StorageFilter.OFFLINE -> stringResource(R.string.library_storage_filter_offline)
+                         }
                      }
                      val tooltipState = rememberTooltipState()
 
@@ -496,7 +513,11 @@ private fun LibraryActionRowContent(
                             animationSpec = filterMotion.fastSpatialSpec(),
                             label = "StorageFilterEndCorner"
                         )
-                        val isFiltering = currentStorageFilter != StorageFilter.ALL
+                        val isFiltering = if (isLikedMode) {
+                            likedFilter != LikedSourceFilter.ALL
+                        } else {
+                            currentStorageFilter != StorageFilter.ALL
+                        }
                         val filterContainer by animateColorAsState(
                             targetValue = if (isFiltering) MaterialTheme.colorScheme.tertiaryContainer
                             else MaterialTheme.colorScheme.secondaryContainer,
@@ -510,7 +531,7 @@ private fun LibraryActionRowContent(
                             label = "StorageFilterContent"
                         )
                         FilledTonalIconButton(
-                            onClick = onStorageFilterClick,
+                            onClick = if (isLikedMode) onLikedSourceFilterClick else onStorageFilterClick,
                             shape = RoundedCornerShape(
                                 topStart = filterStart,
                                 bottomStart = filterStart,
@@ -530,7 +551,7 @@ private fun LibraryActionRowContent(
                                 }
                         ) {
                             AnimatedContent(
-                                targetState = finalIcon,
+                                targetState = filterStateKey,
                                 transitionSpec = {
                                     (scaleIn(filterMotion.fastSpatialSpec(), initialScale = 0.4f) +
                                         fadeIn(filterMotion.fastEffectsSpec())) togetherWith
@@ -538,14 +559,29 @@ private fun LibraryActionRowContent(
                                             fadeOut(filterMotion.fastEffectsSpec()))
                                 },
                                 label = "StorageFilterIcon"
-                            ) { icon ->
+                            ) { stateKey ->
                                 val spin = remember { Animatable(-90f) }
                                 LaunchedEffect(Unit) { spin.animateTo(0f, filterMotion.defaultSpatialSpec()) }
-                                Icon(
-                                    imageVector = icon,
-                                    contentDescription = tooltipText,
-                                    modifier = Modifier.graphicsLayer { rotationZ = spin.value }
-                                )
+                                if (stateKey == "liked_${LikedSourceFilter.JIOSAAVN.name}") {
+                                    Icon(
+                                        painter = painterResource(R.drawable.ic_jiosaavn),
+                                        contentDescription = tooltipText,
+                                        modifier = Modifier.size(22.dp).graphicsLayer { rotationZ = spin.value }
+                                    )
+                                } else {
+                                    val icon = when (stateKey) {
+                                        "liked_${LikedSourceFilter.ONLINE.name}",
+                                        "storage_${StorageFilter.ONLINE.name}" -> Icons.Rounded.Cloud
+                                        "liked_${LikedSourceFilter.OFFLINE.name}",
+                                        "storage_${StorageFilter.OFFLINE.name}" -> Icons.Rounded.PhoneAndroid
+                                        else -> Icons.Rounded.Dataset
+                                    }
+                                    Icon(
+                                        imageVector = icon,
+                                        contentDescription = tooltipText,
+                                        modifier = Modifier.graphicsLayer { rotationZ = spin.value }
+                                    )
+                                }
                             }
                         }
                     }

@@ -13,9 +13,13 @@ import org.junit.jupiter.api.Test
 
 class ExploreRepositoryRefreshAndArtistTest {
 
-    private fun fakePrefs(baseUrl: String = "https://saavn.example/api"): UserPreferencesRepository =
+    private fun fakePrefs(
+        baseUrl: String = "https://saavn.example/api",
+        defaultAllLanguages: List<String> = DEFAULT_EXPLORE_ALL_LANGUAGES,
+    ): UserPreferencesRepository =
         mockk {
             every { exploreApiBaseUrlFlow } returns flowOf(baseUrl)
+            every { exploreDefaultAllLanguagesFlow } returns flowOf(defaultAllLanguages)
         }
 
     private fun songSearchResponse(songId: String, songTitle: String) = SaavnSongSearchResponse(
@@ -183,5 +187,21 @@ class ExploreRepositoryRefreshAndArtistTest {
 
         assertTrue(result.isSuccess)
         assertEquals("alb_exact", result.getOrThrow().id)
+    }
+
+    @Test
+    fun `getHomeFeed uses custom default All language order for query cookie and cache key`() = runTest {
+        val api = mockk<JioSaavnApiClient>()
+        val customOrder = listOf("hindi", "malayalam", "english")
+        val repo = ExploreRepository(api, fakePrefs(defaultAllLanguages = customOrder))
+
+        coEvery { api.searchSongs(any(), any(), 0, any(), any()) } returns songSearchResponse("s1", "Hindi Hit")
+        coEvery { api.searchAlbums(any(), any(), any(), any(), any()) } returns SaavnAlbumsSearchResponse(success = true)
+        coEvery { api.searchPlaylists(any(), any(), any(), any(), any()) } returns SaavnPlaylistsSearchResponse(success = true)
+        coEvery { api.searchArtists(any(), any(), any(), any(), any()) } returns SaavnArtistsSearchResponse(success = true)
+
+        repo.getHomeFeed("All", forceRefresh = false).getOrThrow()
+
+        coVerify(exactly = 1) { api.searchSongs(any(), "Hindi hits", 0, any(), "hindi,malayalam,english") }
     }
 }
