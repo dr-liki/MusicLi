@@ -400,20 +400,19 @@ fun SyncedVideoDialog(
                         )
                     }
 
-                    if (state.isStreamEnded) {
+                    if (state.isStreamEnded && !state.isEndedPromptDismissed) {
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .background(Color.Black.copy(alpha = 0.78f)),
+                                .background(Color.Black.copy(alpha = 0.72f)),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Text(
-                                text = VIDEO_STREAM_ENDED_MESSAGE,
-                                color = Color.White,
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.Medium,
-                                textAlign = TextAlign.Center,
-                                modifier = Modifier.padding(horizontal = 24.dp),
+                            VideoEndedRepeatPrompt(
+                                onRepeat = { viewModel.restartEndedStream(currentPositionProvider()) },
+                                onStop = { viewModel.dismissEndedPrompt() },
+                                onChooseVideo = {
+                                    viewModel.openVideoPicker(trackTitle, trackArtist, genre, audioDurationMs)
+                                },
                             )
                         }
                     } else if (state.isRefreshing) {

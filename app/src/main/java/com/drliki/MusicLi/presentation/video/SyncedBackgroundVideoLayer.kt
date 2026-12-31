@@ -15,6 +15,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -449,6 +450,18 @@ fun SyncedBackgroundVideoLayer(
                     )
                 )
         )
+
+        // Compact floating pill above Mini Lyrics / controls in 9:16 mode (Q8-A).
+        if (readyState.isStreamEnded && !readyState.isEndedPromptDismissed) {
+            VideoEndedRepeatPrompt(
+                onRepeat = { viewModel.restartEndedStream(currentPositionProvider()) },
+                onStop = { viewModel.dismissEndedPrompt() },
+                compactPill = true,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 320.dp, start = 16.dp, end = 16.dp),
+            )
+        }
     }
 }
 

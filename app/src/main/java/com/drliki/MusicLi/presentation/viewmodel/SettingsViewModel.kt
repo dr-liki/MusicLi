@@ -185,6 +185,8 @@ data class SettingsUiState(
     val videoPreferredClient: com.drliki.MusicLi.data.video.PreferredYouTubeClient =
         com.drliki.MusicLi.data.video.PreferredYouTubeClient.AUTOMATIC,
     val videoSponsorBlockEnabled: Boolean = true,
+    val videoEndBehavior: com.drliki.MusicLi.data.video.VideoEndBehavior =
+        com.drliki.MusicLi.data.video.VideoEndBehavior.ASK,
     val onlineTagSearchEnabled: Boolean = true,
     val onlineTagLanguageAsGenre: Boolean = false,
     val pipAutoEnterMode: PipAutoEnterMode = PipAutoEnterMode.default,
@@ -953,6 +955,12 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             userPreferencesRepository.videoSponsorBlockEnabledFlow.collect { enabled ->
                 _uiState.update { it.copy(videoSponsorBlockEnabled = enabled) }
+            }
+        }
+
+        viewModelScope.launch {
+            userPreferencesRepository.videoEndBehaviorFlow.collect { behavior ->
+                _uiState.update { it.copy(videoEndBehavior = behavior) }
             }
         }
 
@@ -1943,6 +1951,12 @@ class SettingsViewModel @Inject constructor(
     fun setVideoSponsorBlockEnabled(enabled: Boolean) {
         viewModelScope.launch {
             userPreferencesRepository.setVideoSponsorBlockEnabled(enabled)
+        }
+    }
+
+    fun setVideoEndBehavior(behavior: com.drliki.MusicLi.data.video.VideoEndBehavior) {
+        viewModelScope.launch {
+            userPreferencesRepository.setVideoEndBehavior(behavior)
         }
     }
 

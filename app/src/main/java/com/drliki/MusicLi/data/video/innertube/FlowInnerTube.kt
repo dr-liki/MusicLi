@@ -346,8 +346,18 @@ data class FlowPlayerResponse(
     val streamingData: StreamingData? = null,
     val videoDetails: VideoDetails? = null,
     val storyboards: Storyboards? = null,
+    val microformat: Microformat? = null,
     val adPlacements: JsonArray? = null,
 ) {
+    @Serializable
+    data class Microformat(
+        val playerMicroformatRenderer: PlayerMicroformatRenderer? = null,
+    ) {
+        @Serializable
+        data class PlayerMicroformatRenderer(
+            val category: String? = null,
+        )
+    }
     @Serializable
     data class Storyboards(
         val playerStoryboardSpecRenderer: StoryboardSpecRenderer? = null,

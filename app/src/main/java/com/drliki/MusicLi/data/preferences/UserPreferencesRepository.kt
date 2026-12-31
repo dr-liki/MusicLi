@@ -352,6 +352,7 @@ constructor(
         val VIDEO_ALLOW_SOFTWARE_AV1 = booleanPreferencesKey("video_allow_software_av1")
         val VIDEO_PREFERRED_CLIENT = stringPreferencesKey("video_preferred_client")
         val VIDEO_SPONSOR_BLOCK_ENABLED = booleanPreferencesKey("video_sponsor_block_enabled")
+        val VIDEO_END_BEHAVIOR = stringPreferencesKey("video_end_behavior")
         val PIP_AUTO_ENTER_MODE = stringPreferencesKey("pip_auto_enter_mode")
         val PIP_SHOW_LYRICS = booleanPreferencesKey("pip_show_lyrics")
         val PIP_USE_SEEK_BUTTONS = booleanPreferencesKey("pip_use_seek_buttons")
@@ -1198,6 +1199,18 @@ constructor(
     suspend fun setVideoSponsorBlockEnabled(enabled: Boolean) {
         dataStore.edit { preferences ->
             preferences[PreferencesKeys.VIDEO_SPONSOR_BLOCK_ENABLED] = enabled
+        }
+    }
+
+    val videoEndBehaviorFlow: Flow<com.drliki.MusicLi.data.video.VideoEndBehavior> = dataStore.data.map { preferences ->
+        com.drliki.MusicLi.data.video.VideoEndBehavior.fromStorageKey(
+            preferences[PreferencesKeys.VIDEO_END_BEHAVIOR]
+        )
+    }
+
+    suspend fun setVideoEndBehavior(behavior: com.drliki.MusicLi.data.video.VideoEndBehavior) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.VIDEO_END_BEHAVIOR] = behavior.storageKey
         }
     }
 

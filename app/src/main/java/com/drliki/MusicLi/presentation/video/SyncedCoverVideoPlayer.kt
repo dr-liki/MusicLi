@@ -219,20 +219,19 @@ fun SyncedCoverVideoPlayer(
                         )
                     }
 
-                    if (state.isStreamEnded) {
+                    if (state.isStreamEnded && !state.isEndedPromptDismissed) {
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .background(Color.Black.copy(alpha = 0.78f)),
+                                .background(Color.Black.copy(alpha = 0.72f)),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Text(
-                                text = VIDEO_STREAM_ENDED_MESSAGE,
-                                color = Color.White,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Medium,
-                                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                                modifier = Modifier.padding(horizontal = 24.dp),
+                            VideoEndedRepeatPrompt(
+                                onRepeat = { viewModel.restartEndedStream(currentPositionProvider()) },
+                                onStop = { viewModel.dismissEndedPrompt() },
+                                onChooseVideo = {
+                                    viewModel.openVideoPicker(trackTitle, trackArtist, genre, audioDurationMs)
+                                },
                             )
                         }
                     } else if (state.isRefreshing) {
@@ -499,6 +498,128 @@ internal fun computeVideoAspectRatio(
         return w.toFloat() / h.toFloat()
     }
     return 16f / 9f
+}
+
+@Composable
+internal fun VideoEndedRepeatPrompt(
+    onRepeat: () -> Unit,
+    onStop: () -> Unit,
+    onChooseVideo: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
+    compactPill: Boolean = false,
+) {
+    if (compactPill) {
+        Surface(
+            shape = CircleShape,
+            color = Color.Black.copy(alpha = 0.74f),
+            modifier = modifier,
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+            ) {
+                Text(
+                    text = "Video ended",
+                    color = Color.White,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Surface(
+                    onClick = onRepeat,
+                    shape = CircleShape,
+                    color = Color.White.copy(alpha = 0.22f),
+                ) {
+                    Text(
+                        text = "Repeat",
+                        color = Color.White,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                    )
+                }
+                Surface(
+                    onClick = onStop,
+                    shape = CircleShape,
+                    color = Color.White.copy(alpha = 0.14f),
+                ) {
+                    Text(
+                        text = "Stop",
+                        color = Color.White.copy(alpha = 0.9f),
+                        fontSize = 12.sp,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                    )
+                }
+                if (onChooseVideo != null) {
+                    IconButton(
+                        onClick = onChooseVideo,
+                        modifier = Modifier.size(28.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Search,
+                            contentDescription = "Choose video",
+                            tint = Color.White,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                }
+            }
+        }
+        return
+    }
+
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+        modifier = modifier.padding(16.dp),
+    ) {
+        Text(
+            text = "Video ended before song finished",
+            color = Color.White,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            textAlign = TextAlign.Center,
+        )
+        Spacer(Modifier.height(12.dp))
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            FilledTonalButton(
+                onClick = onRepeat,
+                colors = ButtonDefaults.filledTonalButtonColors(
+                    containerColor = Color.White.copy(alpha = 0.22f),
+                    contentColor = Color.White,
+                ),
+            ) {
+                Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Repeat")
+            }
+            FilledTonalButton(
+                onClick = onStop,
+                colors = ButtonDefaults.filledTonalButtonColors(
+                    containerColor = Color.White.copy(alpha = 0.14f),
+                    contentColor = Color.White,
+                ),
+            ) {
+                Text("Stop")
+            }
+            if (onChooseVideo != null) {
+                FilledTonalButton(
+                    onClick = onChooseVideo,
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = Color.White.copy(alpha = 0.16f),
+                        contentColor = Color.White,
+                    ),
+                ) {
+                    Icon(Icons.Filled.Search, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Change")
+                }
+            }
+        }
+    }
 }
 
 @Composable

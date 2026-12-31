@@ -23,6 +23,20 @@ enum class VideoResizeMode(
     }
 }
 
+enum class VideoEndBehavior(
+    val storageKey: String,
+    val label: String,
+) {
+    ASK("ask", "Ask to repeat"),
+    AUTO_REPEAT("auto_repeat", "Auto-repeat"),
+    STOP("stop", "Keep stopped");
+
+    companion object {
+        fun fromStorageKey(key: String?): VideoEndBehavior =
+            entries.firstOrNull { it.storageKey == key } ?: ASK
+    }
+}
+
 enum class PreferredYouTubeClient(
     val storageKey: String,
     val label: String,
@@ -96,6 +110,7 @@ data class SyncedVideoStreamBundle(
     val manualOffsetMs: Long = 0L,
     val midVideoSkipSegments: List<Pair<Long, Long>> = emptyList(),
     val storyboardSpec: String? = null,
+    val category: String? = null,
     val isDirectOmv: Boolean = false,
     val adaptiveManifestUri: String? = null,
     val sabrInfo: SabrStreamInfo? = null,

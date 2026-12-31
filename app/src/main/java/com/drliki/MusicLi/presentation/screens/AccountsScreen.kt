@@ -489,6 +489,30 @@ fun AccountsScreen(
                             },
                         )
                         Spacer(modifier = Modifier.height(2.dp))
+                        ThemeSelectorItem(
+                            label = "When video ends early",
+                            description = "Choose what happens if a shorter official regional video finishes before the song",
+                            options = linkedMapOf<String, String>().apply {
+                                com.drliki.MusicLi.data.video.VideoEndBehavior.entries.forEach { behavior ->
+                                    put(behavior.storageKey, behavior.label)
+                                }
+                            },
+                            selectedKey = settingsUiState.videoEndBehavior.storageKey,
+                            onSelectionChanged = { key ->
+                                settingsViewModel.setVideoEndBehavior(
+                                    com.drliki.MusicLi.data.video.VideoEndBehavior.fromStorageKey(key)
+                                )
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    Icons.Filled.SmartDisplay,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.secondary
+                                )
+                            },
+                            enabled = settingsUiState.syncedVideoEnabled,
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
                         SettingsItem(
                             title = "Reset YouTube session",
                             subtitle = "Clears visitor identity, client demotions, and rate-limit cooldowns",

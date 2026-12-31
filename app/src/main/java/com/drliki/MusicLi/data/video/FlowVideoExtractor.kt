@@ -441,6 +441,7 @@ internal object FlowVideoExtractor {
             ),
             clientName = client.clientName,
             storyboardSpec = response.storyboards?.playerStoryboardSpecRenderer?.spec,
+            category = response.microformat?.playerMicroformatRenderer?.category,
         )
     }
 
@@ -553,6 +554,7 @@ internal object FlowVideoExtractor {
                 sabrInfo = defaultStream.sabrInfo ?: baseSabrInfo,
                 sabrClient = liveClient,
                 storyboardSpec = response.storyboards?.playerStoryboardSpecRenderer?.spec,
+                category = response.microformat?.playerMicroformatRenderer?.category,
             )
             spareWebSession.keep(bundle)
             return bundle

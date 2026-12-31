@@ -13,31 +13,79 @@ private val OFFICIAL_VIDEO_MARKERS = setOf(
 private const val MIN_ARTIST_WORD_LENGTH = 4
 
 private val UNRELATED_UPLOAD_WORDS = setOf(
-    "bgmi", "pubg", "freefire", "game", "gameplay", "gaming", "gamer", "montage", "fortnite", "minecraft",
-    "valorant", "gta", "roblox", "playthrough", "walkthrough", "esports", "tournament", "amv", "fmv",
-    "edit", "edits", "status", "tiktok", "reels",
+    "bgmi", "pubg", "freefire", "ff", "garena", "booyah", "codm", "game", "gameplay", "gaming",
+    "gamer", "headshot", "1v1", "2v2", "4v4", "clutch", "lobby", "emote", "squad", "guild",
+    "montage", "fragmovie", "fortnite", "minecraft", "valorant", "gta", "roblox", "playthrough",
+    "walkthrough", "esports", "tournament", "roleplay", "machinima", "amv", "fmv",
+    "edit", "edits", "capcut", "alight", "twixtor", "velocity", "preset", "fanmade",
+    "status", "tiktok", "reels", "shorts", "meme",
+)
+
+private val UNRELATED_PHRASES = listOf(
+    "free fire", "e sports", "custom room", "alight motion", "fan made",
+    "whatsapp status", "full screen status", "attitude status", "booyah",
+    "#freefire", "#ff", "#bgmi", "#pubg", "#gaming", "#gamer", "#edits", "#status",
 )
 
 /**
- * Returns true when a YouTube upload looks like an unrelated gaming/montage/edit clip
+ * Returns true when a YouTube upload looks like an unrelated gaming, montage, or fan-edit clip
  * (unless the wanted song title itself contains that word).
  */
 internal fun isUnrelatedVideoUpload(
     candidateTitle: String,
     candidateChannel: String,
     wantedTitle: String = "",
+    descriptionSnippet: String = "",
 ): Boolean {
     val normalizedTitle = TextMatch.normalize(candidateTitle)
     val words = normalizedTitle.split(' ').toSet()
-    val wantedWords = TextMatch.normalize(wantedTitle).split(' ').toSet()
+    val wantedNorm = TextMatch.normalize(wantedTitle)
+    val wantedWords = wantedNorm.split(' ').toSet()
     if (UNRELATED_UPLOAD_WORDS.any { it in words && it !in wantedWords }) return true
-    if ("free fire" in normalizedTitle && "free fire" !in TextMatch.normalize(wantedTitle)) return true
-    if ("e sports" in normalizedTitle && "e sports" !in TextMatch.normalize(wantedTitle)) return true
+
+    val lowerCombined = "${candidateTitle.lowercase(Locale.ROOT)} ${descriptionSnippet.lowercase(Locale.ROOT)}"
+    if (UNRELATED_PHRASES.any { phrase -> phrase in lowerCombined && phrase !in wantedNorm }) return true
+
+    val descWords = TextMatch.normalize(descriptionSnippet).split(' ').toSet()
+    if (listOf("freefire", "garena", "booyah", "bgmi", "pubg", "gameplay", "headshot", "machinima").any {
+            it in descWords && it !in wantedWords
+        }
+    ) return true
+
     val compactChannel = TextMatch.normalize(candidateChannel).replace(" ", "")
-    if (("gaming" in compactChannel || "gamer" in compactChannel) &&
+    if (("gaming" in compactChannel || "gamer" in compactChannel || "freefire" in compactChannel ||
+            "bgmi" in compactChannel || "plays" in compactChannel) &&
         "gaming" !in wantedWords && "gamer" !in wantedWords
     ) return true
+    val channelWords = TextMatch.normalize(candidateChannel).split(' ').toSet()
+    if ("ff" in channelWords && "ff" !in wantedWords) return true
     return false
+}
+
+internal fun isGamingCategory(category: String?): Boolean =
+    category?.trim()?.equals("Gaming", ignoreCase = true) == true
+
+/**
+ * Enforces duration sanity on auto-matched videos (Q2-A + Q6-A):
+ * - Rejects short clips (<45s) for normal-length tracks.
+ * - Unverified channels must stay within ±90s of track duration.
+ * - Trusted official/label/artist channels may exceed 90s (common in regional movie video songs
+ *   with dialogues or abridged cuts), up to `max(2.5× expected, expected + 300s)`.
+ */
+internal fun isAcceptableVideoDuration(
+    candidateDurationSec: Int?,
+    expectedDurationMs: Long?,
+    isOfficialOrTrusted: Boolean,
+): Boolean {
+    val actual = candidateDurationSec?.takeIf { it > 0 }?.toLong() ?: return true
+    val expected = expectedDurationMs?.takeIf { it > 30_000L }?.div(1_000L) ?: return true
+    if (expected >= 60L && actual < 45L) return false
+    val diff = abs(actual - expected)
+    if (!isOfficialOrTrusted) {
+        return diff <= 90L
+    }
+    val maxAllowed = maxOf((expected * 2.5).toLong(), expected + 300L)
+    return actual <= maxAllowed
 }
 
 /**
@@ -55,12 +103,36 @@ internal fun hasMinimumTitleTokenOverlap(
 }
 
 private val LABEL_CHANNELS = listOf(
-    "tseries", "tips", "saregama", "sonymusic", "zeemusic", "yrf", "universal", "musicindia",
-    "warner", "adityamusic", "timesmusic", "laharimusic", "speedrecords", "thinkmusic",
-    "jungleemusic", "vyrloriginals", "desimusicfactory", "whitehillmusic", "svfmusic", "erosnow",
-    "shemaroo", "rajshri", "dmf", "geetmp3", "t-series", "music", "records", "entertainment",
+    "tseries", "t-series", "tipsmusic", "tipsofficial", "tipsindustries", "saregama", "saregamamusic",
+    "saregamasouth", "saregamatamil", "saregamatelugu", "saregamaoriginals", "sonymusic",
+    "sonymusicsouth", "sonymusicindia", "zeemusic", "zeemusiccompany", "yrf", "yrfmusic",
+    "universalmusic", "musicindia", "warnermusic", "adityamusic", "timesmusic", "laharimusic",
+    "speedrecords", "thinkmusic", "jungleemusic", "vyrloriginals", "desimusicfactory",
+    "whitehillmusic", "svfmusic", "erosnow", "shemaroo", "rajshri", "dmf", "geetmp3",
+    "sunmusic", "mangomusic", "velrecords", "divomusic", "anandmusic", "muzik247",
+    "hombalefilms", "mythrimoviemakers", "dharmaproductions", "redchillies",
+    "columbiarecords", "atlanticrecords", "republicrecords", "interscope", "defjam",
+    "spinninrecords", "monstercat", "vevo",
 )
 private val ARTIST_SEPARATOR = Regex("""\s*(?:,|&|/|\bfeat\.?\b|\bft\.?\b|\bx\b|\band\b)\s*""", RegexOption.IGNORE_CASE)
+
+internal fun isTrustedMusicChannel(channel: String, wantedArtist: String): Boolean {
+    val compactChannel = TextMatch.normalize(channel).replace(" ", "")
+    if (compactChannel.isBlank()) return false
+    if ("vevo" in compactChannel) return true
+    if (LABEL_CHANNELS.any { it in compactChannel }) return true
+    if (wantedArtist.isNotBlank()) {
+        val artists = wantedArtist.split(ARTIST_SEPARATOR)
+            .map { TextMatch.normalize(it).replace(" ", "") }
+            .filter { it.length >= 3 }
+        if (artists.any { it in compactChannel } ||
+            (compactChannel.length >= 3 && compactChannel in TextMatch.normalize(wantedArtist).replace(" ", ""))
+        ) {
+            return true
+        }
+    }
+    return false
+}
 
 data class VideoSearchCandidate(
     val videoId: String,
@@ -268,7 +340,9 @@ fun scoreVideoCandidate(
         if (!artistOwnsChannel && !fromLabel && artists.none { it in compactTitle }) return null
     }
 
-    if (!artistOwnsChannel && !fromLabel && "vevo" !in channel) return null
+    val isOfficialOrTrusted = artistOwnsChannel || fromLabel || "vevo" in channel
+    if (!isOfficialOrTrusted) return null
+    if (!isAcceptableVideoDuration(candidateDurationSec, expectedDurationMs, isOfficialOrTrusted = true)) return null
 
     val wantedWords = TextMatch.normalize(wantedTitle).split(' ').toSet()
     fun unwanted(vararg variants: String) = variants.any { it in words && it !in wantedWords }

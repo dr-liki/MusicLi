@@ -136,7 +136,7 @@ class SyncedVideoUpgradesV192Test {
     }
 
     @Test
-    fun `AutoQualityPolicy respects Wi-Fi 4K mobile 1080p inline 480p fps AV1 and step-down`() {
+    fun `AutoQualityPolicy respects Wi-Fi 4K mobile 1080p inline 720p fps AV1 and step-down`() {
         val streams = listOf(
             YouTubeVideoStream("v", "u4k", height = 2160, fps = 60, bitrate = 12_000_000, codec = "av1", mimeType = "video/mp4; codecs=\"av01\""),
             YouTubeVideoStream("v", "u1080_60", height = 1080, fps = 60, bitrate = 4_000_000, codec = "avc1", mimeType = "video/mp4; codecs=\"avc1\""),
@@ -145,7 +145,8 @@ class SyncedVideoUpgradesV192Test {
             YouTubeVideoStream("v", "u480", height = 480, fps = 30, bitrate = 700_000, codec = "avc1", mimeType = "video/mp4; codecs=\"avc1\""),
         )
 
-        assertEquals(480, AutoQualityPolicy.selectAutoStream(streams, VideoSurfaceMode.INLINE, isMeteredOrMobile = false)?.height)
+        assertEquals(1080, AutoQualityPolicy.selectAutoStream(streams, VideoSurfaceMode.INLINE, isMeteredOrMobile = true, measuredBitrateBps = 20_000_000L)?.height)
+        assertEquals(2160, AutoQualityPolicy.selectAutoStream(streams, VideoSurfaceMode.INLINE, isMeteredOrMobile = false, measuredBitrateBps = 20_000_000L)?.height)
         assertEquals(480, AutoQualityPolicy.selectAutoStream(streams, VideoSurfaceMode.PIP, isMeteredOrMobile = false)?.height)
         assertEquals(1080, AutoQualityPolicy.selectAutoStream(streams, VideoSurfaceMode.FULLSCREEN, isMeteredOrMobile = true, measuredBitrateBps = 20_000_000L)?.height)
         assertEquals(2160, AutoQualityPolicy.selectAutoStream(streams, VideoSurfaceMode.FULLSCREEN, isMeteredOrMobile = false, measuredBitrateBps = 20_000_000L, isHardwareAv1Supported = true)?.height)
@@ -200,5 +201,33 @@ class SyncedVideoUpgradesV192Test {
             listOf(PipParamsHelper.PipButtonKind.NEXT, PipParamsHelper.PipButtonKind.RETRY, PipParamsHelper.PipButtonKind.PREVIOUS),
             PipParamsHelper.pipButtonSequence(isPlaying = false, stopState = PipParamsHelper.PipStopState.FAILED, systemRtl = true),
         )
+    }
+
+    @Test
+    fun `gameplay filtering tightened labels duration exception and gaming category work accurately`() {
+        assertFalse(isTrustedMusicChannel("TELURAGA Music", "Naveen Madhav, Ramya NSK"))
+        assertFalse(isTrustedMusicChannel("Pro Records", "Naveen Madhav"))
+        assertFalse(isTrustedMusicChannel("Star Entertainment", "Naveen Madhav"))
+        assertTrue(isTrustedMusicChannel("Aditya Music", "Naveen Madhav, Ramya NSK"))
+        assertTrue(isTrustedMusicChannel("SonyMusicSouthVEVO", "Anirudh"))
+        assertTrue(isTrustedMusicChannel("Naveen Madhav Official", "Naveen Madhav"))
+
+        assertTrue(isUnrelatedVideoUpload("Poovai Poovai FF Emote", "Random", "Poovai Poovai"))
+        assertTrue(isUnrelatedVideoUpload("Poovai Poovai", "ProGamerFF", "Poovai Poovai", "Played in Garena #freefire lobby"))
+        assertTrue(isUnrelatedVideoUpload("Poovai Poovai Alight Motion Preset", "Edits", "Poovai Poovai"))
+        assertFalse(isUnrelatedVideoUpload("Poovai Poovai Full Song | Dookudu Movie", "Aditya Music", "Poovai Poovai"))
+
+        // Duration bounds: strict 90s for unverified, >90s allowed for official regional videos (blocking <45s and 1hr loops).
+        assertFalse(isAcceptableVideoDuration(30, 257_000L, isOfficialOrTrusted = true))
+        assertFalse(isAcceptableVideoDuration(3_601, 257_000L, isOfficialOrTrusted = true))
+        assertTrue(isAcceptableVideoDuration(140, 257_000L, isOfficialOrTrusted = true)) // 117s shorter regional theatrical cut
+        assertTrue(isAcceptableVideoDuration(390, 257_000L, isOfficialOrTrusted = true)) // 133s dialogue-extended official MV
+        assertFalse(isAcceptableVideoDuration(140, 257_000L, isOfficialOrTrusted = false))
+        assertTrue(isAcceptableVideoDuration(250, 257_000L, isOfficialOrTrusted = false))
+
+        assertTrue(isGamingCategory("Gaming"))
+        assertFalse(isGamingCategory("Music"))
+        assertEquals(VideoEndBehavior.ASK, VideoEndBehavior.fromStorageKey("unknown"))
+        assertEquals(VideoEndBehavior.AUTO_REPEAT, VideoEndBehavior.fromStorageKey("auto_repeat"))
     }
 }

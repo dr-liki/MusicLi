@@ -79,15 +79,20 @@ class VideoCandidateMatchTest {
         assertTrue(queryWithGenre.contains("Blinding Lights"))
         assertTrue(queryWithGenre.contains("The Weeknd"))
         assertTrue(queryWithGenre.contains("Synthwave"))
-        assertTrue(queryWithGenre.contains("4K"))
-        assertTrue(queryWithGenre.contains("8K"))
+        assertTrue(queryWithGenre.contains("full video"))
         assertTrue(queryWithGenre.contains("official video"))
+        assertTrue(queryWithGenre.contains("song"))
 
-        val queryWithoutGenre = repo.fallbackVideoSearchQuery("Starboy", "The Weeknd", null)
-        assertTrue(queryWithoutGenre.contains("Starboy"))
-        assertTrue(queryWithoutGenre.contains("The Weeknd"))
-        assertTrue(queryWithoutGenre.contains("4K"))
-        assertTrue(queryWithoutGenre.contains("8K"))
+        val queryUhd = repo.fallbackVideoSearchQuery(
+            "Starboy",
+            "The Weeknd",
+            null,
+            rankingMode = SyncedVideoRankingMode.UHD_4K_8K,
+        )
+        assertTrue(queryUhd.contains("Starboy"))
+        assertTrue(queryUhd.contains("The Weeknd"))
+        assertTrue(queryUhd.contains("4K"))
+        assertTrue(queryUhd.contains("8K"))
     }
 
     @Test

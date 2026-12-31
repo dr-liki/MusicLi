@@ -9,23 +9,23 @@ internal enum class VideoSurfaceMode {
 
 /**
  * Surface-, network-, speed-, and codec-aware Auto quality selector for synced videos:
- * - Wi-Fi: up to 4K (`2160p`)
- * - Mobile data / metered Wi-Fi: up to `1080p`
- * - Inline cover / PiP: capped at `480p`
+ * - Wi-Fi (`INLINE`, `9:16`, `FULLSCREEN`): up to 4K (`2160p`)
+ * - Mobile data / metered Wi-Fi (`INLINE`, `9:16`, `FULLSCREEN`): up to `1080p`
+ * - PiP mini window: capped at `480p`
  * - Adapts to measured bandwidth with headroom, supports instant stall step-down and cautious step-up.
  */
 internal object AutoQualityPolicy {
     const val WIFI_AUTO_MAX_HEIGHT = 2160
     const val MOBILE_AUTO_MAX_HEIGHT = 1080
-    const val INLINE_PIP_MAX_HEIGHT = 480
+    const val PIP_MAX_HEIGHT = 480
     private const val BITRATE_HEADROOM_FACTOR = 0.80
 
     fun maxHeightFor(
         surface: VideoSurfaceMode,
         isMeteredOrMobile: Boolean,
     ): Int = when (surface) {
-        VideoSurfaceMode.INLINE, VideoSurfaceMode.PIP -> INLINE_PIP_MAX_HEIGHT
-        VideoSurfaceMode.PORTRAIT_9_16, VideoSurfaceMode.FULLSCREEN ->
+        VideoSurfaceMode.PIP -> PIP_MAX_HEIGHT
+        VideoSurfaceMode.INLINE, VideoSurfaceMode.PORTRAIT_9_16, VideoSurfaceMode.FULLSCREEN ->
             if (isMeteredOrMobile) MOBILE_AUTO_MAX_HEIGHT else WIFI_AUTO_MAX_HEIGHT
     }
 
@@ -72,10 +72,10 @@ internal object AutoQualityPolicy {
             }
             if (idx >= 0) idx else byHeightDesc.lastIndex
         } else {
-            // Sensible first-start cap when no measurement exists yet: prefer 1080p on Wi-Fi, 720p on mobile, 480p inline.
+            // Sensible first-start cap when no measurement exists yet: prefer 1080p on Wi-Fi, 720p on mobile, 480p in PiP.
             val initialTarget = when (surface) {
-                VideoSurfaceMode.INLINE, VideoSurfaceMode.PIP -> 480
-                VideoSurfaceMode.PORTRAIT_9_16, VideoSurfaceMode.FULLSCREEN ->
+                VideoSurfaceMode.PIP -> 480
+                VideoSurfaceMode.INLINE, VideoSurfaceMode.PORTRAIT_9_16, VideoSurfaceMode.FULLSCREEN ->
                     if (isMeteredOrMobile) 720 else 1080
             }
             val idx = byHeightDesc.indexOfFirst { (it.height ?: 0) <= initialTarget }

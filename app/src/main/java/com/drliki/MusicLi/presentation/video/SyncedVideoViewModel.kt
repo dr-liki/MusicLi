@@ -94,6 +94,7 @@ sealed interface SyncedVideoUiState {
         val selectedHeight: Int? = null,
         val isRefreshing: Boolean = false,
         val isStreamEnded: Boolean = false,
+        val isEndedPromptDismissed: Boolean = false,
     ) : SyncedVideoUiState {
         val stream: YouTubeVideoStream get() = activeStream
         val isAuto: Boolean get() = selectedHeight == null || selectedHeight <= 0
@@ -202,6 +203,14 @@ class SyncedVideoViewModel @Inject constructor(
     val sponsorBlockEnabled: StateFlow<Boolean> = userPreferencesRepository.videoSponsorBlockEnabledFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), true)
 
+    val videoEndBehavior: StateFlow<com.drliki.MusicLi.data.video.VideoEndBehavior> =
+        userPreferencesRepository.videoEndBehaviorFlow
+            .stateIn(
+                viewModelScope,
+                SharingStarted.WhileSubscribed(5_000L),
+                com.drliki.MusicLi.data.video.VideoEndBehavior.ASK,
+            )
+
     private val _isInPipMode = MutableStateFlow(false)
     private val _rateLimitCooldownSec = MutableStateFlow(0)
     val rateLimitCooldownSec: StateFlow<Int> = _rateLimitCooldownSec.asStateFlow()
@@ -262,6 +271,7 @@ class SyncedVideoViewModel @Inject constructor(
     private var currentArtist: String? = null
     private var currentGenre: String? = null
     private var currentDurationMs: Long? = null
+    private var currentAlbumName: String? = null
 
     private data class VideoPickerRequest(
         val title: String,
@@ -424,8 +434,22 @@ class SyncedVideoViewModel @Inject constructor(
                                 smoothPlaybackSinceMs = 0L
                                 isFreeRunAfterEnd = false
                                 val current = _uiState.value as? SyncedVideoUiState.Ready ?: return
-                                if (!current.isStreamEnded) {
-                                    _uiState.value = current.copy(isStreamEnded = true)
+                                when (videoEndBehavior.value) {
+                                    com.drliki.MusicLi.data.video.VideoEndBehavior.AUTO_REPEAT -> {
+                                        viewModelScope.launch(Dispatchers.Main) {
+                                            restartEndedStream(currentAudioPositionMs = current.activeStream.durationMs ?: currentDurationMs ?: 0L)
+                                        }
+                                    }
+                                    com.drliki.MusicLi.data.video.VideoEndBehavior.STOP -> {
+                                        if (!current.isStreamEnded || !current.isEndedPromptDismissed) {
+                                            _uiState.value = current.copy(isStreamEnded = true, isEndedPromptDismissed = true)
+                                        }
+                                    }
+                                    com.drliki.MusicLi.data.video.VideoEndBehavior.ASK -> {
+                                        if (!current.isStreamEnded || current.isEndedPromptDismissed) {
+                                            _uiState.value = current.copy(isStreamEnded = true, isEndedPromptDismissed = false)
+                                        }
+                                    }
                                 }
                             }
                             else -> Unit
@@ -590,11 +614,13 @@ class SyncedVideoViewModel @Inject constructor(
         genre: String? = null,
         durationMs: Long? = null,
         initialPositionMs: Long? = null,
+        albumName: String? = null,
     ) {
         currentTitle = title
         currentArtist = artist
         currentGenre = genre
         currentDurationMs = durationMs
+        currentAlbumName = albumName
         pendingInitialPositionMs = initialPositionMs
 
         if (!isHostVisible) return
@@ -651,6 +677,7 @@ class SyncedVideoViewModel @Inject constructor(
                 sponsorBlockEnabled = sponsorEnabled,
                 preferredClient = prefClient,
                 allowSoftwareAv1 = softAv1,
+                albumName = currentAlbumName,
             )
                 .onSuccess { bundle ->
                     autoStepDownRungs = 0
@@ -823,6 +850,7 @@ class SyncedVideoViewModel @Inject constructor(
         artist: String,
         genre: String?,
         durationMs: Long?,
+        albumName: String? = null,
     ) {
         if (!_isVideoActive.value || title.isBlank() || YouTubeRateLimitGuard.shared.isInCooldown()) return
         if (title == currentTitle && artist == currentArtist) return
@@ -839,6 +867,7 @@ class SyncedVideoViewModel @Inject constructor(
                 sponsorBlockEnabled = sponsorBlockEnabled.value,
                 preferredClient = preferredClient.value,
                 allowSoftwareAv1 = allowSoftwareAv1.value,
+                albumName = albumName,
             )
         }
     }
@@ -1045,6 +1074,7 @@ class SyncedVideoViewModel @Inject constructor(
                 sponsorBlockEnabled = sponsorEnabled,
                 preferredClient = prefClient,
                 allowSoftwareAv1 = softAv1,
+                albumName = currentAlbumName,
             ).onSuccess { bundle ->
                 val preferredHeight = userPreferencesRepository.preferredVideoQualityFlow.first()
                 val autoStream = defaultAutoStreamFor(bundle, mode)
@@ -1089,7 +1119,7 @@ class SyncedVideoViewModel @Inject constructor(
         val targetPos = (currentAudioPositionMs + current.bundle.introOffsetMs).coerceAtLeast(0L)
         val startAtZero = durationMs <= 0L || targetPos >= (durationMs - 1500L)
         isFreeRunAfterEnd = startAtZero
-        _uiState.value = current.copy(isStreamEnded = false)
+        _uiState.value = current.copy(isStreamEnded = false, isEndedPromptDismissed = false)
         if (_playerInitialized) {
             player.seekTo(if (startAtZero) 0L else targetPos)
             player.playbackParameters = PlaybackParameters(1.0f)
@@ -1097,11 +1127,16 @@ class SyncedVideoViewModel @Inject constructor(
         }
     }
 
+    fun dismissEndedPrompt() {
+        val current = _uiState.value as? SyncedVideoUiState.Ready ?: return
+        _uiState.value = current.copy(isEndedPromptDismissed = true)
+    }
+
     fun resumeFromBackwardSeek(targetVideoPosMs: Long) {
         val current = _uiState.value as? SyncedVideoUiState.Ready ?: return
         isFreeRunAfterEnd = false
         if (current.isStreamEnded) {
-            _uiState.value = current.copy(isStreamEnded = false)
+            _uiState.value = current.copy(isStreamEnded = false, isEndedPromptDismissed = false)
         }
         if (_playerInitialized) {
             player.seekTo(targetVideoPosMs.coerceAtLeast(0L))
