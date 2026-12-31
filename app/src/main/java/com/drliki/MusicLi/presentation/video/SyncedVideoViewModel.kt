@@ -32,18 +32,29 @@ import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter
 import com.drliki.MusicLi.data.preferences.SyncedVideoRankingMode
 import com.drliki.MusicLi.data.preferences.UserPreferencesRepository
 import com.drliki.MusicLi.data.video.ANDROID_VR_USER_AGENT
+import com.drliki.MusicLi.data.video.AutoQualityPolicy
 import com.drliki.MusicLi.data.video.ChunkedRangeDataSource
 import com.drliki.MusicLi.data.video.ClientGateTracker
 import com.drliki.MusicLi.data.video.FlowVideoExtractor
+import com.drliki.MusicLi.data.video.PreferredYouTubeClient
+import com.drliki.MusicLi.data.video.RefusedStreamAction
+import com.drliki.MusicLi.data.video.RefusedStreams
+import com.drliki.MusicLi.data.video.ServerFallbackDataSource
 import com.drliki.MusicLi.data.video.SyncedVideoRepository
 import com.drliki.MusicLi.data.video.SyncedVideoStreamBundle
 import com.drliki.MusicLi.data.video.VideoCodecUtils
 import com.drliki.MusicLi.data.video.VideoDecoderRecoveryPolicy
+import com.drliki.MusicLi.data.video.VideoDecoderSupport
 import com.drliki.MusicLi.data.video.VideoResizeMode
 import com.drliki.MusicLi.data.video.VideoRuntimeContext
 import com.drliki.MusicLi.data.video.VideoSearchCandidate
+import com.drliki.MusicLi.data.video.VideoStallLog
+import com.drliki.MusicLi.data.video.VideoStallSnapshot
+import com.drliki.MusicLi.data.video.VideoSurfaceMode
 import com.drliki.MusicLi.data.video.YOUTUBE_ORIGIN
+import com.drliki.MusicLi.data.video.YouTubeRateLimitGuard
 import com.drliki.MusicLi.data.video.YouTubeRateLimitedException
+import com.drliki.MusicLi.data.video.YouTubeSessionResetter
 import com.drliki.MusicLi.data.video.YouTubeVideoStream
 import com.drliki.MusicLi.data.video.extractYoutubeVideoId
 import com.drliki.MusicLi.data.video.innertube.FlowInnerTubeApi
@@ -59,6 +70,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -178,13 +190,56 @@ class SyncedVideoViewModel @Inject constructor(
     val resizeMode: StateFlow<VideoResizeMode> = userPreferencesRepository.preferredVideoResizeModeFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), VideoResizeMode.FIT)
 
+    val cap30Fps: StateFlow<Boolean> = userPreferencesRepository.videoCap30FpsFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), false)
+
+    val allowSoftwareAv1: StateFlow<Boolean> = userPreferencesRepository.videoAllowSoftwareAv1Flow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), false)
+
+    val preferredClient: StateFlow<PreferredYouTubeClient> = userPreferencesRepository.videoPreferredClientFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), PreferredYouTubeClient.AUTOMATIC)
+
+    val sponsorBlockEnabled: StateFlow<Boolean> = userPreferencesRepository.videoSponsorBlockEnabledFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), true)
+
+    private val _isInPipMode = MutableStateFlow(false)
+    private val _rateLimitCooldownSec = MutableStateFlow(0)
+    val rateLimitCooldownSec: StateFlow<Int> = _rateLimitCooldownSec.asStateFlow()
+
     private var currentKey: String? = null
     private var loadJob: Job? = null
+    private var prefetchJob: Job? = null
+    private var cooldownTickJob: Job? = null
+    private var stepUpCheckJob: Job? = null
     private var videoSearchJob: Job? = null
     private var linkRefreshesLeft = 0
+    private var autoStepDownRungs = 0
+    @Volatile
+    private var lastMeasuredBitrateBps: Long = 0L
+    private var bandwidthMeterRef: DefaultBandwidthMeter? = null
+    private var smoothPlaybackSinceMs: Long = 0L
     private val videoSpeedHold = VideoSpeedHold()
     private val decoderRecoveryPolicy = VideoDecoderRecoveryPolicy()
     private val failedStreamUrls = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+    private val stallLog: VideoStallLog by lazy {
+        VideoStallLog(
+            snapshot = {
+                val ready = _uiState.value as? SyncedVideoUiState.Ready
+                val pos = if (_playerInitialized) player.currentPosition.coerceAtLeast(0L) else 0L
+                val buf = if (_playerInitialized) (player.bufferedPosition - pos).coerceAtLeast(0L) else 0L
+                val bw = bandwidthMeterRef?.bitrateEstimate?.takeIf { it > 0L } ?: lastMeasuredBitrateBps
+                VideoStallSnapshot(
+                    positionMs = pos,
+                    bufferedAheadMs = buf,
+                    height = ready?.activeStream?.height ?: 0,
+                    codec = ready?.activeStream?.codec.orEmpty(),
+                    client = ready?.bundle?.clientName.orEmpty(),
+                    bitsPerSecond = bw,
+                    network = currentNetworkLabel(),
+                )
+            },
+        )
+    }
     @Volatile
     private var activeSabrOrchestrator: SabrOrchestrator? = null
     private var droppedFramesWindowCount = 0
@@ -246,8 +301,11 @@ class SyncedVideoViewModel @Inject constructor(
             }
         }
         val chunkedFactory = DataSource.Factory {
-            ChunkedRangeDataSource(
+            val fallbackUpstream = ServerFallbackDataSource(
                 upstream = headerAwareUpstreamFactory.createDataSource(),
+            )
+            ChunkedRangeDataSource(
+                upstream = fallbackUpstream,
                 chunkSize = 6 * 1024 * 1024L,
                 refresher = { failedUri -> refreshStreamUrlSync(failedUri) },
             )
@@ -271,6 +329,7 @@ class SyncedVideoViewModel @Inject constructor(
         val bandwidthMeter = DefaultBandwidthMeter.Builder(appContext)
             .setInitialBitrateEstimate(5_000_000L)
             .build()
+        bandwidthMeterRef = bandwidthMeter
 
         ExoPlayer.Builder(appContext, VideoRenderersFactory(appContext, videoSpeedHold))
             .setMediaSourceFactory(DefaultMediaSourceFactory(chunkedFactory))
@@ -339,12 +398,37 @@ class SyncedVideoViewModel @Inject constructor(
                     }
 
                     override fun onPlaybackStateChanged(playbackState: Int) {
-                        if (playbackState == Player.STATE_ENDED) {
-                            isFreeRunAfterEnd = false
-                            val current = _uiState.value as? SyncedVideoUiState.Ready ?: return
-                            if (!current.isStreamEnded) {
-                                _uiState.value = current.copy(isStreamEnded = true)
+                        when (playbackState) {
+                            Player.STATE_BUFFERING -> {
+                                stallLog.onBuffering()
+                                if (smoothPlaybackSinceMs > 0L) {
+                                    smoothPlaybackSinceMs = 0L
+                                    // Instant step-down on unexpected mid-playback stall in Auto mode (Q7-A).
+                                    viewModelScope.launch(Dispatchers.Main) {
+                                        handleAdaptiveStallStepDown()
+                                    }
+                                }
                             }
+                            Player.STATE_READY -> {
+                                if (playWhenReady) {
+                                    stallLog.onPlaying()
+                                    if (smoothPlaybackSinceMs == 0L) {
+                                        smoothPlaybackSinceMs = SystemClock.elapsedRealtime()
+                                        scheduleCautiousStepUp()
+                                    }
+                                }
+                                val bw = bandwidthMeterRef?.bitrateEstimate ?: 0L
+                                if (bw > 0L) lastMeasuredBitrateBps = bw
+                            }
+                            Player.STATE_ENDED -> {
+                                smoothPlaybackSinceMs = 0L
+                                isFreeRunAfterEnd = false
+                                val current = _uiState.value as? SyncedVideoUiState.Ready ?: return
+                                if (!current.isStreamEnded) {
+                                    _uiState.value = current.copy(isStreamEnded = true)
+                                }
+                            }
+                            else -> Unit
                         }
                     }
 
@@ -435,6 +519,10 @@ class SyncedVideoViewModel @Inject constructor(
             _isPortraitBackground.value = false
             loadJob?.cancel()
             loadJob = null
+            prefetchJob?.cancel()
+            prefetchJob = null
+            stepUpCheckJob?.cancel()
+            stepUpCheckJob = null
             currentKey = null
             releaseSabrOrchestrator()
             if (_playerInitialized) {
@@ -446,11 +534,15 @@ class SyncedVideoViewModel @Inject constructor(
     }
 
     fun setFullscreen(fullscreen: Boolean) {
+        if (_isFullscreen.value == fullscreen) return
         _isFullscreen.value = fullscreen
+        reapplyAutoQualityForSurfaceIfAuto()
     }
 
     fun setPortraitBackground(enabled: Boolean) {
+        if (_isPortraitBackground.value == enabled) return
         _isPortraitBackground.value = enabled
+        reapplyAutoQualityForSurfaceIfAuto()
     }
 
     fun setVideoResizeMode(mode: VideoResizeMode) {
@@ -544,6 +636,9 @@ class SyncedVideoViewModel @Inject constructor(
             }
             val mode = userPreferencesRepository.syncedVideoRankingModeFlow.first()
             val hideStillArt = userPreferencesRepository.hideStillArtVideosFlow.first()
+            val sponsorEnabled = userPreferencesRepository.videoSponsorBlockEnabledFlow.first()
+            val prefClient = userPreferencesRepository.videoPreferredClientFlow.first()
+            val softAv1 = userPreferencesRepository.videoAllowSoftwareAv1Flow.first()
             videoRepository.resolveVideo(
                 trackTitle = title,
                 trackArtist = artist,
@@ -553,8 +648,13 @@ class SyncedVideoViewModel @Inject constructor(
                 rankingMode = mode,
                 hideStillArtVideos = hideStillArt,
                 ignoreAutoCache = ignoreAutoCache,
+                sponsorBlockEnabled = sponsorEnabled,
+                preferredClient = prefClient,
+                allowSoftwareAv1 = softAv1,
             )
                 .onSuccess { bundle ->
+                    autoStepDownRungs = 0
+                    smoothPlaybackSinceMs = 0L
                     val preferredHeight = userPreferencesRepository.preferredVideoQualityFlow.first()
                     val autoStream = defaultAutoStreamFor(bundle, mode)
                     val (activeStream, selectedHeight) = if (preferredHeight != null && preferredHeight > 0) {
@@ -570,23 +670,200 @@ class SyncedVideoViewModel @Inject constructor(
                         activeStream = activeStream,
                         selectedHeight = selectedHeight,
                     )
+                    stallLog.start(bundle.videoId)
                     val initialPos = pendingInitialPositionMs ?: 0L
                     pendingInitialPositionMs = null
                     prepareMediaItem(activeStream, initialPos)
                 }
                 .onFailure { error ->
-                    _uiState.value = mapFetchError(error)
+                    val mapped = mapFetchError(error)
+                    if (mapped.message == VIDEO_ERROR_RATE_LIMITED) {
+                        startRateLimitCooldownCountdown()
+                    }
+                    _uiState.value = mapped
                 }
+        }
+    }
+
+    private fun currentSurfaceMode(): VideoSurfaceMode = when {
+        _isFullscreen.value -> VideoSurfaceMode.FULLSCREEN
+        _isInPipMode.value -> VideoSurfaceMode.PIP
+        _isPortraitBackground.value -> VideoSurfaceMode.PORTRAIT_9_16
+        else -> VideoSurfaceMode.INLINE
+    }
+
+    fun isMeteredConnection(): Boolean {
+        val cm = appContext.getSystemService(ConnectivityManager::class.java) ?: return false
+        return cm.isActiveNetworkMetered
+    }
+
+    private fun currentNetworkLabel(): String {
+        val cm = appContext.getSystemService(ConnectivityManager::class.java) ?: return "unknown"
+        val active = cm.activeNetwork ?: return "offline"
+        val caps = cm.getNetworkCapabilities(active) ?: return "unknown"
+        return when {
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ->
+                if (cm.isActiveNetworkMetered) "wifi-metered" else "wifi"
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "cellular"
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "ethernet"
+            else -> "other"
+        }
+    }
+
+    fun autoQualitySummaryLabel(): String {
+        val surface = currentSurfaceMode()
+        val metered = isMeteredConnection()
+        val cap = AutoQualityPolicy.maxHeightFor(surface, metered)
+        return when {
+            cap >= 2160 -> "Auto (up to 4K)"
+            cap >= 1080 -> "Auto (up to 1080p)"
+            else -> "Auto (up to ${cap}p)"
+        }
+    }
+
+    fun onPipModeChanged(inPip: Boolean) {
+        if (_isInPipMode.value == inPip) return
+        _isInPipMode.value = inPip
+        reapplyAutoQualityForSurfaceIfAuto()
+    }
+
+    fun reapplyAutoQualityForSurfaceIfAuto() {
+        val ready = _uiState.value as? SyncedVideoUiState.Ready ?: return
+        if (!ready.isAuto) return
+        val target = defaultAutoStreamFor(ready.bundle, rankingMode.value)
+        if (target.url != ready.activeStream.url) {
+            switchToStream(ready, target, selectedHeight = null)
+        }
+    }
+
+    private fun handleAdaptiveStallStepDown() {
+        val ready = _uiState.value as? SyncedVideoUiState.Ready ?: return
+        if (!ready.isAuto) return
+        val nextLower = AutoQualityPolicy.nextStepDown(
+            current = ready.activeStream,
+            availableStreams = ready.bundle.availableStreams,
+            cap30Fps = cap30Fps.value,
+            allowSoftwareAv1 = allowSoftwareAv1.value,
+            isHardwareAv1Supported = VideoDecoderSupport.hasHardwareAv1Decoder(),
+        ) ?: return
+        autoStepDownRungs++
+        switchToStream(ready, nextLower, selectedHeight = null)
+    }
+
+    private fun scheduleCautiousStepUp() {
+        stepUpCheckJob?.cancel()
+        stepUpCheckJob = viewModelScope.launch {
+            delay(25_000L)
+            val ready = _uiState.value as? SyncedVideoUiState.Ready ?: return@launch
+            if (!ready.isAuto || autoStepDownRungs <= 0) return@launch
+            if (!_playerInitialized || !player.playWhenReady || player.playbackState != Player.STATE_READY) return@launch
+            val bw = bandwidthMeterRef?.bitrateEstimate?.takeIf { it > 0L } ?: lastMeasuredBitrateBps
+            val nextHigher = AutoQualityPolicy.nextStepUp(
+                current = ready.activeStream,
+                availableStreams = ready.bundle.availableStreams,
+                surface = currentSurfaceMode(),
+                isMeteredOrMobile = isMeteredConnection(),
+                cap30Fps = cap30Fps.value,
+                allowSoftwareAv1 = allowSoftwareAv1.value,
+                measuredBitrateBps = bw,
+                isHardwareAv1Supported = VideoDecoderSupport.hasHardwareAv1Decoder(),
+            ) ?: return@launch
+            autoStepDownRungs = (autoStepDownRungs - 1).coerceAtLeast(0)
+            switchToStream(ready, nextHigher, selectedHeight = null)
+        }
+    }
+
+    private fun startRateLimitCooldownCountdown() {
+        cooldownTickJob?.cancel()
+        cooldownTickJob = viewModelScope.launch {
+            while (true) {
+                val remMs = YouTubeRateLimitGuard.shared.remainingCooldownMs()
+                val remSec = ((remMs + 999L) / 1_000L).toInt()
+                _rateLimitCooldownSec.value = remSec
+                if (remSec <= 0) break
+                delay(1_000L)
+            }
+        }
+    }
+
+    fun resetYouTubeSessionAndRetry() {
+        viewModelScope.launch {
+            YouTubeSessionResetter.reset()
+            _rateLimitCooldownSec.value = 0
+            val title = currentTitle ?: return@launch
+            val artist = currentArtist ?: return@launch
+            currentKey = null
+            loadVideo(title, artist, currentGenre, currentDurationMs, pendingInitialPositionMs)
+        }
+    }
+
+    fun adjustManualOffsetMs(deltaMs: Long) {
+        val ready = _uiState.value as? SyncedVideoUiState.Ready ?: return
+        val title = currentTitle ?: return
+        val artist = currentArtist ?: return
+        val updated = (ready.bundle.manualOffsetMs + deltaMs).coerceIn(-30_000L, 30_000L)
+        _uiState.value = ready.copy(bundle = ready.bundle.copy(manualOffsetMs = updated))
+        viewModelScope.launch {
+            videoRepository.saveManualOffsetMs(title, artist, ready.bundle.videoId, updated)
+        }
+    }
+
+    fun resetManualOffsetMs() {
+        val ready = _uiState.value as? SyncedVideoUiState.Ready ?: return
+        val title = currentTitle ?: return
+        val artist = currentArtist ?: return
+        _uiState.value = ready.copy(bundle = ready.bundle.copy(manualOffsetMs = 0L))
+        viewModelScope.launch {
+            videoRepository.saveManualOffsetMs(title, artist, ready.bundle.videoId, 0L)
+        }
+    }
+
+    fun prefetchNextTrack(
+        title: String,
+        artist: String,
+        genre: String?,
+        durationMs: Long?,
+    ) {
+        if (!_isVideoActive.value || title.isBlank() || YouTubeRateLimitGuard.shared.isInCooldown()) return
+        if (title == currentTitle && artist == currentArtist) return
+        prefetchJob?.cancel()
+        prefetchJob = viewModelScope.launch(Dispatchers.IO) {
+            if (!hasInternetConnection(appContext)) return@launch
+            videoRepository.prefetchVideo(
+                trackTitle = title,
+                trackArtist = artist,
+                genre = genre,
+                expectedDurationMs = durationMs,
+                rankingMode = rankingMode.value,
+                hideStillArtVideos = hideStillArtVideos.value,
+                sponsorBlockEnabled = sponsorBlockEnabled.value,
+                preferredClient = preferredClient.value,
+                allowSoftwareAv1 = allowSoftwareAv1.value,
+            )
         }
     }
 
     private fun defaultAutoStreamFor(
         bundle: SyncedVideoStreamBundle,
         mode: SyncedVideoRankingMode,
-    ): YouTubeVideoStream = if (mode == SyncedVideoRankingMode.UHD_4K_8K) {
-        selectBestUhdAutoVideoStream(bundle.availableStreams)
-    } else {
-        bundle.defaultStream
+    ): YouTubeVideoStream {
+        val measured = bandwidthMeterRef?.bitrateEstimate?.takeIf { it > 0L } ?: lastMeasuredBitrateBps
+        val picked = AutoQualityPolicy.selectAutoStream(
+            availableStreams = bundle.availableStreams,
+            surface = currentSurfaceMode(),
+            isMeteredOrMobile = isMeteredConnection(),
+            cap30Fps = cap30Fps.value,
+            allowSoftwareAv1 = allowSoftwareAv1.value,
+            measuredBitrateBps = measured,
+            stepDownRungs = autoStepDownRungs,
+            isHardwareAv1Supported = VideoDecoderSupport.hasHardwareAv1Decoder(),
+        )
+        if (picked != null) return picked
+        return if (mode == SyncedVideoRankingMode.UHD_4K_8K) {
+            selectBestUhdAutoVideoStream(bundle.availableStreams)
+        } else {
+            bundle.defaultStream
+        }
     }
 
     internal fun mapFetchError(
@@ -752,6 +1029,9 @@ class SyncedVideoViewModel @Inject constructor(
             val selectedVideoId = videoRepository.savedVideoOverride(title, artist)
             val mode = userPreferencesRepository.syncedVideoRankingModeFlow.first()
             val hideStillArt = userPreferencesRepository.hideStillArtVideosFlow.first()
+            val sponsorEnabled = userPreferencesRepository.videoSponsorBlockEnabledFlow.first()
+            val prefClient = userPreferencesRepository.videoPreferredClientFlow.first()
+            val softAv1 = userPreferencesRepository.videoAllowSoftwareAv1Flow.first()
             videoRepository.resolveVideo(
                 trackTitle = title,
                 trackArtist = artist,
@@ -762,6 +1042,9 @@ class SyncedVideoViewModel @Inject constructor(
                 rankingMode = mode,
                 hideStillArtVideos = hideStillArt,
                 forceSabr = forceSabr,
+                sponsorBlockEnabled = sponsorEnabled,
+                preferredClient = prefClient,
+                allowSoftwareAv1 = softAv1,
             ).onSuccess { bundle ->
                 val preferredHeight = userPreferencesRepository.preferredVideoQualityFlow.first()
                 val autoStream = defaultAutoStreamFor(bundle, mode)
@@ -912,14 +1195,28 @@ class SyncedVideoViewModel @Inject constructor(
         }
         if (linkRefreshesLeft > 0) {
             linkRefreshesLeft--
-            val escalateToSabr = (httpCode == 403 || httpCode == 410) && !ready.activeStream.isSabr
+            val action = RefusedStreams.classifyAction(
+                failedUrl = ready.activeStream.url,
+                httpCode = httpCode,
+                streamExpiresAtEpochMs = ready.activeStream.expiresAtEpochMs,
+                clientName = ready.bundle.clientName,
+            )
+            if (action == RefusedStreamAction.SWAP_TO_TIZEN) {
+                ClientGateTracker.reportDenied(ready.activeStream.url, ready.bundle.clientName)
+                YouTubeRateLimitGuard.shared.recordRateLimited(isBotWall = true)
+            }
+            val escalateToSabr = action == RefusedStreamAction.REMINT_URL && (httpCode == 403 || httpCode == 410) && !ready.activeStream.isSabr
             refreshCurrentVideoLink(fromErrorRecovery = true, forceSabr = escalateToSabr)
         } else {
-            _uiState.value = if (!hasInternetConnection(appContext)) {
+            val mapped = if (!hasInternetConnection(appContext)) {
                 SyncedVideoUiState.Error(VIDEO_ERROR_OFFLINE)
             } else {
                 mapFetchError(error, "Video stream unavailable")
             }
+            if (mapped.message == VIDEO_ERROR_RATE_LIMITED) {
+                startRateLimitCooldownCountdown()
+            }
+            _uiState.value = mapped
         }
     }
 
@@ -1114,9 +1411,17 @@ class SyncedVideoViewModel @Inject constructor(
         }
     }
 
+    fun onSeekDispatched() {
+        stallLog.onSeek()
+    }
+
     @OptIn(UnstableApi::class)
     override fun onCleared() {
         super.onCleared()
+        prefetchJob?.cancel()
+        cooldownTickJob?.cancel()
+        stepUpCheckJob?.cancel()
+        stallLog.resetSession()
         releaseSabrOrchestrator()
         if (_playerInitialized) {
             player.release()

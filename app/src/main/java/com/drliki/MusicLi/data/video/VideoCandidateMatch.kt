@@ -277,9 +277,13 @@ fun scoreVideoCandidate(
     if (artistOwnsChannel) score += 30 else if (wantedArtist.isNotBlank()) score += 15
     val isOfficialVideo = "official music video" in title || "official video" in title
     val isMusicVideo = "music video" in title || "official visualizer" in title || "video song" in title || "full video" in title
+    // YouTube Music occasionally catalogs official music videos as podcast episodes (Flow #3005).
+    val isPodcastListedMv = ("episode" in words || "podcast" in words) && (isOfficialVideo || "music video" in title)
     val isLyricOrVis = "lyric" in words || "lyrics" in words || "lyrical" in words ||
         "visualizer" in words || "visualiser" in words || "kinetic" in words
     val isUhd = is4kBadged || "4k" in words || "8k" in words || "2160p" in words || "4320p" in words || "uhd" in words
+
+    if (isPodcastListedMv) score += 25
 
     when (rankingMode) {
         SyncedVideoRankingMode.BALANCED_OMV -> {

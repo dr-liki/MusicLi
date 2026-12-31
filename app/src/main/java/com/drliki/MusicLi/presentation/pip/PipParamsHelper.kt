@@ -25,10 +25,39 @@ internal object PipParamsHelper {
     val ACTION_PIP_PREVIOUS = "${BuildConfig.APPLICATION_ID}.ACTION_PIP_PREVIOUS"
     val ACTION_PIP_PLAY_PAUSE = "${BuildConfig.APPLICATION_ID}.ACTION_PIP_PLAY_PAUSE"
     val ACTION_PIP_NEXT = "${BuildConfig.APPLICATION_ID}.ACTION_PIP_NEXT"
+    val ACTION_PIP_REWIND = "${BuildConfig.APPLICATION_ID}.ACTION_PIP_REWIND"
+    val ACTION_PIP_FORWARD = "${BuildConfig.APPLICATION_ID}.ACTION_PIP_FORWARD"
+    val ACTION_PIP_REPLAY = "${BuildConfig.APPLICATION_ID}.ACTION_PIP_REPLAY"
+    val ACTION_PIP_RETRY = "${BuildConfig.APPLICATION_ID}.ACTION_PIP_RETRY"
 
     private const val REQUEST_CODE_PREVIOUS = 7101
     private const val REQUEST_CODE_PLAY_PAUSE = 7102
     private const val REQUEST_CODE_NEXT = 7103
+    private const val REQUEST_CODE_REWIND = 7104
+    private const val REQUEST_CODE_FORWARD = 7105
+    private const val REQUEST_CODE_REPLAY = 7106
+    private const val REQUEST_CODE_RETRY = 7107
+
+    enum class PipStopState { NONE, ENDED, FAILED }
+
+    enum class PipButtonKind { PREVIOUS, REWIND, PLAY, PAUSE, REPLAY, RETRY, FORWARD, NEXT }
+
+    fun pipButtonSequence(
+        isPlaying: Boolean,
+        stopState: PipStopState = PipStopState.NONE,
+        useSeekButtons: Boolean = false,
+        systemRtl: Boolean = false,
+    ): List<PipButtonKind> {
+        val left = if (useSeekButtons) PipButtonKind.REWIND else PipButtonKind.PREVIOUS
+        val right = if (useSeekButtons) PipButtonKind.FORWARD else PipButtonKind.NEXT
+        val center = when (stopState) {
+            PipStopState.ENDED -> PipButtonKind.REPLAY
+            PipStopState.FAILED -> PipButtonKind.RETRY
+            PipStopState.NONE -> if (isPlaying) PipButtonKind.PAUSE else PipButtonKind.PLAY
+        }
+        val ltr = listOf(left, center, right)
+        return if (systemRtl) ltr.reversed() else ltr
+    }
 
     fun aspectRatioComponents(widthRatio: Float): Pair<Int, Int> {
         val safeRatio = if (widthRatio.isFinite() && widthRatio > 0f) {
@@ -63,12 +92,14 @@ internal object PipParamsHelper {
     fun buildRemoteActions(
         context: Context,
         isPlaying: Boolean,
+        stopState: PipStopState = PipStopState.NONE,
+        useSeekButtons: Boolean = false,
     ): List<RemoteAction> {
         fun action(
             requestCode: Int,
             intentAction: String,
             iconRes: Int,
-            labelRes: Int,
+            label: String,
         ): RemoteAction {
             val pendingIntent = PendingIntent.getBroadcast(
                 context,
@@ -76,7 +107,6 @@ internal object PipParamsHelper {
                 Intent(intentAction).setPackage(context.packageName),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
-            val label = context.getString(labelRes)
             return RemoteAction(
                 Icon.createWithResource(context, iconRes),
                 label,
@@ -85,26 +115,64 @@ internal object PipParamsHelper {
             )
         }
 
-        return listOf(
-            action(
-                requestCode = REQUEST_CODE_PREVIOUS,
-                intentAction = ACTION_PIP_PREVIOUS,
-                iconRes = R.drawable.rounded_skip_previous_24,
-                labelRes = R.string.pip_action_previous,
-            ),
-            action(
-                requestCode = REQUEST_CODE_PLAY_PAUSE,
-                intentAction = ACTION_PIP_PLAY_PAUSE,
-                iconRes = if (isPlaying) R.drawable.rounded_pause_24 else R.drawable.rounded_play_arrow_24,
-                labelRes = if (isPlaying) R.string.pip_action_pause else R.string.pip_action_play,
-            ),
-            action(
-                requestCode = REQUEST_CODE_NEXT,
-                intentAction = ACTION_PIP_NEXT,
-                iconRes = R.drawable.rounded_skip_next_24,
-                labelRes = R.string.pip_action_next,
-            ),
-        )
+        val isRtl = context.resources.configuration.layoutDirection == android.view.View.LAYOUT_DIRECTION_RTL
+        return pipButtonSequence(
+            isPlaying = isPlaying,
+            stopState = stopState,
+            useSeekButtons = useSeekButtons,
+            systemRtl = isRtl,
+        ).map { kind ->
+            when (kind) {
+                PipButtonKind.PREVIOUS -> action(
+                    REQUEST_CODE_PREVIOUS,
+                    ACTION_PIP_PREVIOUS,
+                    R.drawable.rounded_skip_previous_24,
+                    context.getString(R.string.pip_action_previous),
+                )
+                PipButtonKind.REWIND -> action(
+                    REQUEST_CODE_REWIND,
+                    ACTION_PIP_REWIND,
+                    android.R.drawable.ic_media_rew,
+                    "Rewind 10s",
+                )
+                PipButtonKind.PLAY -> action(
+                    REQUEST_CODE_PLAY_PAUSE,
+                    ACTION_PIP_PLAY_PAUSE,
+                    R.drawable.rounded_play_arrow_24,
+                    context.getString(R.string.pip_action_play),
+                )
+                PipButtonKind.PAUSE -> action(
+                    REQUEST_CODE_PLAY_PAUSE,
+                    ACTION_PIP_PLAY_PAUSE,
+                    R.drawable.rounded_pause_24,
+                    context.getString(R.string.pip_action_pause),
+                )
+                PipButtonKind.REPLAY -> action(
+                    REQUEST_CODE_REPLAY,
+                    ACTION_PIP_REPLAY,
+                    android.R.drawable.ic_menu_revert,
+                    "Replay",
+                )
+                PipButtonKind.RETRY -> action(
+                    REQUEST_CODE_RETRY,
+                    ACTION_PIP_RETRY,
+                    android.R.drawable.ic_popup_sync,
+                    "Retry",
+                )
+                PipButtonKind.FORWARD -> action(
+                    REQUEST_CODE_FORWARD,
+                    ACTION_PIP_FORWARD,
+                    android.R.drawable.ic_media_ff,
+                    "Forward 10s",
+                )
+                PipButtonKind.NEXT -> action(
+                    REQUEST_CODE_NEXT,
+                    ACTION_PIP_NEXT,
+                    R.drawable.rounded_skip_next_24,
+                    context.getString(R.string.pip_action_next),
+                )
+            }
+        }
     }
 
     fun buildPipParams(
@@ -114,6 +182,8 @@ internal object PipParamsHelper {
         videoAspectRatio: Float,
         autoEnterEnabled: Boolean,
         sourceRectHint: Rect? = null,
+        stopState: PipStopState = PipStopState.NONE,
+        useSeekButtons: Boolean = false,
     ): PictureInPictureParams {
         val aspect = if (isVideoMode) {
             clampedAspectRatio(videoAspectRatio)
@@ -122,7 +192,7 @@ internal object PipParamsHelper {
         }
         return PictureInPictureParams.Builder()
             .setAspectRatio(aspect)
-            .setActions(buildRemoteActions(context, isPlaying))
+            .setActions(buildRemoteActions(context, isPlaying, stopState, useSeekButtons))
             .apply {
                 if (sourceRectHint != null && !sourceRectHint.isEmpty) {
                     setSourceRectHint(sourceRectHint)

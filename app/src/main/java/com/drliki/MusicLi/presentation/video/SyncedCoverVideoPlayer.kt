@@ -191,6 +191,7 @@ fun SyncedCoverVideoPlayer(
                     }
                 }
                 is SyncedVideoUiState.Error -> {
+                    val cooldownSec by viewModel.rateLimitCooldownSec.collectAsStateWithLifecycle()
                     SyncedVideoStatusPrompt(
                         message = state.message,
                         onRetry = {
@@ -200,6 +201,10 @@ fun SyncedCoverVideoPlayer(
                             viewModel.openVideoPicker(trackTitle, trackArtist, genre, audioDurationMs)
                         },
                         chooseVideoLabel = stringResource(R.string.video_choose_video),
+                        cooldownSeconds = if (state.message == VIDEO_ERROR_RATE_LIMITED) cooldownSec else 0,
+                        onResetSession = if (state.message == VIDEO_ERROR_RATE_LIMITED) {
+                            { viewModel.resetYouTubeSessionAndRetry() }
+                        } else null,
                     )
                 }
                 is SyncedVideoUiState.Ready -> {
@@ -469,6 +474,8 @@ fun SyncedCoverVideoPlayer(
                             selectedHeight = state.selectedHeight,
                             onSelectQuality = { viewModel.selectQuality(it) },
                             onDismiss = { showQualityDialog = false },
+                            autoSummaryLabel = viewModel.autoQualitySummaryLabel(),
+                            durationMsFallback = audioDurationMs.takeIf { it > 0L },
                         )
                     }
                 }
@@ -501,6 +508,8 @@ internal fun SyncedVideoStatusPrompt(
     onChooseVideo: () -> Unit,
     chooseVideoLabel: String,
     modifier: Modifier = Modifier,
+    cooldownSeconds: Int = 0,
+    onResetSession: (() -> Unit)? = null,
 ) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -508,7 +517,7 @@ internal fun SyncedVideoStatusPrompt(
         modifier = modifier.padding(16.dp),
     ) {
         Text(
-            text = message,
+            text = if (cooldownSeconds > 0) "$message (retry in ${cooldownSeconds}s)" else message,
             color = Color.White.copy(alpha = 0.88f),
             fontSize = 13.sp,
             textAlign = TextAlign.Center,
@@ -529,6 +538,17 @@ internal fun SyncedVideoStatusPrompt(
                 Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(6.dp))
                 Text(stringResource(R.string.cloud_download_retry))
+            }
+            if (onResetSession != null) {
+                FilledTonalButton(
+                    onClick = onResetSession,
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = Color.White.copy(alpha = 0.22f),
+                        contentColor = Color.White,
+                    ),
+                ) {
+                    Text("Reset Session")
+                }
             }
             FilledTonalButton(
                 onClick = onChooseVideo,

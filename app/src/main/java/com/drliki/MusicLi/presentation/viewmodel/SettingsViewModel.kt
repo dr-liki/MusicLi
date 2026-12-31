@@ -180,10 +180,16 @@ data class SettingsUiState(
     val preferredVideoQuality: Int = 720,
     val syncedVideoRankingMode: SyncedVideoRankingMode = SyncedVideoRankingMode.default,
     val hideStillArtVideos: Boolean = true,
+    val videoCap30Fps: Boolean = false,
+    val videoAllowSoftwareAv1: Boolean = false,
+    val videoPreferredClient: com.drliki.MusicLi.data.video.PreferredYouTubeClient =
+        com.drliki.MusicLi.data.video.PreferredYouTubeClient.AUTOMATIC,
+    val videoSponsorBlockEnabled: Boolean = true,
     val onlineTagSearchEnabled: Boolean = true,
     val onlineTagLanguageAsGenre: Boolean = false,
     val pipAutoEnterMode: PipAutoEnterMode = PipAutoEnterMode.default,
     val pipShowLyrics: Boolean = true,
+    val pipUseSeekButtons: Boolean = false,
     val showHomePlayQueue: Boolean = true,
     val homePlayQueueDisplayMode: HomePlayQueueDisplayMode = HomePlayQueueDisplayMode.default,
     val showHomeResumeQueues: Boolean = true,
@@ -923,6 +929,36 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             userPreferencesRepository.hideStillArtVideosFlow.collect { hide ->
                 _uiState.update { it.copy(hideStillArtVideos = hide) }
+            }
+        }
+
+        viewModelScope.launch {
+            userPreferencesRepository.videoCap30FpsFlow.collect { enabled ->
+                _uiState.update { it.copy(videoCap30Fps = enabled) }
+            }
+        }
+
+        viewModelScope.launch {
+            userPreferencesRepository.videoAllowSoftwareAv1Flow.collect { enabled ->
+                _uiState.update { it.copy(videoAllowSoftwareAv1 = enabled) }
+            }
+        }
+
+        viewModelScope.launch {
+            userPreferencesRepository.videoPreferredClientFlow.collect { client ->
+                _uiState.update { it.copy(videoPreferredClient = client) }
+            }
+        }
+
+        viewModelScope.launch {
+            userPreferencesRepository.videoSponsorBlockEnabledFlow.collect { enabled ->
+                _uiState.update { it.copy(videoSponsorBlockEnabled = enabled) }
+            }
+        }
+
+        viewModelScope.launch {
+            userPreferencesRepository.pipUseSeekButtonsFlow.collect { enabled ->
+                _uiState.update { it.copy(pipUseSeekButtons = enabled) }
             }
         }
 
@@ -1877,6 +1913,42 @@ class SettingsViewModel @Inject constructor(
     fun setPipShowLyrics(enabled: Boolean) {
         viewModelScope.launch {
             userPreferencesRepository.setPipShowLyrics(enabled)
+        }
+    }
+
+    fun setPipUseSeekButtons(enabled: Boolean) {
+        viewModelScope.launch {
+            userPreferencesRepository.setPipUseSeekButtons(enabled)
+        }
+    }
+
+    fun setVideoCap30Fps(enabled: Boolean) {
+        viewModelScope.launch {
+            userPreferencesRepository.setVideoCap30Fps(enabled)
+        }
+    }
+
+    fun setVideoAllowSoftwareAv1(enabled: Boolean) {
+        viewModelScope.launch {
+            userPreferencesRepository.setVideoAllowSoftwareAv1(enabled)
+        }
+    }
+
+    fun setVideoPreferredClient(client: com.drliki.MusicLi.data.video.PreferredYouTubeClient) {
+        viewModelScope.launch {
+            userPreferencesRepository.setVideoPreferredClient(client)
+        }
+    }
+
+    fun setVideoSponsorBlockEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            userPreferencesRepository.setVideoSponsorBlockEnabled(enabled)
+        }
+    }
+
+    fun resetYouTubeSession() {
+        viewModelScope.launch {
+            com.drliki.MusicLi.data.video.YouTubeSessionResetter.reset()
         }
     }
 

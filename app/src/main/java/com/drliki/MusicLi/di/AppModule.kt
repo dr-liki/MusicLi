@@ -35,6 +35,7 @@ import com.drliki.MusicLi.data.database.MIGRATION_8_9
 import com.drliki.MusicLi.data.database.MIGRATION_9_10
 import com.drliki.MusicLi.data.database.MIGRATION_10_11
 import com.drliki.MusicLi.data.database.MIGRATION_11_12
+import com.drliki.MusicLi.data.database.MIGRATION_12_13
 import com.drliki.MusicLi.data.database.MusicDao
 import com.drliki.MusicLi.data.database.OfflineTrackDao
 import com.drliki.MusicLi.data.database.PixelPlayerDatabase
@@ -155,6 +156,7 @@ object AppModule {
                 MIGRATION_9_10,
                 MIGRATION_10_11,
                 MIGRATION_11_12,
+                MIGRATION_12_13,
             )
             .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
 

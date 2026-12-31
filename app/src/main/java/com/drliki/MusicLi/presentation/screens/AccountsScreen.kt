@@ -51,6 +51,7 @@ import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.HighQuality
 import androidx.compose.material.icons.rounded.MotionPhotosOn
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material.icons.rounded.Sync
@@ -420,6 +421,106 @@ fun AccountsScreen(
                                 )
                             },
                             modifier = Modifier.settingHighlight("item_playback_hide_still_art_videos", highlightKey)
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        ThemeSelectorItem(
+                            label = "Preferred YouTube client",
+                            description = "Override which client runs first if your network blocks the default ladder",
+                            options = linkedMapOf<String, String>().apply {
+                                com.drliki.MusicLi.data.video.PreferredYouTubeClient.entries.forEach { client ->
+                                    put(client.storageKey, client.label)
+                                }
+                            },
+                            selectedKey = settingsUiState.videoPreferredClient.storageKey,
+                            onSelectionChanged = { key ->
+                                settingsViewModel.setVideoPreferredClient(
+                                    com.drliki.MusicLi.data.video.PreferredYouTubeClient.fromStorageKey(key)
+                                )
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    Icons.Filled.SmartDisplay,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.secondary
+                                )
+                            },
+                            enabled = settingsUiState.syncedVideoEnabled,
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        SwitchSettingItem(
+                            title = "Cap video at 30 fps",
+                            subtitle = "Prefer 30 fps streams to save battery and mobile data",
+                            checked = settingsUiState.videoCap30Fps,
+                            onCheckedChange = settingsViewModel::setVideoCap30Fps,
+                            leadingIcon = {
+                                Icon(
+                                    Icons.Rounded.HighQuality,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.secondary
+                                )
+                            },
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        SwitchSettingItem(
+                            title = "Allow software AV1 decoding",
+                            subtitle = "Opt in on devices without hardware AV1 (may use more battery)",
+                            checked = settingsUiState.videoAllowSoftwareAv1,
+                            onCheckedChange = settingsViewModel::setVideoAllowSoftwareAv1,
+                            leadingIcon = {
+                                Icon(
+                                    Icons.Rounded.HighQuality,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.secondary
+                                )
+                            },
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        SwitchSettingItem(
+                            title = "SponsorBlock sync & skips",
+                            subtitle = "Align intro offsets and skip mid-video non-music segments visually",
+                            checked = settingsUiState.videoSponsorBlockEnabled,
+                            onCheckedChange = settingsViewModel::setVideoSponsorBlockEnabled,
+                            leadingIcon = {
+                                Icon(
+                                    Icons.Filled.SmartDisplay,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.secondary
+                                )
+                            },
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        SettingsItem(
+                            title = "Reset YouTube session",
+                            subtitle = "Clears visitor identity, client demotions, and rate-limit cooldowns",
+                            leadingIcon = {
+                                Icon(
+                                    Icons.Rounded.Refresh,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.secondary
+                                )
+                            },
+                            onClick = {
+                                settingsViewModel.resetYouTubeSession()
+                                android.widget.Toast.makeText(
+                                    context,
+                                    "YouTube session reset",
+                                    android.widget.Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        SwitchSettingItem(
+                            title = "Rewind / Forward in PiP",
+                            subtitle = "Replace Previous / Next PiP buttons with 10s seek buttons",
+                            checked = settingsUiState.pipUseSeekButtons,
+                            onCheckedChange = settingsViewModel::setPipUseSeekButtons,
+                            leadingIcon = {
+                                Icon(
+                                    Icons.Filled.PictureInPictureAlt,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.secondary
+                                )
+                            },
                         )
                         Spacer(modifier = Modifier.height(2.dp))
                         SwitchSettingItem(

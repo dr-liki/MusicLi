@@ -92,7 +92,13 @@ internal object VideoDecoderSupport {
             (fps <= 30 && (isSizeSupported(w, height) || isSizeSupported(height, w)))
     }
 
-    fun canDecode(codec: String?, width: Int, height: Int, fps: Int = 30): Boolean {
+    fun canDecode(
+        codec: String?,
+        width: Int,
+        height: Int,
+        fps: Int = 30,
+        allowSoftwareAv1: Boolean = false,
+    ): Boolean {
         val mime = videoCodecMime(codec) ?: return true
         if (decoders.isEmpty()) return true
         val w = if (width > 0) width else (height * 16 / 9 + 1) / 2 * 2
@@ -106,13 +112,19 @@ internal object VideoDecoderSupport {
             }.getOrDefault(false)
         }
         if (matching.isEmpty()) return false
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
-            (height > 1080 || (height >= 720 && mime == "video/av01") || (height >= 1080 && fps > 30))
-        ) {
-            return matching.any { it.isHardwareAccelerated }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            if (mime == "video/av01" && height >= 720) {
+                return if (allowSoftwareAv1) true else matching.any { it.isHardwareAccelerated }
+            }
+            if (height > 1080 || (height >= 1080 && fps > 30)) {
+                return matching.any { it.isHardwareAccelerated }
+            }
         }
         return true
     }
+
+    fun hasHardwareAv1Decoder(height: Int = 1080, fps: Int = 30): Boolean =
+        isHardwareAcceleratedSupported("av1", (height * 16 / 9 + 1) / 2 * 2, height, fps)
 
     fun isHardwareAcceleratedSupported(codec: String?, width: Int, height: Int, fps: Int = 30): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return false
@@ -252,13 +264,21 @@ class YouTubeStreamExtractor @Inject constructor(
     suspend fun resolveVideoStreamBundle(
         videoId: String,
         forceSabr: Boolean = false,
+        preferredClient: PreferredYouTubeClient = PreferredYouTubeClient.AUTOMATIC,
+        allowSoftwareAv1: Boolean = false,
     ): SyncedVideoStreamBundle = withContext(Dispatchers.IO) {
         val now = System.currentTimeMillis()
         initialize()
 
         // 1. Flow-grade multi-client extraction ladder:
-        //    VISIONOS -> (SABR upgrade if <720p) -> WEB/MWEB SABR -> TV_TIZEN -> ANDROID_VR -> MOBILE -> Demoted/Reroll
-        val flowOutcome = FlowVideoExtractor.extractBundle(videoId = videoId, now = now, forceSabr = forceSabr)
+        //    (Preferred client override) -> (Tizen promotion if walled) -> VISIONOS -> WEB/MWEB SABR -> TV_TIZEN -> ANDROID_VR -> MOBILE -> SpareWebSession/Reroll
+        val flowOutcome = FlowVideoExtractor.extractBundle(
+            videoId = videoId,
+            now = now,
+            forceSabr = forceSabr,
+            preferredClient = preferredClient,
+            allowSoftwareAv1 = allowSoftwareAv1,
+        )
         flowOutcome?.bundle?.let { return@withContext it }
 
         // 2. Fall back to NewPipeExtractor (supporting videoOnly + progressive muxed videoStreams)

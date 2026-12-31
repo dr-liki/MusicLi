@@ -51,6 +51,8 @@ internal object FlowVideoExtractor {
     private data class ExtractionKey(
         val videoId: String,
         val forceSabr: Boolean,
+        val preferredClient: PreferredYouTubeClient,
+        val allowSoftwareAv1: Boolean,
     )
 
     private val coalescer = InFlightRequestCoalescer<ExtractionKey, ExtractionOutcome?>(
@@ -67,30 +69,49 @@ internal object FlowVideoExtractor {
         videoId: String,
         now: Long = System.currentTimeMillis(),
         forceSabr: Boolean = false,
-    ): ExtractionOutcome? = coalescer.run(ExtractionKey(videoId, forceSabr)) {
+        preferredClient: PreferredYouTubeClient = PreferredYouTubeClient.AUTOMATIC,
+        allowSoftwareAv1: Boolean = false,
+    ): ExtractionOutcome? = coalescer.run(ExtractionKey(videoId, forceSabr, preferredClient, allowSoftwareAv1)) {
         withContext(Dispatchers.IO) {
             dropGatesOnIdentityChange()
             val failureReasons = mutableListOf<String>()
+            val spareWebSession = SpareWebSession()
 
             if (forceSabr) {
-                trySabrClients(videoId, failureReasons, now)?.let {
+                trySabrClients(videoId, failureReasons, now, allowSoftwareAv1, spareWebSession)?.let {
+                    YouTubeRateLimitGuard.shared.recordSuccess()
                     return@withContext ExtractionOutcome(bundle = it)
                 }
             }
 
             val walledGeneration = WebPoTokenSession.identityGeneration
-            walkLadder(videoId, failureReasons, now)?.let {
+            walkLadder(videoId, failureReasons, now, preferredClient, allowSoftwareAv1, spareWebSession)?.let {
+                YouTubeRateLimitGuard.shared.recordSuccess()
                 return@withContext ExtractionOutcome(bundle = it)
             }
 
+            spareWebSession.take()?.let { spare ->
+                Log.i(TAG, "Recovered $videoId via SpareWebSession fallback")
+                return@withContext ExtractionOutcome(bundle = spare)
+            }
+
             val walled = isBotWall(failureReasons)
+            val rateLimited = isRateLimited(failureReasons)
+            if (walled || rateLimited) {
+                YouTubeRateLimitGuard.shared.recordRateLimited(isBotWall = walled)
+            }
             val reroll = if (walled) WebPoTokenSession.rerollAfterPlayerWall(walledGeneration) else null
             if (walled) PagePoToken.discardAll()
             if (reroll == PlayerWallReroll.REROLLED) {
                 dropGatesOnIdentityChange()
                 val retryReasons = mutableListOf<String>()
-                walkLadder(videoId, retryReasons, now)?.let {
+                val retrySpare = SpareWebSession()
+                walkLadder(videoId, retryReasons, now, preferredClient, allowSoftwareAv1, retrySpare)?.let {
+                    YouTubeRateLimitGuard.shared.recordSuccess()
                     return@withContext ExtractionOutcome(bundle = it)
+                }
+                retrySpare.take()?.let { spare ->
+                    return@withContext ExtractionOutcome(bundle = spare)
                 }
                 failureReasons.addAll(retryReasons)
             }
@@ -127,27 +148,57 @@ internal object FlowVideoExtractor {
         videoId: String,
         failureReasons: MutableList<String>,
         now: Long,
+        preferredClient: PreferredYouTubeClient,
+        allowSoftwareAv1: Boolean,
+        spareWebSession: SpareWebSession,
     ): SyncedVideoStreamBundle? {
+        // 0. User-selected preferred client override (A4)
+        when (preferredClient) {
+            PreferredYouTubeClient.AUTOMATIC, PreferredYouTubeClient.VISIONOS -> Unit
+            PreferredYouTubeClient.MWEB -> trySabrClients(
+                videoId, failureReasons, now, allowSoftwareAv1, spareWebSession, listOf(VideoInnerTubeClient.MWEB),
+            )?.let { return it }
+            PreferredYouTubeClient.WEB -> trySabrClients(
+                videoId, failureReasons, now, allowSoftwareAv1, spareWebSession, listOf(VideoInnerTubeClient.WEB),
+            )?.let { return it }
+            PreferredYouTubeClient.TV_TIZEN -> TizenStreamResolver.resolve(videoId, failureReasons)?.let { (res, fmts) ->
+                toBundleFromFormats(videoId, res, fmts, VideoInnerTubeClient.TV_TIZEN, now, allowSoftwareAv1 = allowSoftwareAv1)?.let { return it }
+            }
+            PreferredYouTubeClient.TV_SIMPLY -> tryDirectClients(
+                videoId, listOf(VideoInnerTubeClient.TVHTML5_SIMPLY), failureReasons, now = now, allowSoftwareAv1 = allowSoftwareAv1,
+            )?.let { return it }
+            PreferredYouTubeClient.ANDROID_VR -> tryDirectClients(
+                videoId, VideoInnerTubeClient.ANDROID_VR_CLIENTS, failureReasons, now = now, allowSoftwareAv1 = allowSoftwareAv1,
+            )?.let { return maybeUpgradeToSabr(videoId, it, failureReasons, now, allowSoftwareAv1, spareWebSession) }
+        }
+
+        // Promote TV_TIZEN when app clients were recently bot-walled (RL5).
+        if (YouTubeRateLimitGuard.shared.shouldPromoteTizen()) {
+            TizenStreamResolver.resolve(videoId, failureReasons)?.let { (res, fmts) ->
+                toBundleFromFormats(videoId, res, fmts, VideoInnerTubeClient.TV_TIZEN, now, allowSoftwareAv1 = allowSoftwareAv1)?.let { return it }
+            }
+        }
+
         // 1. Fast token-free VISIONOS client (ungated)
         val fastClients = FAST_CLIENTS.ungated()
         if (fastClients.isEmpty()) {
             // Walled on fast clients: go straight to TV_TIZEN first
             TizenStreamResolver.resolve(videoId, failureReasons)?.let { (res, fmts) ->
-                toBundleFromFormats(videoId, res, fmts, VideoInnerTubeClient.TV_TIZEN, now)?.let { return it }
+                toBundleFromFormats(videoId, res, fmts, VideoInnerTubeClient.TV_TIZEN, now, allowSoftwareAv1 = allowSoftwareAv1)?.let { return it }
             }
         } else {
-            tryDirectClients(videoId, fastClients, failureReasons, now = now, retryTimeoutOnce = true)?.let { direct ->
-                return maybeUpgradeToSabr(videoId, direct, failureReasons, now)
+            tryDirectClients(videoId, fastClients, failureReasons, now = now, retryTimeoutOnce = true, allowSoftwareAv1 = allowSoftwareAv1)?.let { direct ->
+                return maybeUpgradeToSabr(videoId, direct, failureReasons, now, allowSoftwareAv1, spareWebSession)
             }
         }
 
         // 2. Durable path: WEB / MWEB + PagePoToken / WebPoTokenSession + SABR
-        trySabrClients(videoId, failureReasons, now)?.let { return it }
+        trySabrClients(videoId, failureReasons, now, allowSoftwareAv1, spareWebSession)?.let { return it }
 
         // 3. TV_TIZEN (plays music-label, kids, and walled tracks when app clients fail)
         if (fastClients.isNotEmpty()) {
             TizenStreamResolver.resolve(videoId, failureReasons)?.let { (res, fmts) ->
-                toBundleFromFormats(videoId, res, fmts, VideoInnerTubeClient.TV_TIZEN, now)?.let { return it }
+                toBundleFromFormats(videoId, res, fmts, VideoInnerTubeClient.TV_TIZEN, now, allowSoftwareAv1 = allowSoftwareAv1)?.let { return it }
             }
         }
 
@@ -157,8 +208,9 @@ internal object FlowVideoExtractor {
             VideoInnerTubeClient.ANDROID_VR_CLIENTS.ungated(),
             failureReasons,
             now = now,
+            allowSoftwareAv1 = allowSoftwareAv1,
         )?.let { direct ->
-            return maybeUpgradeToSabr(videoId, direct, failureReasons, now)
+            return maybeUpgradeToSabr(videoId, direct, failureReasons, now, allowSoftwareAv1, spareWebSession)
         }
 
         // 5. Last resort clients (including muxed formats fallback & untransformed n if needed)
@@ -168,13 +220,16 @@ internal object FlowVideoExtractor {
             failureReasons,
             now = now,
             allowUntransformedN = true,
+            allowSoftwareAv1 = allowSoftwareAv1,
         )?.let { return it }
 
         // 6. Retry demoted clients if every non-demoted path failed
         val demoted = (FAST_CLIENTS + VideoInnerTubeClient.ANDROID_VR_CLIENTS + LAST_RESORT_CLIENTS)
             .filter { ClientGateTracker.isGated(it.clientName) }
         if (demoted.isNotEmpty()) {
-            tryDirectClients(videoId, demoted, failureReasons, now = now, allowUntransformedN = true)?.let { return it }
+            tryDirectClients(
+                videoId, demoted, failureReasons, now = now, allowUntransformedN = true, allowSoftwareAv1 = allowSoftwareAv1,
+            )?.let { return it }
         }
 
         return null
@@ -187,6 +242,7 @@ internal object FlowVideoExtractor {
         now: Long,
         allowUntransformedN: Boolean = false,
         retryTimeoutOnce: Boolean = false,
+        allowSoftwareAv1: Boolean = false,
     ): SyncedVideoStreamBundle? = coroutineScope {
         if (clients.isEmpty()) return@coroutineScope null
         val sts = if (clients.any { it.useSignatureTimestamp }) {
@@ -260,7 +316,7 @@ internal object FlowVideoExtractor {
                     finalFormats
                 }
 
-                val bundle = toBundleFromFormats(videoId, response, potFormats, client, now, isMuxedFallback)
+                val bundle = toBundleFromFormats(videoId, response, potFormats, client, now, isMuxedFallback, allowSoftwareAv1)
                 if (bundle != null) {
                     mint?.cancel()
                     return@coroutineScope bundle
@@ -314,6 +370,7 @@ internal object FlowVideoExtractor {
         client: VideoInnerTubeClient,
         now: Long,
         isMuxedFallback: Boolean = false,
+        allowSoftwareAv1: Boolean = false,
     ): SyncedVideoStreamBundle? {
         val durationSec = response.videoDetails?.lengthSeconds?.toLongOrNull() ?: 0L
         var pairedAudioUrl: String? = null
@@ -359,7 +416,9 @@ internal object FlowVideoExtractor {
         if (extracted.isEmpty()) return null
 
         val decodable = extracted.filter {
-            VideoDecoderSupport.canDecode(it.codec, it.width ?: 0, it.height ?: 0, it.fps ?: 30)
+            VideoDecoderSupport.canDecode(
+                it.codec, it.width ?: 0, it.height ?: 0, it.fps ?: 30, allowSoftwareAv1 = allowSoftwareAv1,
+            )
         }.ifEmpty { extracted }
 
         val streamsByHeight = decodable
@@ -381,6 +440,7 @@ internal object FlowVideoExtractor {
                 "Referer" to "$YOUTUBE_ORIGIN/",
             ),
             clientName = client.clientName,
+            storyboardSpec = response.storyboards?.playerStoryboardSpecRenderer?.spec,
         )
     }
 
@@ -389,17 +449,20 @@ internal object FlowVideoExtractor {
         direct: SyncedVideoStreamBundle,
         failureReasons: MutableList<String>,
         now: Long,
+        allowSoftwareAv1: Boolean,
+        spareWebSession: SpareWebSession,
     ): SyncedVideoStreamBundle {
         val directMaxHeight = direct.availableStreams.maxOfOrNull { it.height ?: 0 } ?: 0
         if (!SabrRoutingPolicy.shouldAttemptSabrUpgrade(directMaxHeight)) return direct
         val sabrBundle = withTimeoutOrNull(SabrRoutingPolicy.UPGRADE_BUDGET_MS) {
-            trySabrClients(videoId, failureReasons, now)
+            trySabrClients(videoId, failureReasons, now, allowSoftwareAv1, spareWebSession)
         } ?: return direct
         val sabrMaxHeight = sabrBundle.availableStreams.maxOfOrNull { it.height ?: 0 } ?: 0
         return if (SabrRoutingPolicy.upgradeReplacesDirect(directMaxHeight, sabrMaxHeight)) {
             Log.i(TAG, "Upgraded $videoId from ${directMaxHeight}p direct to ${sabrMaxHeight}p SABR")
             sabrBundle
         } else {
+            spareWebSession.keep(sabrBundle)
             direct
         }
     }
@@ -408,8 +471,11 @@ internal object FlowVideoExtractor {
         videoId: String,
         failureReasons: MutableList<String>,
         now: Long,
+        allowSoftwareAv1: Boolean,
+        spareWebSession: SpareWebSession,
+        clientOrder: List<VideoInnerTubeClient> = SABR_CLIENTS,
     ): SyncedVideoStreamBundle? {
-        val clients = SABR_CLIENTS.ungated()
+        val clients = clientOrder.ungated()
         for (client in clients) {
             val (response, baseSabrInfo, liveClient) = resolveWebSabrRaw(
                 videoId = videoId,
@@ -467,7 +533,9 @@ internal object FlowVideoExtractor {
             if (extracted.isEmpty()) continue
 
             val decodable = extracted.filter {
-                VideoDecoderSupport.canDecode(it.codec, it.width ?: 0, it.height ?: 0, it.fps ?: 30)
+                VideoDecoderSupport.canDecode(
+                    it.codec, it.width ?: 0, it.height ?: 0, it.fps ?: 30, allowSoftwareAv1 = allowSoftwareAv1,
+                )
             }.ifEmpty { extracted }
 
             val streamsByHeight = decodable
@@ -477,14 +545,17 @@ internal object FlowVideoExtractor {
             if (available.isEmpty()) continue
 
             val defaultStream = selectDefaultAutoVideoStream(available)
-            return SyncedVideoStreamBundle(
+            val bundle = SyncedVideoStreamBundle(
                 videoId = videoId,
                 defaultStream = defaultStream,
                 availableStreams = available,
                 clientName = "${liveClient.clientName}_SABR",
                 sabrInfo = defaultStream.sabrInfo ?: baseSabrInfo,
                 sabrClient = liveClient,
+                storyboardSpec = response.storyboards?.playerStoryboardSpecRenderer?.spec,
             )
+            spareWebSession.keep(bundle)
+            return bundle
         }
         return null
     }

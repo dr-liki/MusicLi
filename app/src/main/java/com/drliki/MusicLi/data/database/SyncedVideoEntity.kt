@@ -46,6 +46,10 @@ data class SyncedVideoEntity(
     @SerializedName(value = "isManualOverride", alternate = ["is_manual_override"])
     val isManualOverride: Boolean = false,
 
+    @ColumnInfo(name = "manual_offset_ms")
+    @SerializedName(value = "manualOffsetMs", alternate = ["manual_offset_ms"])
+    val manualOffsetMs: Long = 0L,
+
     @ColumnInfo(name = "updated_at_ms")
     @SerializedName(value = "updatedAtMs", alternate = ["updated_at_ms"])
     val updatedAtMs: Long = System.currentTimeMillis(),

@@ -283,6 +283,15 @@ fun VideoCandidatePickerDialog(
                                 }
                             }
                         }
+                        val activeReady = viewModel.uiState.collectAsStateWithLifecycle().value as? com.drliki.MusicLi.presentation.video.SyncedVideoUiState.Ready
+                        if (activeReady != null) {
+                            Spacer(Modifier.height(8.dp))
+                            SyncOffsetNudgeBar(
+                                currentOffsetMs = activeReady.bundle.manualOffsetMs,
+                                onAdjust = viewModel::adjustManualOffsetMs,
+                                onReset = viewModel::resetManualOffsetMs,
+                            )
+                        }
                         Spacer(Modifier.height(10.dp))
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -300,6 +309,58 @@ fun VideoCandidatePickerDialog(
                             }
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun SyncOffsetNudgeBar(
+    currentOffsetMs: Long,
+    onAdjust: (Long) -> Unit,
+    onReset: () -> Unit,
+    darkSurface: Boolean = false,
+) {
+    val label = if (currentOffsetMs == 0L) {
+        "Sync: 0.0s"
+    } else {
+        val sign = if (currentOffsetMs > 0L) "+" else ""
+        String.format(java.util.Locale.US, "Sync: %s%.1fs", sign, currentOffsetMs / 1000.0)
+    }
+    val textColor = if (darkSurface) Color.White else MaterialTheme.colorScheme.onSurface
+    val chipContainer = if (darkSurface) Color.White.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceContainerHigh
+
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = chipContainer,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                color = textColor,
+                modifier = Modifier.weight(1f),
+            )
+            listOf(-1000L to "-1s", -500L to "-.5", 0L to "0", 500L to "+.5", 1000L to "+1s").forEach { (delta, lbl) ->
+                Surface(
+                    onClick = { if (delta == 0L) onReset() else onAdjust(delta) },
+                    shape = RoundedCornerShape(8.dp),
+                    color = if (darkSurface) Color.White.copy(alpha = 0.18f) else MaterialTheme.colorScheme.secondaryContainer,
+                ) {
+                    Text(
+                        text = lbl,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (darkSurface) Color.White else MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                    )
                 }
             }
         }

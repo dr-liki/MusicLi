@@ -423,3 +423,15 @@ val MIGRATION_11_12 = object : Migration(11, 12) {
     }
 }
 
+/**
+ * v12 -> v13: Adds permanent per-video manual sync offset nudge (`manual_offset_ms`) for synced
+ * music videos so users can fine-tune video-to-audio alignment across restarts and backups.
+ */
+val MIGRATION_12_13 = object : Migration(12, 13) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "ALTER TABLE `synced_videos` ADD COLUMN `manual_offset_ms` INTEGER NOT NULL DEFAULT 0"
+        )
+    }
+}
+

@@ -348,8 +348,13 @@ constructor(
         val PREFERRED_VIDEO_RESIZE_MODE = stringPreferencesKey("preferred_video_resize_mode")
         val SYNCED_VIDEO_RANKING_MODE = stringPreferencesKey("synced_video_ranking_mode")
         val HIDE_STILL_ART_VIDEOS = booleanPreferencesKey("hide_still_art_videos")
+        val VIDEO_CAP_30_FPS = booleanPreferencesKey("video_cap_30_fps")
+        val VIDEO_ALLOW_SOFTWARE_AV1 = booleanPreferencesKey("video_allow_software_av1")
+        val VIDEO_PREFERRED_CLIENT = stringPreferencesKey("video_preferred_client")
+        val VIDEO_SPONSOR_BLOCK_ENABLED = booleanPreferencesKey("video_sponsor_block_enabled")
         val PIP_AUTO_ENTER_MODE = stringPreferencesKey("pip_auto_enter_mode")
         val PIP_SHOW_LYRICS = booleanPreferencesKey("pip_show_lyrics")
+        val PIP_USE_SEEK_BUTTONS = booleanPreferencesKey("pip_use_seek_buttons")
         val ONLINE_TAG_SEARCH_ENABLED = booleanPreferencesKey("online_tag_search_enabled")
         val ONLINE_TAG_LANGUAGE_AS_GENRE = booleanPreferencesKey("online_tag_language_as_genre")
 
@@ -1151,6 +1156,58 @@ constructor(
     suspend fun setHideStillArtVideos(enabled: Boolean) {
         dataStore.edit { preferences ->
             preferences[PreferencesKeys.HIDE_STILL_ART_VIDEOS] = enabled
+        }
+    }
+
+    val videoCap30FpsFlow: Flow<Boolean> = dataStore.data.map { preferences ->
+        preferences[PreferencesKeys.VIDEO_CAP_30_FPS] ?: false
+    }
+
+    suspend fun setVideoCap30Fps(enabled: Boolean) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.VIDEO_CAP_30_FPS] = enabled
+        }
+    }
+
+    val videoAllowSoftwareAv1Flow: Flow<Boolean> = dataStore.data.map { preferences ->
+        preferences[PreferencesKeys.VIDEO_ALLOW_SOFTWARE_AV1] ?: false
+    }
+
+    suspend fun setVideoAllowSoftwareAv1(enabled: Boolean) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.VIDEO_ALLOW_SOFTWARE_AV1] = enabled
+        }
+    }
+
+    val videoPreferredClientFlow: Flow<com.drliki.MusicLi.data.video.PreferredYouTubeClient> = dataStore.data.map { preferences ->
+        com.drliki.MusicLi.data.video.PreferredYouTubeClient.fromStorageKey(
+            preferences[PreferencesKeys.VIDEO_PREFERRED_CLIENT]
+        )
+    }
+
+    suspend fun setVideoPreferredClient(client: com.drliki.MusicLi.data.video.PreferredYouTubeClient) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.VIDEO_PREFERRED_CLIENT] = client.storageKey
+        }
+    }
+
+    val videoSponsorBlockEnabledFlow: Flow<Boolean> = dataStore.data.map { preferences ->
+        preferences[PreferencesKeys.VIDEO_SPONSOR_BLOCK_ENABLED] ?: true
+    }
+
+    suspend fun setVideoSponsorBlockEnabled(enabled: Boolean) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.VIDEO_SPONSOR_BLOCK_ENABLED] = enabled
+        }
+    }
+
+    val pipUseSeekButtonsFlow: Flow<Boolean> = dataStore.data.map { preferences ->
+        preferences[PreferencesKeys.PIP_USE_SEEK_BUTTONS] ?: false
+    }
+
+    suspend fun setPipUseSeekButtons(enabled: Boolean) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.PIP_USE_SEEK_BUTTONS] = enabled
         }
     }
 

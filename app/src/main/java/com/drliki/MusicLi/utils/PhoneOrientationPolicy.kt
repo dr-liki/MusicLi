@@ -19,8 +19,14 @@ object PhoneOrientationPolicy : Application.ActivityLifecycleCallbacks {
     private var allowFullscreenLandscape: Boolean = false
 
     fun isLargeScreen(activity: Activity?): Boolean {
-        val sw = activity?.resources?.configuration?.smallestScreenWidthDp ?: return false
-        return sw >= LargeScreenSmallestWidthDp
+        val cfg = activity?.resources?.configuration ?: return false
+        if (cfg.smallestScreenWidthDp < LargeScreenSmallestWidthDp) return false
+        val metrics = activity.resources.displayMetrics
+        val shortPx = minOf(metrics.widthPixels, metrics.heightPixels).coerceAtLeast(1)
+        val longPx = maxOf(metrics.widthPixels, metrics.heightPixels).coerceAtLeast(1)
+        // Phones configured with a small display size / high DPI can report sw >= 600dp while
+        // still having a tall phone aspect ratio (>= 1.85), so treat them as phones for fullscreen.
+        return (longPx.toFloat() / shortPx.toFloat()) < 1.85f
     }
 
     fun setFullscreenLandscapeOverride(activity: Activity?, enabled: Boolean) {

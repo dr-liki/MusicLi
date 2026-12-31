@@ -26,8 +26,15 @@ import javax.inject.Singleton
 
 private const val TAG = "SyncedVideoRepo"
 private const val CACHE_EXPIRY_MS = 3 * 60 * 60 * 1000L // 3 hours
+private const val SPONSOR_CACHE_TTL_MS = 7L * 24L * 60L * 60L * 1000L // 7 days (Q5 A+B)
 private const val OFFSET_PREFS_NAME = "synced_video_offsets"
+private const val SPONSOR_CACHE_PREFS_NAME = "sponsorblock_cache"
 private const val OVERRIDE_PREFS_NAME = "synced_video_overrides"
+
+internal data class SponsorBlockInfo(
+    val introOffsetMs: Long = 0L,
+    val midVideoSkips: List<Pair<Long, Long>> = emptyList(),
+)
 
 @Singleton
 class SyncedVideoRepository @Inject constructor(
@@ -40,7 +47,9 @@ class SyncedVideoRepository @Inject constructor(
     private val overrideMutex = Mutex()
     private val cache = ConcurrentHashMap<String, CachedVideoBundle>()
     private val memoryOverrides = ConcurrentHashMap<String, String>()
+    private val memoryManualOffsets = ConcurrentHashMap<String, Long>()
     private val savedOffsets by lazy { appContext.getSharedPreferences(OFFSET_PREFS_NAME, Context.MODE_PRIVATE) }
+    private val sponsorCache by lazy { appContext.getSharedPreferences(SPONSOR_CACHE_PREFS_NAME, Context.MODE_PRIVATE) }
     private val savedOverrides by lazy { appContext.getSharedPreferences(OVERRIDE_PREFS_NAME, Context.MODE_PRIVATE) }
 
     init {
@@ -49,6 +58,9 @@ class SyncedVideoRepository @Inject constructor(
             val entities = runCatching { syncedVideoDao.getAll() }.getOrDefault(emptyList())
             for (entity in entities) {
                 memoryOverrides[entity.songKey] = entity.videoId
+                if (entity.manualOffsetMs != 0L) {
+                    memoryManualOffsets[entity.songKey] = entity.manualOffsetMs
+                }
             }
             // Migrate any legacy SharedPreferences overrides to Room database
             runCatching {
@@ -196,6 +208,70 @@ class SyncedVideoRepository @Inject constructor(
     fun videoOverrideKey(title: String, artist: String): String =
         "${TextMatch.normalize(title)}|${TextMatch.normalize(artist)}"
 
+    suspend fun getManualOffsetMs(trackTitle: String, trackArtist: String): Long {
+        val key = videoOverrideKey(trackTitle, trackArtist)
+        memoryManualOffsets[key]?.let { return it }
+        val dbVal = withContext(Dispatchers.IO) {
+            runCatching { syncedVideoDao.getByKey(key)?.manualOffsetMs }.getOrNull() ?: 0L
+        }
+        if (dbVal != 0L) memoryManualOffsets[key] = dbVal
+        return dbVal
+    }
+
+    suspend fun saveManualOffsetMs(
+        trackTitle: String,
+        trackArtist: String,
+        videoId: String,
+        offsetMs: Long,
+    ) = withContext(Dispatchers.IO) {
+        val key = videoOverrideKey(trackTitle, trackArtist)
+        val clamped = offsetMs.coerceIn(-30_000L, 30_000L)
+        if (clamped == 0L) memoryManualOffsets.remove(key) else memoryManualOffsets[key] = clamped
+        overrideMutex.withLock {
+            val existing = syncedVideoDao.getByKey(key)
+            val updated = (existing ?: SyncedVideoEntity(
+                songKey = key,
+                title = trackTitle,
+                artist = trackArtist,
+                videoId = videoId,
+                isManualOverride = false,
+            )).copy(
+                manualOffsetMs = clamped,
+                updatedAtMs = System.currentTimeMillis(),
+            )
+            syncedVideoDao.upsert(updated)
+        }
+        cache[videoId]?.let { cached ->
+            cache[videoId] = cached.copy(bundle = cached.bundle.copy(manualOffsetMs = clamped))
+        }
+    }
+
+    suspend fun prefetchVideo(
+        trackTitle: String,
+        trackArtist: String,
+        genre: String? = null,
+        expectedDurationMs: Long? = null,
+        rankingMode: SyncedVideoRankingMode = SyncedVideoRankingMode.default,
+        hideStillArtVideos: Boolean = true,
+        sponsorBlockEnabled: Boolean = true,
+        preferredClient: PreferredYouTubeClient = PreferredYouTubeClient.AUTOMATIC,
+        allowSoftwareAv1: Boolean = false,
+    ) {
+        if (YouTubeRateLimitGuard.shared.isInCooldown()) return
+        if (trackTitle.isBlank()) return
+        resolveVideo(
+            trackTitle = trackTitle,
+            trackArtist = trackArtist,
+            genre = genre,
+            expectedDurationMs = expectedDurationMs,
+            rankingMode = rankingMode,
+            hideStillArtVideos = hideStillArtVideos,
+            sponsorBlockEnabled = sponsorBlockEnabled,
+            preferredClient = preferredClient,
+            allowSoftwareAv1 = allowSoftwareAv1,
+        )
+    }
+
     suspend fun resolveVideo(
         trackTitle: String,
         trackArtist: String,
@@ -207,12 +283,16 @@ class SyncedVideoRepository @Inject constructor(
         hideStillArtVideos: Boolean = true,
         ignoreAutoCache: Boolean = false,
         forceSabr: Boolean = false,
+        sponsorBlockEnabled: Boolean = true,
+        preferredClient: PreferredYouTubeClient = PreferredYouTubeClient.AUTOMATIC,
+        allowSoftwareAv1: Boolean = false,
     ): Result<SyncedVideoStreamBundle> = withContext(Dispatchers.IO) {
         runCatching {
             val songKey = videoOverrideKey(trackTitle, trackArtist)
             val rawDbEntity = if (selectedVideoId.isNullOrBlank() && !forceRefresh) {
                 syncedVideoDao.getByKey(songKey)
             } else null
+            val storedManualOffsetMs = rawDbEntity?.manualOffsetMs ?: memoryManualOffsets[songKey] ?: 0L
             val staleAutoStillArt = rawDbEntity != null &&
                 !rawDbEntity.isManualOverride &&
                 hideStillArtVideos &&
@@ -267,6 +347,15 @@ class SyncedVideoRepository @Inject constructor(
                 }
             }
 
+            if (forceRefresh) {
+                YouTubeRateLimitGuard.shared.clearVideoFailure(targetVideoId)
+                cache.remove(targetVideoId)
+            } else {
+                YouTubeRateLimitGuard.shared.getRecentFailureReason(targetVideoId)?.let { reason ->
+                    throw YouTubeRateLimitedException(reason)
+                }
+            }
+
             val now = System.currentTimeMillis()
             if (!forceRefresh) {
                 cache[targetVideoId]?.let { cached ->
@@ -281,23 +370,45 @@ class SyncedVideoRepository @Inject constructor(
                             candidateChannel = resolvedCandidate?.channel,
                             nowMs = now,
                         )
-                        return@runCatching cached.bundle
+                        val adjusted = cached.bundle.copy(
+                            manualOffsetMs = storedManualOffsetMs,
+                            introOffsetMs = if (sponsorBlockEnabled) cached.bundle.introOffsetMs else 0L,
+                            midVideoSkipSegments = if (sponsorBlockEnabled) cached.bundle.midVideoSkipSegments else emptyList(),
+                        )
+                        return@runCatching adjusted
                     } else {
                         cache.remove(targetVideoId)
                     }
                 }
-            } else {
-                cache.remove(targetVideoId)
             }
 
             val bundle = coroutineScope {
                 // Bound SponsorBlock lookup independently so sluggish API responses never delay video playback.
-                val introOffsetMs = async {
-                    withTimeoutOrNull(1_500L) { fetchIntroOffsetMs(targetVideoId) } ?: 0L
+                val sponsorDeferred = async {
+                    if (!sponsorBlockEnabled) SponsorBlockInfo()
+                    else withTimeoutOrNull(1_500L) { fetchSponsorBlockInfo(targetVideoId) } ?: SponsorBlockInfo()
                 }
-                val rawBundle = streamExtractor.resolveVideoStreamBundle(targetVideoId, forceSabr = forceSabr)
+                val rawBundle = try {
+                    streamExtractor.resolveVideoStreamBundle(
+                        videoId = targetVideoId,
+                        forceSabr = forceSabr,
+                        preferredClient = preferredClient,
+                        allowSoftwareAv1 = allowSoftwareAv1,
+                    )
+                } catch (err: Throwable) {
+                    if (err is YouTubeRateLimitedException ||
+                        err.message?.contains("429") == true ||
+                        err.message?.contains("bot", ignoreCase = true) == true
+                    ) {
+                        YouTubeRateLimitGuard.shared.markVideoFailed(targetVideoId, err.message ?: "Rate limited")
+                    }
+                    throw err
+                }
+                val sponsor = sponsorDeferred.await()
                 rawBundle.copy(
-                    introOffsetMs = introOffsetMs.await(),
+                    introOffsetMs = sponsor.introOffsetMs,
+                    manualOffsetMs = storedManualOffsetMs,
+                    midVideoSkipSegments = sponsor.midVideoSkips,
                     isDirectOmv = isDirectOmv,
                 )
             }
@@ -399,6 +510,10 @@ class SyncedVideoRepository @Inject constructor(
         hideStillArtVideos: Boolean = true,
     ): List<VideoSearchCandidate> = withContext(Dispatchers.IO) {
         if (query.isBlank()) return@withContext emptyList()
+        val cacheKey = "${query.trim()}|${rankingMode.storageKey}|$hideStillArtVideos"
+        YouTubeRateLimitGuard.shared.getCachedSearch(cacheKey, 25)?.let { cached ->
+            return@withContext cached
+        }
         var lastSearchError: Throwable? = null
         val results = try {
             streamExtractor.searchVideosChecked(query.trim(), limit = 25)
@@ -439,7 +554,9 @@ class SyncedVideoRepository @Inject constructor(
         applyStillArtFilter(scored, hideStillArtVideos).sortedWith(
             compareByDescending<VideoSearchCandidate> { it.matchScore }
                 .thenBy { durationDistance(expectedDurationMs, it.durationSeconds) }
-        ).take(25)
+        ).take(25).also { finalList ->
+            YouTubeRateLimitGuard.shared.putCachedSearch(cacheKey, 25, finalList)
+        }
     }
 
     fun fallbackVideoSearchQuery(
@@ -815,30 +932,35 @@ class SyncedVideoRepository @Inject constructor(
         }
     }
 
-    suspend fun fetchIntroOffsetMs(videoId: String): Long = withContext(Dispatchers.IO) {
-        if (videoId.isBlank()) return@withContext 0L
-        runCatching {
+    internal suspend fun fetchSponsorBlockInfo(videoId: String): SponsorBlockInfo = withContext(Dispatchers.IO) {
+        if (videoId.isBlank()) return@withContext SponsorBlockInfo()
+        val now = System.currentTimeMillis()
+        sponsorCache.getString(videoId, null)?.let { encoded ->
+            decodeSponsorCache(encoded, now)?.let { return@withContext it }
+        }
+        val fetched = runCatching {
             val request = okhttp3.Request.Builder()
                 .url("https://sponsor.ajay.app/api/skipSegments?videoID=$videoId&category=music_offtopic")
                 .header("User-Agent", "MusicLi/${BuildConfig.VERSION_NAME} (https://github.com/dr-liki/MusicLi)")
                 .build()
             http.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) return@runCatching 0L
-                val body = response.body?.string() ?: return@runCatching 0L
-                val array = org.json.JSONArray(body)
-                for (i in 0 until array.length()) {
-                    val seg = array.optJSONObject(i) ?: continue
-                    val segment = seg.optJSONArray("segment") ?: continue
-                    val start = segment.optDouble(0, 0.0)
-                    val end = segment.optDouble(1, 0.0)
-                    if (start <= 2.5 && end > start) {
-                        return@runCatching (end * 1000.0).toLong()
-                    }
+                if (response.code == 404) {
+                    return@runCatching SponsorBlockInfo()
                 }
-                0L
+                if (!response.isSuccessful) return@runCatching null
+                val body = response.body?.string() ?: return@runCatching SponsorBlockInfo()
+                parseSponsorBlockJson(body)
             }
-        }.getOrDefault(0L)
+        }.getOrNull()
+        if (fetched != null) {
+            sponsorCache.edit().putString(videoId, encodeSponsorCache(fetched, now)).apply()
+            fetched
+        } else {
+            SponsorBlockInfo()
+        }
     }
+
+    suspend fun fetchIntroOffsetMs(videoId: String): Long = fetchSponsorBlockInfo(videoId).introOffsetMs
 
     private fun officialVideoSearchQueries(
         trackTitle: String,
@@ -882,5 +1004,57 @@ class SyncedVideoRepository @Inject constructor(
             .replace(Regex("""\s*\(visualizer\)""", RegexOption.IGNORE_CASE), "")
             .replace(Regex("""\s*\[visualizer\]""", RegexOption.IGNORE_CASE), "")
             .trim()
+    }
+
+    internal companion object {
+        internal fun parseSponsorBlockJson(body: String): SponsorBlockInfo {
+            val array = runCatching { org.json.JSONArray(body) }.getOrNull() ?: return SponsorBlockInfo()
+            var introOffsetMs = 0L
+            val midSkips = mutableListOf<Pair<Long, Long>>()
+            for (i in 0 until array.length()) {
+                val seg = array.optJSONObject(i) ?: continue
+                val actionType = seg.optString("actionType", "skip")
+                if (actionType.isNotBlank() && !actionType.equals("skip", ignoreCase = true)) continue
+                val segment = seg.optJSONArray("segment") ?: continue
+                val startSec = segment.optDouble(0, -1.0)
+                val endSec = segment.optDouble(1, -1.0)
+                if (startSec < 0.0 || endSec <= startSec) continue
+                val startMs = (startSec * 1_000.0).toLong()
+                val endMs = (endSec * 1_000.0).toLong()
+                if (startSec <= 4.0 && introOffsetMs == 0L) {
+                    introOffsetMs = endMs
+                } else {
+                    midSkips += startMs to endMs
+                }
+            }
+            return SponsorBlockInfo(
+                introOffsetMs = introOffsetMs,
+                midVideoSkips = midSkips.sortedBy { it.first },
+            )
+        }
+
+        internal fun encodeSponsorCache(info: SponsorBlockInfo, savedAtMs: Long): String {
+            val skips = info.midVideoSkips.joinToString(",") { "${it.first}:${it.second}" }
+            return "$savedAtMs|${info.introOffsetMs}|$skips"
+        }
+
+        internal fun decodeSponsorCache(encoded: String, nowMs: Long): SponsorBlockInfo? {
+            val parts = encoded.split('|')
+            if (parts.size < 2) return null
+            val savedAt = parts[0].toLongOrNull() ?: return null
+            if (nowMs - savedAt !in 0L..SPONSOR_CACHE_TTL_MS) return null
+            val introMs = parts[1].toLongOrNull() ?: 0L
+            val skips = parts.getOrNull(2)
+                ?.split(',')
+                ?.filter { it.contains(':') }
+                ?.mapNotNull { pair ->
+                    val seg = pair.split(':')
+                    val s = seg.getOrNull(0)?.toLongOrNull() ?: return@mapNotNull null
+                    val e = seg.getOrNull(1)?.toLongOrNull() ?: return@mapNotNull null
+                    if (e > s) s to e else null
+                }
+                .orEmpty()
+            return SponsorBlockInfo(introOffsetMs = introMs, midVideoSkips = skips)
+        }
     }
 }

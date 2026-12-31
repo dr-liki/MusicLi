@@ -371,6 +371,17 @@ fun FullPlayerContent(
                 song.duration,
                 initialPositionMs = currentPositionProvider(),
             )
+            // Prefetch the next queued track's synced video (B1, Q2-B: Wi-Fi & mobile, paused during cooldown).
+            val idx = currentPlaybackQueue.indexOfFirst { it.id == song.id }
+            val next = if (idx >= 0) currentPlaybackQueue.getOrNull(idx + 1) else null
+            if (next != null) {
+                syncedVideoViewModel.prefetchNextTrack(
+                    title = next.title,
+                    artist = next.displayArtist,
+                    genre = next.genre,
+                    durationMs = next.duration,
+                )
+            }
         }
     }
 

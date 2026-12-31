@@ -351,6 +351,27 @@ class MainActivity : ComponentActivity() {
                         PipParamsHelper.ACTION_PIP_PREVIOUS -> playerViewModel.previousSong()
                         PipParamsHelper.ACTION_PIP_PLAY_PAUSE -> playerViewModel.playPause()
                         PipParamsHelper.ACTION_PIP_NEXT -> playerViewModel.nextSong()
+                        PipParamsHelper.ACTION_PIP_REWIND -> {
+                            val target = (playerViewModel.currentPlaybackPosition.value - 10_000L).coerceAtLeast(0L)
+                            playerViewModel.seekTo(target)
+                        }
+                        PipParamsHelper.ACTION_PIP_FORWARD -> {
+                            val dur = playerViewModel.stablePlayerState.value.totalDuration
+                            val raw = playerViewModel.currentPlaybackPosition.value + 10_000L
+                            val target = if (dur > 0L) raw.coerceAtMost(dur) else raw
+                            playerViewModel.seekTo(target)
+                        }
+                        PipParamsHelper.ACTION_PIP_REPLAY -> {
+                            playerViewModel.seekTo(0L)
+                            if (!playerViewModel.stablePlayerState.value.isPlaying) {
+                                playerViewModel.playPause()
+                            }
+                        }
+                        PipParamsHelper.ACTION_PIP_RETRY -> {
+                            syncedVideoViewModel.refreshCurrentVideoLink(
+                                currentPositionMs = playerViewModel.currentPlaybackPosition.value
+                            )
+                        }
                     }
                 }
             }
@@ -359,6 +380,10 @@ class MainActivity : ComponentActivity() {
                 addAction(PipParamsHelper.ACTION_PIP_PREVIOUS)
                 addAction(PipParamsHelper.ACTION_PIP_PLAY_PAUSE)
                 addAction(PipParamsHelper.ACTION_PIP_NEXT)
+                addAction(PipParamsHelper.ACTION_PIP_REWIND)
+                addAction(PipParamsHelper.ACTION_PIP_FORWARD)
+                addAction(PipParamsHelper.ACTION_PIP_REPLAY)
+                addAction(PipParamsHelper.ACTION_PIP_RETRY)
             }
             ContextCompat.registerReceiver(
                 this,
@@ -410,6 +435,8 @@ class MainActivity : ComponentActivity() {
                 .collectAsStateWithLifecycle()
             val pipAutoEnterMode by playerViewModel.pipAutoEnterMode.collectAsStateWithLifecycle()
             val pipShowLyrics by playerViewModel.pipShowLyrics.collectAsStateWithLifecycle()
+            val pipUseSeekButtons by userPreferencesRepository.pipUseSeekButtonsFlow.collectAsStateWithLifecycle(initialValue = false)
+            val syncedVideoUiState by syncedVideoViewModel.uiState.collectAsStateWithLifecycle()
             val syncedVideoEnabled by playerViewModel.syncedVideoEnabled.collectAsStateWithLifecycle()
             val isSyncedVideoActive by syncedVideoViewModel.isVideoActive.collectAsStateWithLifecycle()
             val isVideoFullscreen by syncedVideoViewModel.isFullscreen.collectAsStateWithLifecycle()
@@ -419,8 +446,19 @@ class MainActivity : ComponentActivity() {
             val isRemotePlaybackActive by playerViewModel.isRemotePlaybackActive.collectAsStateWithLifecycle()
             val lyricsSyncOffset by playerViewModel.currentSongLyricsSyncOffset.collectAsStateWithLifecycle()
 
+            LaunchedEffect(isInPictureInPictureModeState) {
+                syncedVideoViewModel.onPipModeChanged(isInPictureInPictureModeState)
+            }
+
             val hasCurrentSong = stablePlayerState.currentSong != null
             val isVideoPipMode = syncedVideoEnabled && (isSyncedVideoActive || isVideoFullscreen)
+            val pipStopState = when (val vs = syncedVideoUiState) {
+                is com.drliki.MusicLi.presentation.video.SyncedVideoUiState.Error ->
+                    if (isVideoPipMode) PipParamsHelper.PipStopState.FAILED else PipParamsHelper.PipStopState.NONE
+                is com.drliki.MusicLi.presentation.video.SyncedVideoUiState.Ready ->
+                    if (isVideoPipMode && vs.isStreamEnded) PipParamsHelper.PipStopState.ENDED else PipParamsHelper.PipStopState.NONE
+                else -> PipParamsHelper.PipStopState.NONE
+            }
             val autoEnterPip = PipParamsHelper.shouldAutoEnterPip(
                 mode = pipAutoEnterMode,
                 hasCurrentSong = hasCurrentSong,
@@ -437,6 +475,8 @@ class MainActivity : ComponentActivity() {
                 isVideoPipMode,
                 videoAspectRatio,
                 autoEnterPip,
+                pipStopState,
+                pipUseSeekButtons,
             ) {
                 latestCanAutoEnterPip = pipSupported && autoEnterPip
                 if (!pipSupported) {
@@ -449,6 +489,8 @@ class MainActivity : ComponentActivity() {
                     isVideoMode = isVideoPipMode,
                     videoAspectRatio = videoAspectRatio,
                     autoEnterEnabled = autoEnterPip,
+                    stopState = pipStopState,
+                    useSeekButtons = pipUseSeekButtons,
                 )
                 latestPipParams = params
                 if (hasCurrentSong) {

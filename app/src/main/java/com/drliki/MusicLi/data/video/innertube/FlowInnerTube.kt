@@ -345,8 +345,18 @@ data class FlowPlayerResponse(
     val playerConfig: PlayerConfig? = null,
     val streamingData: StreamingData? = null,
     val videoDetails: VideoDetails? = null,
+    val storyboards: Storyboards? = null,
     val adPlacements: JsonArray? = null,
 ) {
+    @Serializable
+    data class Storyboards(
+        val playerStoryboardSpecRenderer: StoryboardSpecRenderer? = null,
+    ) {
+        @Serializable
+        data class StoryboardSpecRenderer(
+            val spec: String? = null,
+        )
+    }
     @Serializable
     data class ResponseContext(
         val visitorData: String? = null,

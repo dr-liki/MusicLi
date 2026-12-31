@@ -175,21 +175,23 @@ internal fun SyncedVideoClockEffect(
 ) {
     val latestSpeed by rememberUpdatedState(effectivePlaybackSpeed.coerceIn(0.25f, 3.0f))
     val latestIsRemote by rememberUpdatedState(isRemotePlaybackActive)
+    val latestPositionProvider by rememberUpdatedState(currentPositionProvider)
+    val latestIsPlayingProvider by rememberUpdatedState(isPlayingProvider)
     var lastSeekTimeMs by remember { mutableLongStateOf(0L) }
     var lastParamUpdateMs by remember { mutableLongStateOf(0L) }
 
     LaunchedEffect(state.bundle.videoId) {
         val player = viewModel.player
-        var anchorAudioMs = currentPositionProvider()
+        var anchorAudioMs = latestPositionProvider()
         var anchorElapsedMs = SystemClock.elapsedRealtime()
         var lastRawAudioMs = anchorAudioMs
 
         while (isActive) {
             val currentReady = viewModel.uiState.value as? SyncedVideoUiState.Ready
-            val introOffset = state.bundle.introOffsetMs
-            val rawAudioMs = currentPositionProvider()
+            val introOffset = state.bundle.introOffsetMs + state.bundle.manualOffsetMs
+            val rawAudioMs = latestPositionProvider()
             val now = SystemClock.elapsedRealtime()
-            val isPlaying = isPlayingProvider()
+            val isPlaying = latestIsPlayingProvider()
             val speed = latestSpeed
             viewModel.updateBasePlaybackSpeed(speed)
 
@@ -208,7 +210,11 @@ internal fun SyncedVideoClockEffect(
                 rawAudioMs
             }
 
-            val targetVideoPos = (interpolatedAudioMs + introOffset).coerceAtLeast(0L)
+            val mappedAudioMs = applyMidVideoOfftopicSkips(
+                positionMs = (interpolatedAudioMs + introOffset).coerceAtLeast(0L),
+                skips = state.bundle.midVideoSkipSegments,
+            )
+            val targetVideoPos = mappedAudioMs.coerceAtLeast(0L)
             viewModel.updateSabrPlayhead(targetVideoPos)
             val videoDurationMs = player.duration.takeIf { it > 0L && it != C.TIME_UNSET }
                 ?: state.activeStream.durationMs
@@ -290,7 +296,16 @@ internal fun SyncedVideoClockEffect(
 fun FullBleedExpressiveArtworkBackdrop(
     artworkUri: String?,
     modifier: Modifier = Modifier,
+    letterboxVideoId: String? = null,
 ) {
+    val cachedCropBar = remember(letterboxVideoId) {
+        letterboxVideoId?.let { letterboxBarCache[it] } ?: 0f
+    }
+    val cropScale = if (cachedCropBar > 0.03f) {
+        1.06f / (1f - 2f * cachedCropBar).coerceAtLeast(0.5f)
+    } else {
+        1.06f
+    }
     Box(modifier = modifier.fillMaxSize().background(Color.Black)) {
         if (!artworkUri.isNullOrBlank()) {
             SmartImage(
@@ -300,9 +315,9 @@ fun FullBleedExpressiveArtworkBackdrop(
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
-                        // Subtle zoomed-in full-bleed framing matching PixelMusic style.
-                        scaleX = 1.06f
-                        scaleY = 1.06f
+                        // Subtle zoomed-in full-bleed framing (plus cached 9:16 letterbox trim, B3).
+                        scaleX = cropScale
+                        scaleY = cropScale
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                             renderEffect = buildProgressiveBottomVideoBlur(
                                 radiusPx = 28.dp.toPx(),
@@ -348,10 +363,12 @@ fun SyncedBackgroundVideoLayer(
     val videoAspectRatio by viewModel.videoAspectRatio.collectAsStateWithLifecycle()
 
     if (readyState == null || isFullscreen || isInPip) {
+        val currentVideoId = (uiState as? SyncedVideoUiState.Ready)?.bundle?.videoId
         if (!fallbackArtworkUri.isNullOrBlank()) {
             FullBleedExpressiveArtworkBackdrop(
                 artworkUri = fallbackArtworkUri,
                 modifier = modifier,
+                letterboxVideoId = currentVideoId,
             )
         } else {
             Box(modifier = modifier.fillMaxSize().background(Color.Black))
@@ -433,4 +450,25 @@ fun SyncedBackgroundVideoLayer(
                 )
         )
     }
+}
+
+/**
+ * Shifts the video timeline forward across mid-video SponsorBlock `music_offtopic` segments so
+ * spoken skits inside a music video are skipped visually while the song audio plays uninterrupted.
+ */
+internal fun applyMidVideoOfftopicSkips(
+    positionMs: Long,
+    skips: List<Pair<Long, Long>>,
+): Long {
+    if (skips.isEmpty()) return positionMs
+    var offset = 0L
+    for ((startMs, endMs) in skips.sortedBy { it.first }) {
+        if (endMs <= startMs) continue
+        if (positionMs + offset >= startMs) {
+            offset += (endMs - startMs)
+        } else {
+            break
+        }
+    }
+    return positionMs + offset
 }

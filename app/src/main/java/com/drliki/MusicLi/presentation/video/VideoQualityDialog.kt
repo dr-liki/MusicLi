@@ -31,16 +31,22 @@ fun VideoQualityDialog(
     selectedHeight: Int?,
     onSelectQuality: (Int?) -> Unit,
     onDismiss: () -> Unit,
+    autoSummaryLabel: String = "Auto",
+    durationMsFallback: Long? = null,
 ) {
-    val qualities = buildList {
-        add(null to "Auto")
+    val qualities = buildList<Triple<Int?, String, String?>> {
+        add(Triple(null, autoSummaryLabel, null))
         bundle.availableStreams
             .mapNotNull { it.height }
             .distinct()
             .sortedDescending()
             .forEach { height ->
-                val label = bundle.availableStreams.firstOrNull { it.height == height }?.displayQuality ?: "${height}p"
-                add(height to label)
+                val stream = bundle.availableStreams.firstOrNull { it.height == height }
+                val label = stream?.displayQuality ?: "${height}p"
+                val sizeLabel = stream?.estimatedSizeMb(durationMsFallback)?.let { mb ->
+                    if (mb >= 10.0) "~${mb.toInt()} MB" else String.format(java.util.Locale.US, "~%.1f MB", mb)
+                }
+                add(Triple(height, label, sizeLabel))
             }
     }
 
@@ -53,7 +59,7 @@ fun VideoQualityDialog(
         onDismiss = onDismiss
     ) {
         LazyColumn(modifier = Modifier.fillMaxWidth()) {
-            items(qualities) { (height, label) ->
+            items(qualities) { (height, label, sizeLabel) ->
                 val isSelected = if (height == null) selectedHeight == null || selectedHeight <= 0 else selectedHeight == height
                 Surface(
                     onClick = {
@@ -76,8 +82,20 @@ fun VideoQualityDialog(
                             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
                             modifier = Modifier.weight(1f),
                         )
-                        if (isSelected) {
+                        if (sizeLabel != null) {
+                            Text(
+                                text = sizeLabel,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (isSelected) {
+                                    MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f)
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                            )
                             Spacer(Modifier.width(8.dp))
+                        }
+                        if (isSelected) {
+                            Spacer(Modifier.width(4.dp))
                             Icon(
                                 imageVector = Icons.Filled.Check,
                                 contentDescription = null,

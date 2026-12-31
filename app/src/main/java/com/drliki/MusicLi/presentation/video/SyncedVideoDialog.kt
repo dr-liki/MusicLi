@@ -31,13 +31,16 @@ import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Forward10
@@ -51,11 +54,14 @@ import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.ScreenRotation
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.rounded.AspectRatio
+import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.Fullscreen
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.ZoomIn
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
@@ -73,6 +79,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -100,7 +107,9 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.drliki.MusicLi.R
+import com.drliki.MusicLi.data.video.StoryboardSpec
 import com.drliki.MusicLi.data.video.VideoResizeMode
+import kotlinx.coroutines.launch
 import com.drliki.MusicLi.presentation.pip.LocalIsInPictureInPictureMode
 import com.drliki.MusicLi.utils.PhoneOrientationPolicy
 import kotlinx.coroutines.delay
@@ -141,6 +150,10 @@ fun SyncedVideoDialog(
     var showControls by remember { mutableStateOf(true) }
     var hudInteractionTick by remember { mutableIntStateOf(0) }
     var showQualityDialog by remember { mutableStateOf(false) }
+    var showSyncPopover by remember { mutableStateOf(false) }
+    var playerHostView by remember { mutableStateOf<View?>(null) }
+    val coroutineScope = androidx.compose.runtime.rememberCoroutineScope()
+    val cooldownSec by viewModel.rateLimitCooldownSec.collectAsStateWithLifecycle()
     var isSeeking by remember { mutableStateOf(false) }
     var seekPositionMs by remember { mutableFloatStateOf(0f) }
     var currentPositionMs by remember { mutableLongStateOf(currentPositionProvider()) }
@@ -195,9 +208,9 @@ fun SyncedVideoDialog(
         }
     }
 
-    // Auto-hide controls after 3 seconds of inactivity when not scrubbing or choosing quality
-    LaunchedEffect(showControls, isSeeking, showQualityDialog, hudInteractionTick) {
-        if (showControls && !isSeeking && !showQualityDialog) {
+    // Auto-hide controls after 3 seconds of inactivity when not scrubbing or choosing quality/sync
+    LaunchedEffect(showControls, isSeeking, showQualityDialog, showSyncPopover, hudInteractionTick) {
+        if (showControls && !isSeeking && !showQualityDialog && !showSyncPopover) {
             delay(3_000L)
             showControls = false
         }
@@ -307,6 +320,10 @@ fun SyncedVideoDialog(
                             onRetry = { viewModel.refreshCurrentVideoLink(currentPositionProvider()) },
                             onChooseVideo = { viewModel.openVideoPicker(trackTitle, trackArtist, genre, audioDurationMs) },
                             chooseVideoLabel = stringResource(R.string.video_choose_video),
+                            cooldownSeconds = if (state.message == VIDEO_ERROR_RATE_LIMITED) cooldownSec else 0,
+                            onResetSession = if (state.message == VIDEO_ERROR_RATE_LIMITED) {
+                                { viewModel.resetYouTubeSessionAndRetry() }
+                            } else null,
                         )
                         Spacer(Modifier.height(16.dp))
                         IconButton(onClick = { viewModel.setFullscreen(false) }) {
@@ -350,6 +367,7 @@ fun SyncedVideoDialog(
                                     setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER)
                                     setBackgroundColor(android.graphics.Color.BLACK)
                                     this.player = player
+                                    playerHostView = this
                                     viewModel.resyncSurfaceOutput()
                                 }
                             },
@@ -654,6 +672,64 @@ fun SyncedVideoDialog(
                                         }
                                     }
 
+                                    // Sync Offset Pill / Popover (Q8-A)
+                                    Surface(
+                                        onClick = {
+                                            hudInteractionTick++
+                                            showSyncPopover = !showSyncPopover
+                                        },
+                                        shape = CircleShape,
+                                        color = if (showSyncPopover || state.bundle.manualOffsetMs != 0L) {
+                                            MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)
+                                        } else {
+                                            Color.White.copy(alpha = 0.2f)
+                                        },
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Tune,
+                                                contentDescription = "Sync offset",
+                                                tint = Color.White,
+                                                modifier = Modifier.size(16.dp),
+                                            )
+                                            Spacer(Modifier.width(4.dp))
+                                            Text(
+                                                text = "Sync",
+                                                color = Color.White,
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                            )
+                                        }
+                                    }
+
+                                    // Save Current Frame Button (C4)
+                                    IconButton(
+                                        onClick = {
+                                            hudInteractionTick++
+                                            coroutineScope.launch {
+                                                val savedUri = VideoFrameSaver.saveCurrentFrame(
+                                                    context = view.context,
+                                                    rootView = playerHostView,
+                                                    title = trackTitle,
+                                                )
+                                                android.widget.Toast.makeText(
+                                                    view.context,
+                                                    if (savedUri != null) "Frame saved to Pictures/MusicLi" else "Unable to save frame",
+                                                    android.widget.Toast.LENGTH_SHORT,
+                                                ).show()
+                                            }
+                                        },
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.CameraAlt,
+                                            contentDescription = "Save frame",
+                                            tint = Color.White,
+                                        )
+                                    }
+
                                     // Screen Rotation Button
                                     IconButton(
                                         onClick = {
@@ -719,6 +795,22 @@ fun SyncedVideoDialog(
                                             )
                                         }
                                     }
+                                }
+
+                                if (showSyncPopover) {
+                                    Spacer(Modifier.height(8.dp))
+                                    SyncOffsetNudgeBar(
+                                        currentOffsetMs = state.bundle.manualOffsetMs,
+                                        onAdjust = {
+                                            hudInteractionTick++
+                                            viewModel.adjustManualOffsetMs(it)
+                                        },
+                                        onReset = {
+                                            hudInteractionTick++
+                                            viewModel.resetManualOffsetMs()
+                                        },
+                                        darkSurface = true,
+                                    )
                                 }
                             }
 
@@ -787,6 +879,50 @@ fun SyncedVideoDialog(
                                     .align(Alignment.BottomCenter),
                             ) {
                                 val currentMs = if (isSeeking) seekPositionMs.toLong() else currentPositionMs
+                                val storyboard = remember(state.bundle.storyboardSpec) {
+                                    StoryboardSpec.parse(state.bundle.storyboardSpec)
+                                }
+                                if (isSeeking && storyboard != null) {
+                                    val tile = storyboard.tileAt(currentMs + state.bundle.introOffsetMs + state.bundle.manualOffsetMs)
+                                    if (tile != null) {
+                                        val density = androidx.compose.ui.platform.LocalDensity.current
+                                        val thumbW = with(density) { tile.width.toDp() }.coerceIn(96.dp, 180.dp)
+                                        val thumbH = with(density) { tile.height.toDp() }.coerceIn(54.dp, 108.dp)
+                                        val sheetW = thumbW * (tile.sheetWidth.toFloat() / tile.width.coerceAtLeast(1))
+                                        val sheetH = thumbH * (tile.sheetHeight.toFloat() / tile.height.coerceAtLeast(1))
+                                        val offsetX = -thumbW * (tile.left.toFloat() / tile.width.coerceAtLeast(1))
+                                        val offsetY = -thumbH * (tile.top.toFloat() / tile.height.coerceAtLeast(1))
+                                        Column(
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(bottom = 8.dp),
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(thumbW, thumbH)
+                                                    .clip(RoundedCornerShape(10.dp))
+                                                    .background(Color.Black),
+                                            ) {
+                                                coil.compose.AsyncImage(
+                                                    model = tile.sheetUrl,
+                                                    contentDescription = null,
+                                                    contentScale = androidx.compose.ui.layout.ContentScale.FillBounds,
+                                                    modifier = Modifier
+                                                        .requiredSize(sheetW, sheetH)
+                                                        .offset(x = offsetX, y = offsetY),
+                                                )
+                                            }
+                                            Spacer(Modifier.height(4.dp))
+                                            Text(
+                                                text = formatTime(currentMs),
+                                                color = Color.White,
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                            )
+                                        }
+                                    }
+                                }
                                 Slider(
                                     value = if (audioDurationMs > 0) (currentMs.toFloat() / audioDurationMs).coerceIn(0f, 1f) else 0f,
                                     enabled = audioDurationMs > 0L,
@@ -798,6 +934,7 @@ fun SyncedVideoDialog(
                                     },
                                     onValueChangeFinished = {
                                         if (audioDurationMs > 0L) {
+                                            viewModel.onSeekDispatched()
                                             onSeekTo(seekPositionMs.toLong())
                                             currentPositionMs = seekPositionMs.toLong()
                                         }
@@ -863,6 +1000,8 @@ fun SyncedVideoDialog(
                                 showQualityDialog = false
                                 hudInteractionTick++
                             },
+                            autoSummaryLabel = viewModel.autoQualitySummaryLabel(),
+                            durationMsFallback = audioDurationMs.takeIf { it > 0L },
                         )
                     }
                 }

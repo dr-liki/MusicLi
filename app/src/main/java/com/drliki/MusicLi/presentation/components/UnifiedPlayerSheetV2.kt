@@ -821,11 +821,12 @@ fun UnifiedPlayerSheetV2(
                             }
                     ) {
                         val artModel = infrequentPlayerState.currentSong?.albumArtUriString
+                        val latestIsPlayingForVideo by androidx.compose.runtime.rememberUpdatedState(infrequentPlayerState.isPlaying)
                         if (isPortraitVideoBackdropActive) {
                             SyncedBackgroundVideoLayer(
                                 viewModel = syncedVideoViewModel,
                                 currentPositionProvider = positionToDisplayProvider,
-                                isPlayingProvider = { infrequentPlayerState.isPlaying },
+                                isPlayingProvider = { latestIsPlayingForVideo },
                                 effectivePlaybackSpeed = effectivePlaybackSpeed,
                                 isRemotePlaybackActive = isRemotePlaybackActive,
                                 fallbackArtworkUri = artModel,

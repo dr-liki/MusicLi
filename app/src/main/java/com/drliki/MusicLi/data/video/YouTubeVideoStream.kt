@@ -23,6 +23,24 @@ enum class VideoResizeMode(
     }
 }
 
+enum class PreferredYouTubeClient(
+    val storageKey: String,
+    val label: String,
+) {
+    AUTOMATIC("auto", "Automatic"),
+    VISIONOS("visionos", "visionOS"),
+    MWEB("mweb", "Mobile Web (SABR)"),
+    WEB("web", "Web (SABR)"),
+    TV_TIZEN("tv_tizen", "TV (Tizen)"),
+    TV_SIMPLY("tv_simply", "TV Simply"),
+    ANDROID_VR("android_vr", "Android VR");
+
+    companion object {
+        fun fromStorageKey(key: String?): PreferredYouTubeClient =
+            entries.firstOrNull { it.storageKey == key } ?: AUTOMATIC
+    }
+}
+
 data class YouTubeVideoStream(
     val videoId: String,
     val url: String,
@@ -43,6 +61,13 @@ data class YouTubeVideoStream(
     val sabrInfo: SabrStreamInfo? = null,
 ) {
     val isSabr: Boolean get() = sabrInfo != null
+
+    /** Approximate stream size in MB for the quality picker (`C1`). */
+    fun estimatedSizeMb(durationMsFallback: Long? = null): Double? {
+        val bps = bitrate?.takeIf { it > 0 }?.toDouble() ?: return null
+        val ms = (durationMs ?: durationMsFallback)?.takeIf { it > 0L } ?: return null
+        return (bps * (ms / 1_000.0)) / 8_000_000.0
+    }
 
     val displayQuality: String
         get() = when (height) {
@@ -68,6 +93,9 @@ data class SyncedVideoStreamBundle(
     val pairedAudioBitrate: Int? = null,
     val clientName: String? = null,
     val introOffsetMs: Long = 0L,
+    val manualOffsetMs: Long = 0L,
+    val midVideoSkipSegments: List<Pair<Long, Long>> = emptyList(),
+    val storyboardSpec: String? = null,
     val isDirectOmv: Boolean = false,
     val adaptiveManifestUri: String? = null,
     val sabrInfo: SabrStreamInfo? = null,
